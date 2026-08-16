@@ -8,6 +8,7 @@ use wasm_bindgen_futures::spawn_local;
 use crate::utils::grpc_proxy::grpc_text;
 
 use crate::app::Route;
+use crate::components::icon::Icon;
 use crate::components::upsell_popup::UpsellPopup;
 use crate::i18n::Language;
 use crate::seo::{apply_seo, freebies_seo};
@@ -15,189 +16,201 @@ use crate::seo::{apply_seo, freebies_seo};
 fn freebies_text(lang: Language, key: &'static str) -> &'static str {
     match lang {
         Language::EnUs => match key {
-            "error.vault_email" => "Add your email above to receive the vault link.",
-            "hero.eyebrow" => "Free Month + Resource Vault",
-            "hero.title" => "Get 1 free month of EpochalQuant",
-            "hero.title_emphasis" => "+ the private trading vault.",
-            "hero.subtitle1" => "Try the full EpochalQuant trading bot free for 30 days. Plus unlock the starter library with e-books, playbooks, and monthly drops.",
-            "hero.subtitle2" => "No credit card. Real product access, plus practical resources you can use immediately.",
-            "pill.1" => "30-day full access",
-            "pill.2" => "3 free e-books",
-            "pill.3" => "Strategy templates",
-            "pill.4" => "Surprise bonuses",
-            "pill.5" => "No credit card",
-            "list.1" => "Full EpochalQuant access free for 1 month",
-            "list.2" => "Step-by-step trade setup guides",
-            "list.3" => "Risk control checklists",
-            "list.4" => "Monthly market memo and watchlist",
-            "card.title" => "Activate your free month",
-            "card.body" => "Create a free account to start your 30-day trial and unlock the resource vault.",
+            "error.vault_email" => "Add your email above and we'll send the guides there.",
+            "hero.eyebrow" => "Free guides · no account needed",
+            "hero.title" => "Learn the workflow first.",
+            "hero.title_emphasis" => "Automate it second.",
+            "hero.subtitle1" => "Three guides that take you from \"which strategy suits me\" to a configured bot: picking a preset, connecting an exchange without handing over withdrawal rights, and every configuration option down to the raw JSON.",
+            "hero.subtitle2" => "All three are open below — no signup wall, nothing to download. Leave your email only if you'd rather read them later.",
+            "pill.1" => "Free to read right now",
+            "pill.2" => "No signup wall",
+            "pill.3" => "3 guides",
+            "pill.4" => "Written by the developer",
+            "pill.5" => "Unsubscribe anytime",
+            "list.1" => "Match a strategy to how you actually want to trade",
+            "list.2" => "Connect an exchange with read-and-trade keys only",
+            "list.3" => "Configure a bot end to end, wizard or raw JSON",
+            "list.4" => "Know which presets cleared validation — and which didn't",
+            "card.title" => "Get the guides by email",
+            "card.body" => "Optional. They're already open further down this page — this just puts the links somewhere you can find them again.",
             "form.name" => "Name",
             "form.email" => "Email",
-            "form.account" => "I want a free EpochalQuant account and 30-day trial.",
-            "form.newsletter" => "Add me to the newsletter for bonus drops and market memos.",
-            "form.error" => "Please add your email and accept the free account to continue.",
-            "form.hint" => "Newsletter is optional. Unsubscribe anytime.",
-            "form.submit" => "Start my free month",
+            "form.account" => "Also create my free EpochalQuant account (3 bots, 10 backtests a day, paper trading).",
+            "form.newsletter" => "Email me new strategy research, including the ideas that failed.",
+            "form.error" => "Add your email so we know where to send them.",
+            "form.hint" => "Both boxes are optional. Unsubscribe anytime.",
+            "form.submit" => "Send me the guides",
+            "form.skip" => "Skip this — just create my free account",
             "form.member" => "Already a member?",
             "form.login" => "Log in",
-            "library.title" => "Inside the starter library",
-            "library.body" => "Practical guides you can use immediately, written for real trading workflows.",
-            "library.card1.title" => "The 30-Minute Bot Launch",
-            "library.card1.body" => "A step-by-step playbook to configure a conservative bot in under an hour.",
-            "library.card2.title" => "Momentum Signals That Actually Work",
-            "library.card2.body" => "A simple framework for RSI + MACD confirmation with real examples.",
-            "library.card3.title" => "Risk Control Checklist",
-            "library.card3.body" => "Reduce drawdown with a pre-flight checklist before you deploy.",
-            "library.email" => "Email me the e-books",
-            "library.note" => "We will send the vault link to your inbox.",
-            "steps.title" => "Your free month, step by step",
-            "steps.body" => "Get the e-books now, then activate the full trial to unlock the real product.",
-            "steps.card1.title" => "Create your account",
-            "steps.card1.body" => "Start your 30-day trial instantly. No credit card required.",
-            "steps.card2.title" => "Launch your first bot",
-            "steps.card2.body" => "Follow the quick-start playbook from the vault and go live fast.",
-            "steps.card3.title" => "Unlock a founder discount",
-            "steps.card3.body" => "Upgrade before your trial ends to lock in a reduced first-year price.",
-            "bonus.title" => "Plus rotating bonus drops",
-            "bonus.body" => "You will get more than e-books. We rotate new assets every month so you keep discovering value.",
-            "bonus.list1" => "Scenario-based backtest templates",
-            "bonus.list2" => "Weekly trade review prompts",
-            "bonus.list3" => "Surprise resources announced in the newsletter",
+            "library.badge" => "The guides",
+            "library.title" => "The three guides",
+            "library.body" => "These are pages in the product, not PDFs. They stay current because they ship with the software.",
+            "library.card1.title" => "Find your strategy in 1 minute",
+            "library.card1.body" => "Answer a few questions about how you want to trade and get matched to a preset — with each one labelled honestly as validated or experimental.",
+            "library.card2.title" => "Connect your exchange safely",
+            "library.card2.body" => "Exactly which API permissions to switch on, and which to leave off. Keys carrying withdrawal rights are rejected at connect time, by design.",
+            "library.card3.title" => "Every bot option, explained",
+            "library.card3.body" => "The full configuration reference: what each field does, sensible starting values, and the raw JSON the engine actually reads.",
+            "library.read" => "Read it now",
+            "library.email" => "Email me all three",
+            "library.note" => "We'll send the links to your inbox — nothing to download.",
+            "steps.badge" => "First week",
+            "steps.title" => "What your first week looks like",
+            "steps.body" => "The guides make more sense with the product open beside them. Here's the order that works.",
+            "steps.card1.title" => "Read and create an account",
+            "steps.card1.body" => "The free tier is permanent: 3 bots, 10 backtests a day, paper trading. No card.",
+            "steps.card2.title" => "Backtest, then walk it forward",
+            "steps.card2.body" => "A backtest alone proves nothing. Walk-forward is what decides whether your idea survives.",
+            "steps.card3.title" => "Paper trade before you fund it",
+            "steps.card3.body" => "Live mode only unlocks once a strategy has paper-traded and passed walk-forward on its current config.",
+            "bonus.title" => "What actually lands in your inbox",
+            "bonus.body" => "Not a daily blast. We write when there's a result worth reading — and we publish the failures too, because a research platform that only reports its wins isn't one.",
+            "bonus.list1" => "New strategy research, with the verdict attached",
+            "bonus.list2" => "Ideas we rejected, and the numbers that killed them",
+            "bonus.list3" => "Product changes that affect bots you have running",
             "bonus.how" => "How it works",
-            "bonus.step1.title" => "Create a free account",
-            "bonus.step1.body" => "Unlock your resource hub in minutes.",
-            "bonus.step2.title" => "Join the newsletter",
-            "bonus.step2.body" => "We email fresh drops and market notes.",
-            "bonus.step3.title" => "Download anytime",
-            "bonus.step3.body" => "Access everything in one vault, anytime.",
-            "bonus.cta" => "Get the vault access",
-            "status.sent" => "Vault link sent. Check your inbox.",
-            "error.web_only" => "Freebies email is only supported in the web build.",
+            "bonus.step1.title" => "Read the guides",
+            "bonus.step1.body" => "Open right now, free, no email required.",
+            "bonus.step2.title" => "Create a free account",
+            "bonus.step2.body" => "Takes about a minute. The free tier doesn't expire.",
+            "bonus.step3.title" => "Test before you trade",
+            "bonus.step3.body" => "Backtest, walk-forward, paper. Then decide.",
+            "bonus.cta" => "Create a free account",
+            "status.sent" => "Sent. Check your inbox for the three links.",
+            "error.web_only" => "Emailing the guides is only supported in the web build.",
             _ => key,
         },
         Language::PtBr => match key {
-            "error.vault_email" => "Adicione seu e-mail acima para receber o link do cofre.",
-            "hero.eyebrow" => "Mes Gratis + Cofre de Recursos",
-            "hero.title" => "Ganhe 1 mes gratis de EpochalQuant",
-            "hero.title_emphasis" => "+ o cofre privado de trading.",
-            "hero.subtitle1" => "Teste o bot completo da EpochalQuant gratis por 30 dias. E ainda desbloqueie a biblioteca inicial com e-books, playbooks e bonus mensais.",
-            "hero.subtitle2" => "Sem cartao de credito. Acesso real ao produto, com recursos praticos para usar imediatamente.",
-            "pill.1" => "30 dias de acesso total",
-            "pill.2" => "3 e-books gratis",
-            "pill.3" => "Modelos de estrategia",
-            "pill.4" => "Bonus surpresa",
-            "pill.5" => "Sem cartao de credito",
-            "list.1" => "Acesso completo a EpochalQuant gratis por 1 mes",
-            "list.2" => "Guias passo a passo para montar operacoes",
-            "list.3" => "Checklists de controle de risco",
-            "list.4" => "Resumo mensal de mercado e watchlist",
-            "card.title" => "Ative seu mes gratis",
-            "card.body" => "Crie uma conta gratuita para iniciar seu teste de 30 dias e desbloquear o cofre de recursos.",
+            "error.vault_email" => "Adicione seu e-mail acima e enviaremos os guias para la.",
+            "hero.eyebrow" => "Guias gratuitos · sem precisar de conta",
+            "hero.title" => "Primeiro entenda o processo.",
+            "hero.title_emphasis" => "Automatize depois.",
+            "hero.subtitle1" => "Tres guias que levam de \"qual estrategia combina comigo\" ate um bot configurado: escolher um preset, conectar a corretora sem entregar permissao de saque, e cada opcao de configuracao ate o JSON bruto.",
+            "hero.subtitle2" => "Os tres estao abertos logo abaixo — sem cadastro obrigatorio, nada para baixar. Deixe seu e-mail so se preferir ler depois.",
+            "pill.1" => "Gratis para ler agora",
+            "pill.2" => "Sem cadastro obrigatorio",
+            "pill.3" => "3 guias",
+            "pill.4" => "Escritos pelo desenvolvedor",
+            "pill.5" => "Cancele quando quiser",
+            "list.1" => "Encontre a estrategia que combina com seu jeito de operar",
+            "list.2" => "Conecte a corretora com chaves so de leitura e ordem",
+            "list.3" => "Configure um bot de ponta a ponta, no formulario ou no JSON",
+            "list.4" => "Saiba quais presets passaram na validacao — e quais nao passaram",
+            "card.title" => "Receba os guias por e-mail",
+            "card.body" => "Opcional. Eles ja estao abertos mais abaixo nesta pagina — isto so guarda os links onde voce consiga achar de novo.",
             "form.name" => "Nome",
             "form.email" => "E-mail",
-            "form.account" => "Quero uma conta gratuita na EpochalQuant e um teste de 30 dias.",
-            "form.newsletter" => "Quero entrar na newsletter para receber bonus e resumos de mercado.",
-            "form.error" => "Adicione seu e-mail e aceite a conta gratuita para continuar.",
-            "form.hint" => "A newsletter e opcional. Cancele quando quiser.",
-            "form.submit" => "Comecar meu mes gratis",
+            "form.account" => "Tambem quero minha conta gratuita na EpochalQuant (3 bots, 10 backtests por dia, paper trading).",
+            "form.newsletter" => "Quero receber novas pesquisas de estrategia, inclusive as ideias que falharam.",
+            "form.error" => "Adicione seu e-mail para sabermos onde enviar.",
+            "form.hint" => "As duas caixas sao opcionais. Cancele quando quiser.",
+            "form.submit" => "Enviar os guias",
+            "form.skip" => "Pular isto — quero so a conta gratuita",
             "form.member" => "Ja e membro?",
             "form.login" => "Entrar",
-            "library.title" => "Dentro da biblioteca inicial",
-            "library.body" => "Guias praticos para usar imediatamente, escritos para fluxos reais de trading.",
-            "library.card1.title" => "Lancando um Bot em 30 Minutos",
-            "library.card1.body" => "Um playbook passo a passo para configurar um bot conservador em menos de uma hora.",
-            "library.card2.title" => "Sinais de Momentum que Funcionam",
-            "library.card2.body" => "Uma estrutura simples para confirmacao com RSI + MACD e exemplos reais.",
-            "library.card3.title" => "Checklist de Controle de Risco",
-            "library.card3.body" => "Reduza o drawdown com um checklist previo antes de publicar.",
-            "library.email" => "Envie os e-books por e-mail",
-            "library.note" => "Vamos enviar o link do cofre para sua caixa de entrada.",
-            "steps.title" => "Seu mes gratis, passo a passo",
-            "steps.body" => "Receba os e-books agora e depois ative o teste completo para desbloquear o produto real.",
-            "steps.card1.title" => "Crie sua conta",
-            "steps.card1.body" => "Comece seu teste de 30 dias na hora. Sem cartao de credito.",
-            "steps.card2.title" => "Lance seu primeiro bot",
-            "steps.card2.body" => "Siga o playbook de inicio rapido do cofre e entre no ar rapidamente.",
-            "steps.card3.title" => "Desbloqueie um desconto de fundador",
-            "steps.card3.body" => "Faca upgrade antes do fim do teste para garantir um preco reduzido no primeiro ano.",
-            "bonus.title" => "Mais bonus rotativos",
-            "bonus.body" => "Voce recebe mais do que e-books. Trazemos novos materiais todo mes para que voce continue descobrindo valor.",
-            "bonus.list1" => "Modelos de backtest por cenarios",
-            "bonus.list2" => "Prompts semanais de revisao de trades",
-            "bonus.list3" => "Recursos surpresa anunciados na newsletter",
+            "library.badge" => "Os guias",
+            "library.title" => "Os tres guias",
+            "library.body" => "Sao paginas dentro do produto, nao PDFs. Ficam sempre atualizadas porque acompanham o software.",
+            "library.card1.title" => "Encontre sua estrategia em 1 minuto",
+            "library.card1.body" => "Responda algumas perguntas sobre como voce quer operar e receba um preset compativel — cada um marcado com honestidade como validado ou experimental.",
+            "library.card2.title" => "Conecte sua corretora com seguranca",
+            "library.card2.body" => "Exatamente quais permissoes de API ativar e quais deixar desligadas. Chaves com permissao de saque sao recusadas na conexao, de proposito.",
+            "library.card3.title" => "Cada opcao do bot, explicada",
+            "library.card3.body" => "A referencia completa de configuracao: o que cada campo faz, valores iniciais sensatos e o JSON bruto que o motor le de verdade.",
+            "library.read" => "Ler agora",
+            "library.email" => "Enviar os tres por e-mail",
+            "library.note" => "Mandamos os links para sua caixa de entrada — nada para baixar.",
+            "steps.badge" => "Primeira semana",
+            "steps.title" => "Como e a sua primeira semana",
+            "steps.body" => "Os guias fazem mais sentido com o produto aberto ao lado. Esta e a ordem que funciona.",
+            "steps.card1.title" => "Leia e crie uma conta",
+            "steps.card1.body" => "O plano gratuito e permanente: 3 bots, 10 backtests por dia, paper trading. Sem cartao.",
+            "steps.card2.title" => "Backtest e depois walk-forward",
+            "steps.card2.body" => "Um backtest sozinho nao prova nada. O walk-forward e o que decide se sua ideia sobrevive.",
+            "steps.card3.title" => "Opere no papel antes de por dinheiro",
+            "steps.card3.body" => "O modo ao vivo so libera depois que a estrategia rodou no papel e passou no walk-forward da configuracao atual.",
+            "bonus.title" => "O que realmente chega na sua caixa de entrada",
+            "bonus.body" => "Nao e disparo diario. Escrevemos quando ha um resultado que vale a leitura — e publicamos tambem os fracassos, porque uma plataforma de pesquisa que so conta as vitorias nao e uma plataforma de pesquisa.",
+            "bonus.list1" => "Novas pesquisas de estrategia, com o veredito junto",
+            "bonus.list2" => "Ideias que rejeitamos e os numeros que as derrubaram",
+            "bonus.list3" => "Mudancas no produto que afetam bots que voce ja tem rodando",
             "bonus.how" => "Como funciona",
-            "bonus.step1.title" => "Crie uma conta gratuita",
-            "bonus.step1.body" => "Desbloqueie seu hub de recursos em minutos.",
-            "bonus.step2.title" => "Entre na newsletter",
-            "bonus.step2.body" => "Enviamos novos materiais e notas de mercado.",
-            "bonus.step3.title" => "Baixe quando quiser",
-            "bonus.step3.body" => "Acesse tudo em um unico cofre, a qualquer hora.",
-            "bonus.cta" => "Quero acessar o cofre",
-            "status.sent" => "Link do cofre enviado. Verifique sua caixa de entrada.",
-            "error.web_only" => "O envio de freebies so e suportado na versao web.",
+            "bonus.step1.title" => "Leia os guias",
+            "bonus.step1.body" => "Abertos agora, gratis, sem pedir e-mail.",
+            "bonus.step2.title" => "Crie uma conta gratuita",
+            "bonus.step2.body" => "Leva cerca de um minuto. O plano gratuito nao expira.",
+            "bonus.step3.title" => "Teste antes de operar",
+            "bonus.step3.body" => "Backtest, walk-forward, papel. Depois decida.",
+            "bonus.cta" => "Criar uma conta gratuita",
+            "status.sent" => "Enviado. Veja os tres links na sua caixa de entrada.",
+            "error.web_only" => "O envio dos guias por e-mail so e suportado na versao web.",
             _ => freebies_text(Language::EnUs, key),
         },
         Language::Es => match key {
-            "error.vault_email" => "Agrega tu correo arriba para recibir el enlace de la boveda.",
-            "hero.eyebrow" => "Mes Gratis + Boveda de Recursos",
-            "hero.title" => "Consigue 1 mes gratis de EpochalQuant",
-            "hero.title_emphasis" => "+ la boveda privada de trading.",
-            "hero.subtitle1" => "Prueba el bot completo de EpochalQuant gratis por 30 dias. Ademas desbloquea la biblioteca inicial con e-books, playbooks y bonos mensuales.",
-            "hero.subtitle2" => "Sin tarjeta. Acceso real al producto, mas recursos practicos que puedes usar de inmediato.",
-            "pill.1" => "30 dias de acceso total",
-            "pill.2" => "3 e-books gratis",
-            "pill.3" => "Plantillas de estrategia",
-            "pill.4" => "Bonos sorpresa",
-            "pill.5" => "Sin tarjeta",
-            "list.1" => "Acceso completo a EpochalQuant gratis por 1 mes",
-            "list.2" => "Guias paso a paso para preparar operaciones",
-            "list.3" => "Checklists de control de riesgo",
-            "list.4" => "Memo mensual de mercado y watchlist",
-            "card.title" => "Activa tu mes gratis",
-            "card.body" => "Crea una cuenta gratuita para iniciar tu prueba de 30 dias y desbloquear la boveda de recursos.",
+            "error.vault_email" => "Agrega tu correo arriba y te enviamos las guias ahi.",
+            "hero.eyebrow" => "Guias gratuitas · sin necesidad de cuenta",
+            "hero.title" => "Primero entiende el proceso.",
+            "hero.title_emphasis" => "Automatiza despues.",
+            "hero.subtitle1" => "Tres guias que van de \"que estrategia me conviene\" hasta un bot configurado: elegir un preset, conectar el exchange sin entregar permisos de retiro, y cada opcion de configuracion hasta el JSON crudo.",
+            "hero.subtitle2" => "Las tres estan abiertas mas abajo — sin registro obligatorio, nada que descargar. Deja tu correo solo si prefieres leerlas despues.",
+            "pill.1" => "Gratis para leer ahora",
+            "pill.2" => "Sin registro obligatorio",
+            "pill.3" => "3 guias",
+            "pill.4" => "Escritas por el desarrollador",
+            "pill.5" => "Puedes darte de baja cuando quieras",
+            "list.1" => "Encuentra la estrategia que encaja con tu forma de operar",
+            "list.2" => "Conecta el exchange con claves de solo lectura y ordenes",
+            "list.3" => "Configura un bot de principio a fin, en el formulario o en JSON",
+            "list.4" => "Descubre que presets pasaron la validacion y cuales no",
+            "card.title" => "Recibe las guias por correo",
+            "card.body" => "Opcional. Ya estan abiertas mas abajo en esta pagina — esto solo guarda los enlaces donde puedas volver a encontrarlos.",
             "form.name" => "Nombre",
             "form.email" => "Correo",
-            "form.account" => "Quiero una cuenta gratuita de EpochalQuant y una prueba de 30 dias.",
-            "form.newsletter" => "Agregame al boletin para recibir bonos y notas de mercado.",
-            "form.error" => "Agrega tu correo y acepta la cuenta gratuita para continuar.",
-            "form.hint" => "El boletin es opcional. Puedes darte de baja cuando quieras.",
-            "form.submit" => "Empezar mi mes gratis",
+            "form.account" => "Tambien quiero mi cuenta gratuita de EpochalQuant (3 bots, 10 backtests al dia, paper trading).",
+            "form.newsletter" => "Quiero recibir nuevas investigaciones de estrategia, incluidas las ideas que fallaron.",
+            "form.error" => "Agrega tu correo para saber a donde enviarlas.",
+            "form.hint" => "Ambas casillas son opcionales. Puedes darte de baja cuando quieras.",
+            "form.submit" => "Enviarme las guias",
+            "form.skip" => "Omitir esto — solo quiero la cuenta gratuita",
             "form.member" => "Ya eres miembro?",
             "form.login" => "Ingresar",
-            "library.title" => "Dentro de la biblioteca inicial",
-            "library.body" => "Guias practicas para usar de inmediato, escritas para flujos reales de trading.",
-            "library.card1.title" => "Lanza un Bot en 30 Minutos",
-            "library.card1.body" => "Un playbook paso a paso para configurar un bot conservador en menos de una hora.",
-            "library.card2.title" => "Senales de Momentum que si Funcionan",
-            "library.card2.body" => "Un marco simple para confirmar con RSI + MACD usando ejemplos reales.",
-            "library.card3.title" => "Checklist de Control de Riesgo",
-            "library.card3.body" => "Reduce el drawdown con una checklist previa antes de desplegar.",
-            "library.email" => "Enviame los e-books",
-            "library.note" => "Te enviaremos el enlace de la boveda a tu inbox.",
-            "steps.title" => "Tu mes gratis, paso a paso",
-            "steps.body" => "Recibe los e-books ahora y luego activa la prueba completa para desbloquear el producto real.",
-            "steps.card1.title" => "Crea tu cuenta",
-            "steps.card1.body" => "Inicia tu prueba de 30 dias al instante. Sin tarjeta.",
-            "steps.card2.title" => "Lanza tu primer bot",
-            "steps.card2.body" => "Sigue el playbook de inicio rapido desde la boveda y sal a produccion rapido.",
-            "steps.card3.title" => "Desbloquea un descuento fundador",
-            "steps.card3.body" => "Haz upgrade antes de que termine tu prueba para asegurar un precio reducido el primer ano.",
-            "bonus.title" => "Mas bonos rotativos",
-            "bonus.body" => "Recibiras mas que e-books. Rotamos nuevos recursos cada mes para que sigas descubriendo valor.",
-            "bonus.list1" => "Plantillas de backtest por escenarios",
-            "bonus.list2" => "Prompts semanales para revisar trades",
-            "bonus.list3" => "Recursos sorpresa anunciados en el boletin",
+            "library.badge" => "Las guias",
+            "library.title" => "Las tres guias",
+            "library.body" => "Son paginas dentro del producto, no PDFs. Se mantienen al dia porque viajan con el software.",
+            "library.card1.title" => "Encuentra tu estrategia en 1 minuto",
+            "library.card1.body" => "Responde unas preguntas sobre como quieres operar y recibe un preset compatible — cada uno etiquetado con honestidad como validado o experimental.",
+            "library.card2.title" => "Conecta tu exchange con seguridad",
+            "library.card2.body" => "Exactamente que permisos de API activar y cuales dejar apagados. Las claves con permiso de retiro se rechazan al conectar, a proposito.",
+            "library.card3.title" => "Cada opcion del bot, explicada",
+            "library.card3.body" => "La referencia completa de configuracion: que hace cada campo, valores iniciales sensatos y el JSON crudo que el motor realmente lee.",
+            "library.read" => "Leer ahora",
+            "library.email" => "Enviarme las tres",
+            "library.note" => "Te mandamos los enlaces a tu bandeja de entrada — nada que descargar.",
+            "steps.badge" => "Primera semana",
+            "steps.title" => "Como es tu primera semana",
+            "steps.body" => "Las guias se entienden mejor con el producto abierto al lado. Este es el orden que funciona.",
+            "steps.card1.title" => "Lee y crea una cuenta",
+            "steps.card1.body" => "El plan gratuito es permanente: 3 bots, 10 backtests al dia, paper trading. Sin tarjeta.",
+            "steps.card2.title" => "Backtest y luego walk-forward",
+            "steps.card2.body" => "Un backtest por si solo no prueba nada. El walk-forward es lo que decide si tu idea sobrevive.",
+            "steps.card3.title" => "Opera en papel antes de poner dinero",
+            "steps.card3.body" => "El modo en vivo solo se desbloquea cuando la estrategia opero en papel y paso el walk-forward de su configuracion actual.",
+            "bonus.title" => "Que llega de verdad a tu bandeja de entrada",
+            "bonus.body" => "No es un envio diario. Escribimos cuando hay un resultado que vale la pena leer — y publicamos tambien los fracasos, porque una plataforma de investigacion que solo cuenta sus aciertos no lo es.",
+            "bonus.list1" => "Nuevas investigaciones de estrategia, con el veredicto incluido",
+            "bonus.list2" => "Ideas que rechazamos y los numeros que las tumbaron",
+            "bonus.list3" => "Cambios del producto que afectan bots que ya tienes corriendo",
             "bonus.how" => "Como funciona",
-            "bonus.step1.title" => "Crea una cuenta gratuita",
-            "bonus.step1.body" => "Desbloquea tu centro de recursos en minutos.",
-            "bonus.step2.title" => "Unete al boletin",
-            "bonus.step2.body" => "Enviamos nuevos materiales y notas de mercado.",
-            "bonus.step3.title" => "Descarga cuando quieras",
-            "bonus.step3.body" => "Accede a todo en una sola boveda, cuando quieras.",
-            "bonus.cta" => "Quiero acceso a la boveda",
-            "status.sent" => "Enlace de la boveda enviado. Revisa tu bandeja de entrada.",
-            "error.web_only" => "El envio de freebies solo esta disponible en la version web.",
+            "bonus.step1.title" => "Lee las guias",
+            "bonus.step1.body" => "Abiertas ahora, gratis, sin pedir correo.",
+            "bonus.step2.title" => "Crea una cuenta gratuita",
+            "bonus.step2.body" => "Toma alrededor de un minuto. El plan gratuito no caduca.",
+            "bonus.step3.title" => "Prueba antes de operar",
+            "bonus.step3.body" => "Backtest, walk-forward, papel. Despues decide.",
+            "bonus.cta" => "Crear una cuenta gratuita",
+            "status.sent" => "Enviado. Revisa tu bandeja de entrada para los tres enlaces.",
+            "error.web_only" => "El envio de las guias por correo solo esta disponible en la version web.",
             _ => freebies_text(Language::EnUs, key),
         },
     }
@@ -221,7 +234,11 @@ pub fn FreebiesPage(lang: Language) -> Element {
     let freebies_message = use_signal(|| Option::<String>::None);
     let freebies_error = use_signal(|| Option::<String>::None);
 
-    let can_continue = !email.read().trim().is_empty() && *account_consent.read();
+    // The card's own button sends the guides, so an address is all it needs.
+    // Creating an account is the opt-in check-box below, not a precondition —
+    // gating the send on it made a card titled "email me the guides" refuse to
+    // email anyone the guides.
+    let can_continue = !email.read().trim().is_empty();
 
     let toggle_account = {
         let mut account_consent = account_consent.clone();
@@ -243,15 +260,8 @@ pub fn FreebiesPage(lang: Language) -> Element {
         }
     };
 
-    let submit = {
-        let mut show_error = show_error.clone();
-        move |_| {
-            if !can_continue {
-                show_error.set(true);
-                return;
-            }
-            navigator.push(Route::RegisterRoute { lang: language });
-        }
+    let go_to_register = move |_| {
+        navigator.push(Route::RegisterRoute { lang: language });
     };
 
     let mut show_error_for_name = show_error.clone();
@@ -268,6 +278,8 @@ pub fn FreebiesPage(lang: Language) -> Element {
         let name = name.clone();
         #[cfg(target_arch = "wasm32")]
         let newsletter_consent = newsletter_consent.clone();
+        #[cfg(target_arch = "wasm32")]
+        let account_consent = account_consent.clone();
         let mut show_error = show_error.clone();
         move |_| {
             let email_value = email.read().trim().to_string();
@@ -282,6 +294,10 @@ pub fn FreebiesPage(lang: Language) -> Element {
             {
                 let name_value = name.read().trim().to_string();
                 let subscribe = *newsletter_consent.read();
+                // Someone who ticked "also create my account" has already told us
+                // where they want to end up, so send them there instead of
+                // interrupting with a modal that asks the same question again.
+                let wants_account = *account_consent.read();
                 let mut show_upsell = show_upsell.clone();
                 let mut freebies_message = freebies_message.clone();
                 let mut freebies_error = freebies_error.clone();
@@ -289,7 +305,11 @@ pub fn FreebiesPage(lang: Language) -> Element {
                     match send_freebies_email(language, &email_value, &name_value, subscribe).await {
                         Ok(message) => {
                             freebies_message.set(Some(message));
-                            show_upsell.set(true);
+                            if wants_account {
+                                navigator.push(Route::RegisterRoute { lang: language });
+                            } else {
+                                show_upsell.set(true);
+                            }
                         }
                         Err(err) => {
                             freebies_error.set(Some(err));
@@ -330,7 +350,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
             section { class: "freebies-hero reveal-on-scroll",
                 div { class: "container freebies-hero-grid",
                     div { class: "freebies-hero-copy fade-in-up reveal-item",
-                        p { class: "freebies-eyebrow", { freebies_text(language, "hero.eyebrow") } }
+                        p { class: "eq-kicker freebies-eyebrow", { freebies_text(language, "hero.eyebrow") } }
                         h1 { class: "freebies-title",
                             { freebies_text(language, "hero.title") }
                             " "
@@ -339,29 +359,21 @@ pub fn FreebiesPage(lang: Language) -> Element {
                         p { class: "freebies-subtitle",
                             { freebies_text(language, "hero.subtitle1") }
                         }
-                        p { class: "freebies-subtitle",
+                        p { class: "freebies-subtitle freebies-subtitle--quiet",
                             { freebies_text(language, "hero.subtitle2") }
                         }
                         div { class: "freebies-offer",
-                            div { class: "freebies-pill",
-                                i { class: "fas fa-bolt" }
-                                span { { freebies_text(language, "pill.1") } }
-                            }
-                            div { class: "freebies-pill",
-                                i { class: "fas fa-book-open" }
-                                span { { freebies_text(language, "pill.2") } }
-                            }
-                            div { class: "freebies-pill",
-                                i { class: "fas fa-layer-group" }
-                                span { { freebies_text(language, "pill.3") } }
-                            }
-                            div { class: "freebies-pill",
-                                i { class: "fas fa-gift" }
-                                span { { freebies_text(language, "pill.4") } }
-                            }
-                            div { class: "freebies-pill",
-                                i { class: "fas fa-lock-open" }
-                                span { { freebies_text(language, "pill.5") } }
+                            for (icon, key) in [
+                                ("book-open", "pill.1"),
+                                ("unlock", "pill.2"),
+                                ("layers", "pill.3"),
+                                ("code", "pill.4"),
+                                ("mail-open", "pill.5"),
+                            ] {
+                                div { class: "freebies-pill",
+                                    i { class: icon }
+                                    span { { freebies_text(language, key) } }
+                                }
                             }
                         }
                         ul { class: "freebies-list",
@@ -371,7 +383,9 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             li { { freebies_text(language, "list.4") } }
                         }
                     }
-                    div { class: "freebies-hero-card glass-card float-card reveal-item lift-hover",
+                    // No `float-card` here any more: the card is sticky now, and a
+                    // form that bobs up and down while you type in it is hostile.
+                    div { class: "freebies-hero-card eq-panel reveal-item",
                         div { class: "freebies-card-header",
                             h3 { { freebies_text(language, "card.title") } }
                             p { { freebies_text(language, "card.body") } }
@@ -403,7 +417,9 @@ pub fn FreebiesPage(lang: Language) -> Element {
                                     placeholder: "you@example.com",
                                 }
                             }
-                            div { class: "consent-row",
+                            // `label` rather than `div` so the whole row is a hit
+                            // target — the checkbox alone is a ~16px tap target.
+                            label { class: "consent-row",
                                 input {
                                     r#type: "checkbox",
                                     checked: *account_consent.read(),
@@ -411,7 +427,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                                 }
                                 span { { freebies_text(language, "form.account") } }
                             }
-                            div { class: "consent-row",
+                            label { class: "consent-row",
                                 input {
                                     r#type: "checkbox",
                                     checked: *newsletter_consent.read(),
@@ -428,8 +444,17 @@ pub fn FreebiesPage(lang: Language) -> Element {
                                 class: "btn btn-primary-custom freebies-submit",
                                 r#type: "button",
                                 disabled: !can_continue,
-                                onclick: submit,
+                                onclick: open_upsell,
                                 { freebies_text(language, "form.submit") }
+                            }
+                            // Skipping the email entirely is a legitimate path —
+                            // the guides are readable without one — so signup gets
+                            // its own quiet route out of the card.
+                            button {
+                                class: "freebies-skip",
+                                r#type: "button",
+                                onclick: go_to_register,
+                                { freebies_text(language, "form.skip") }
                             }
                             p { class: "form-disclaimer",
                                 { freebies_text(language, "form.member") }
@@ -441,48 +466,59 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "freebies-section reveal-on-scroll",
+            // The three guides are real pages in this app, not downloadable assets.
+            // Each card links straight to its route so the page delivers on its promise
+            // without an email gate; the "email me all three" button below is a
+            // convenience, not the paywall it used to be.
+            section { class: "freebies-section reveal-on-scroll eq-band eq-band--mesh",
                 div { class: "container",
-                    div { class: "freebies-section-title",
-                        h2 { { freebies_text(language, "library.title") } }
-                        p { { freebies_text(language, "library.body") } }
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "01" }
+                        span { { freebies_text(language, "library.badge") } }
+                        span { class: "eq-index__rule" }
+                    }
+                    div { class: "freebies-section-title reveal-item",
+                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "library.title") } }
+                        p { class: "eq-lede", { freebies_text(language, "library.body") } }
                     }
                     div { class: "freebies-grid",
-                        div { class: "freebies-card glass-card fade-in-up reveal-item lift-hover",
-                            div { class: "freebies-card-icon",
-                                i { class: "fas fa-book" }
-                            }
-                            h3 { { freebies_text(language, "library.card1.title") } }
-                            p { { freebies_text(language, "library.card1.body") } }
-                            span { class: "freebies-tag", "E-book 01" }
-                        }
-                        div { class: "freebies-card glass-card fade-in-up reveal-item lift-hover",
-                            div { class: "freebies-card-icon",
-                                i { class: "fas fa-chart-line" }
-                            }
-                            h3 { { freebies_text(language, "library.card2.title") } }
-                            p { { freebies_text(language, "library.card2.body") } }
-                            span { class: "freebies-tag", "E-book 02" }
-                        }
-                        div { class: "freebies-card glass-card fade-in-up reveal-item lift-hover",
-                            div { class: "freebies-card-icon",
-                                i { class: "fas fa-shield-alt" }
-                            }
-                            h3 { { freebies_text(language, "library.card3.title") } }
-                            p { { freebies_text(language, "library.card3.body") } }
-                            span { class: "freebies-tag", "E-book 03" }
-                        }
+                        { guide_card(
+                            language,
+                            "compass",
+                            "01",
+                            "library.card1.title",
+                            "library.card1.body",
+                            Route::BeginnerGuideRoute { lang: language },
+                        ) }
+                        { guide_card(
+                            language,
+                            "key",
+                            "02",
+                            "library.card2.title",
+                            "library.card2.body",
+                            Route::BrokerApiGuideRoute { lang: language },
+                        ) }
+                        { guide_card(
+                            language,
+                            "sliders",
+                            "03",
+                            "library.card3.title",
+                            "library.card3.body",
+                            Route::BotJsonGuideRoute { lang: language },
+                        ) }
                     }
                     div { class: "freebies-cta",
                         button {
                             class: "btn btn-outline-custom freebies-ebook-cta",
                             r#type: "button",
                             onclick: open_upsell,
+                            Icon { name: "send" }
                             { freebies_text(language, "library.email") }
                         }
                         p { class: "freebies-cta-note", { freebies_text(language, "library.note") } }
                         if let Some(message) = freebies_message.read().clone() {
-                            p { class: "freebies-cta-note", "{message}" }
+                            p { class: "freebies-cta-note freebies-cta-note--ok", "{message}" }
                         }
                         if let Some(message) = freebies_error.read().clone() {
                             p { class: "form-hint error", "{message}" }
@@ -491,45 +527,33 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "freebies-section",
+            section { class: "freebies-section reveal-on-scroll eq-band eq-band--tape",
                 div { class: "container",
-                    div { class: "freebies-section-title",
-                        h2 { { freebies_text(language, "steps.title") } }
-                        p { { freebies_text(language, "steps.body") } }
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "02" }
+                        span { { freebies_text(language, "steps.badge") } }
+                        span { class: "eq-index__rule" }
                     }
-                    div { class: "freebies-grid",
-                        div { class: "freebies-card glass-card fade-in-up",
-                            div { class: "freebies-card-icon",
-                                i { class: "fas fa-user-plus" }
-                            }
-                            h3 { { freebies_text(language, "steps.card1.title") } }
-                            p { { freebies_text(language, "steps.card1.body") } }
-                            span { class: "freebies-tag", "Step 01" }
-                        }
-                        div { class: "freebies-card glass-card fade-in-up",
-                            div { class: "freebies-card-icon",
-                                i { class: "fas fa-rocket" }
-                            }
-                            h3 { { freebies_text(language, "steps.card2.title") } }
-                            p { { freebies_text(language, "steps.card2.body") } }
-                            span { class: "freebies-tag", "Step 02" }
-                        }
-                        div { class: "freebies-card glass-card fade-in-up",
-                            div { class: "freebies-card-icon",
-                                i { class: "fas fa-tags" }
-                            }
-                            h3 { { freebies_text(language, "steps.card3.title") } }
-                            p { { freebies_text(language, "steps.card3.body") } }
-                            span { class: "freebies-tag", "Step 03" }
-                        }
+                    div { class: "freebies-section-title reveal-item",
+                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "steps.title") } }
+                        p { class: "eq-lede", { freebies_text(language, "steps.body") } }
+                    }
+                    // A connected track rather than three loose cards: these steps
+                    // are strictly ordered (you cannot paper trade something you
+                    // have not walked forward), and the rail says so visually.
+                    ol { class: "freebies-track",
+                        { track_step(language, "user-plus", "01", "steps.card1.title", "steps.card1.body") }
+                        { track_step(language, "flask", "02", "steps.card2.title", "steps.card2.body") }
+                        { track_step(language, "shield-check", "03", "steps.card3.title", "steps.card3.body") }
                     }
                 }
             }
 
-            section { class: "freebies-section freebies-bonus",
+            section { class: "freebies-section freebies-bonus reveal-on-scroll eq-band eq-band--glow",
                 div { class: "container freebies-bonus-grid",
-                    div { class: "freebies-bonus-copy",
-                        h2 { { freebies_text(language, "bonus.title") } }
+                    div { class: "freebies-bonus-copy reveal-item",
+                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "bonus.title") } }
                         p { { freebies_text(language, "bonus.body") } }
                         ul { class: "freebies-bonus-list",
                             li { { freebies_text(language, "bonus.list1") } }
@@ -537,8 +561,8 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             li { { freebies_text(language, "bonus.list3") } }
                         }
                     }
-                    div { class: "freebies-bonus-card glass-card",
-                        h3 { { freebies_text(language, "bonus.how") } }
+                    div { class: "freebies-bonus-card eq-panel eq-panel--accent reveal-item",
+                        h3 { class: "eq-display eq-display--md", { freebies_text(language, "bonus.how") } }
                         div { class: "freebies-steps",
                             div { class: "freebies-step",
                                 span { class: "freebies-step-number", "01" }
@@ -570,6 +594,59 @@ pub fn FreebiesPage(lang: Language) -> Element {
     }
 }
 
+/// One of the three guides. The whole card is a link — the guide is the point of
+/// the page, so nothing about reaching it should require aiming at a small
+/// "read more" target.
+fn guide_card(
+    lang: Language,
+    icon: &'static str,
+    index: &'static str,
+    title_key: &'static str,
+    body_key: &'static str,
+    to: Route,
+) -> Element {
+    rsx! {
+        Link { class: "freebies-card freebies-card--guide reveal-item", to,
+            div { class: "freebies-card-top",
+                div { class: "freebies-card-icon",
+                    i { class: icon }
+                }
+                span { class: "freebies-card-index", "{index}" }
+            }
+            h3 { { freebies_text(lang, title_key) } }
+            p { { freebies_text(lang, body_key) } }
+            span { class: "freebies-card-read",
+                { freebies_text(lang, "library.read") }
+                Icon { name: "arrow-right" }
+            }
+        }
+    }
+}
+
+/// One rung of the "first week" track. An `<li>` inside an ordered list rather
+/// than a card, because the sequence is the message — the CSS draws a rail
+/// through the markers to make that legible at a glance.
+fn track_step(
+    lang: Language,
+    icon: &'static str,
+    index: &'static str,
+    title_key: &'static str,
+    body_key: &'static str,
+) -> Element {
+    rsx! {
+        li { class: "freebies-track__step reveal-item",
+            div { class: "freebies-track__marker",
+                i { class: icon }
+            }
+            div { class: "freebies-track__body",
+                span { class: "freebies-track__index", "{index}" }
+                h3 { class: "freebies-track__title", { freebies_text(lang, title_key) } }
+                p { class: "freebies-track__copy", { freebies_text(lang, body_key) } }
+            }
+        }
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 async fn send_freebies_email(
     language: Language,
@@ -581,6 +658,9 @@ async fn send_freebies_email(
         "email": email,
         "name": if name.is_empty() { None } else { Some(name) },
         "subscribe_newsletter": subscribe_newsletter,
+        // The guides are localised routes, so the mail needs to know which
+        // locale to link; without this a pt-BR reader gets English links.
+        "lang": language.as_path(),
     });
     let _ = grpc_text("POST", "/api/freebies/send", Some(body.to_string())).await?;
     Ok(freebies_text(language, "status.sent").to_string())

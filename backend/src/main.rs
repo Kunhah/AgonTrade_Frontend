@@ -3,13 +3,13 @@
 use axum::http::header::HeaderName;
 use axum::middleware::Next;
 use axum::{
+    Extension, Router,
     body::Body,
     extract::{ConnectInfo, Json, Path, Query},
-    http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
+    http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Response},
     routing::{any, delete, get, post, put},
-    Extension, Router,
 };
 use ethers::middleware::SignerMiddleware;
 use ethers::providers::{Http, Middleware, Provider};
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tower_governor::{
-    governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor, GovernorLayer,
+    GovernorLayer, governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor,
 };
 use tower_http::{
     compression::CompressionLayer,
@@ -46,80 +46,81 @@ mod audit;
 mod auth;
 mod blog;
 mod bot_user_sync;
-#[allow(dead_code)] // self-contained module; items are used once the Coinbase OAuth route is mounted
+#[allow(dead_code)]
+// self-contained module; items are used once the Coinbase OAuth route is mounted
 mod coinbase_oauth;
 // Exchange "deep-link connect" guides — one file per exchange so each can be lifted
 // into another project on its own (alongside exchange_connect.rs for the shared types).
-#[allow(dead_code)]
-mod exchange_connect;
+mod analytics;
+mod asaas_payment;
+mod billing_provider;
 #[allow(dead_code)]
 mod binance_connect;
 #[allow(dead_code)]
 mod bitget_connect;
 mod blofin_connect;
 mod blofin_promo;
+mod business_leads;
+mod business_metrics;
 #[allow(dead_code)]
 mod bybit_connect;
 #[allow(dead_code)]
 mod coinbase_connect;
-#[allow(dead_code)]
-mod kraken_connect;
-#[allow(dead_code)]
-mod kucoin_connect;
-#[allow(dead_code)]
-mod mexc_connect;
-#[allow(dead_code)]
-mod okx_connect;
-mod analytics;
-mod exchange_connect_routes;
-mod business_leads;
-mod business_metrics;
 mod contexts;
 mod coupons;
 mod crypto_payment;
 mod disposable_email;
+mod dlocal_payment;
 mod email_service;
 mod event_bus;
+#[allow(dead_code)]
+mod exchange_connect;
+mod exchange_connect_routes;
+mod fastspring_payment;
+mod featured_leaders_service;
 mod grpc;
+#[allow(dead_code)]
+mod kraken_connect;
+#[allow(dead_code)]
+mod kucoin_connect;
 mod lang_redirect;
+mod local_gateway;
 mod marketing_links;
 mod marketplace;
+mod mercadopago_payment;
+#[allow(dead_code)]
+mod mexc_connect;
 mod notification_service;
+mod nowpayments_payment;
 mod oauth;
+#[allow(dead_code)]
+mod okx_connect;
+mod paddle_payment;
 mod passwords;
 mod payouts;
 mod paypal_payouts;
 mod reseller;
-mod billing_provider;
-mod paddle_payment;
-mod fastspring_payment;
-mod asaas_payment;
-mod mercadopago_payment;
-mod dlocal_payment;
-mod nowpayments_payment;
-mod local_gateway;
 mod shared;
 mod statistics;
 mod stripe_payment;
 mod turnstile;
 mod wallet_service;
-mod featured_leaders_service;
 mod websocket_proxy;
 
 use affiliate::{
     AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService, AffiliateWhitelistEntry,
     AffiliateWhitelistUpsertRequest,
 };
+use analytics::AnalyticsService;
+use announcements::AnnouncementService;
 use api_client::{
     ApiClient, CreateDCAStrategy, CreateLimitOrder, DCAStrategyResponse, LimitOrderResponse,
     UpdateDCAStrategy, UpdateLimitOrder,
 };
 use auth::{AdminUserSyncPatch, AuthError, AuthService};
-use announcements::AnnouncementService;
 use blog::BlogService;
 use bot_user_sync::BotUserSyncService;
 use business_leads::BusinessLeadsService;
-use analytics::AnalyticsService;
 use business_metrics::BusinessMetricsService;
 use contexts::billing::presentation as billing_routes;
 use contexts::identity::domain::map_auth_error_public;
@@ -128,6 +129,7 @@ use contexts::reseller::presentation as reseller_routes;
 use coupons::CouponService;
 use crypto_payment::CryptoPaymentService;
 use email_service::EmailService;
+use featured_leaders_service::{FeaturedLeadersError, FeaturedLeadersService};
 use marketplace::MarketplaceService;
 use notification_service::NotificationService;
 use payouts::{PayoutMethod, PayoutStatus, PayoutsService, PrincipalType, WithdrawRequestPayload};
@@ -135,7 +137,6 @@ use paypal_payouts::PayPalPayoutsService;
 use reseller::ResellerService;
 use stripe_payment::StripeService;
 use wallet_service::{WalletError, WalletService};
-use featured_leaders_service::{FeaturedLeadersError, FeaturedLeadersService};
 use websocket_proxy::{public_copy_source_websocket_handler, websocket_handler};
 
 const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
@@ -695,7 +696,9 @@ async fn main() {
         .unwrap_or(false)
     {
         match auth_service.backfill_crypto_expiry().await {
-            Ok(n) => tracing::info!("crypto expiry backfill: stamped {n} pre-deploy crypto subscription(s)"),
+            Ok(n) => tracing::info!(
+                "crypto expiry backfill: stamped {n} pre-deploy crypto subscription(s)"
+            ),
             Err(err) => tracing::error!("crypto expiry backfill failed: {err}"),
         }
     }
@@ -1198,7 +1201,10 @@ async fn main() {
         .route("/me/analytics", get(affiliate_me_analytics_handler))
         .route("/payouts/balance", get(affiliate_payouts_balance_handler))
         .route("/payouts/history", get(affiliate_payouts_history_handler))
-        .route("/payouts/withdraw", post(affiliate_payouts_withdraw_handler))
+        .route(
+            "/payouts/withdraw",
+            post(affiliate_payouts_withdraw_handler),
+        )
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Reseller payout routes (auth-gated, merged with reseller public routes)
@@ -1398,7 +1404,10 @@ async fn main() {
             "/payouts/{id}/processing",
             post(admin_processing_payout_handler),
         )
-        .route("/payouts/{id}/mark-paid", post(admin_mark_paid_payout_handler))
+        .route(
+            "/payouts/{id}/mark-paid",
+            post(admin_mark_paid_payout_handler),
+        )
         .route("/payouts/{id}/reject", post(admin_reject_payout_handler))
         .route(
             "/payouts/{id}/send-paypal",
@@ -1512,6 +1521,17 @@ async fn main() {
         )
         .route("/api/bots/{id}/decisions", get(proxy_bot_decisions))
         .route("/api/bots/indicators", get(list_indicators))
+        // Market intelligence is calculated by the bot service from the
+        // deployment-recorded OI/liquidation dataset. Keep browser access
+        // same-origin and forward the user's session token.
+        .route(
+            "/api/market-intelligence/overview",
+            get(proxy_market_intelligence_overview),
+        )
+        // Explainable market setups are computed by the bot service beside the
+        // indicator screener. Keep this same-origin proxy so browser clients
+        // never need to know the internal service address.
+        .route("/api/setup-scanner/scan", post(proxy_setup_scanner_scan))
         // Arbitrage service (EpochalQuant_Arbitrage container). Same-origin
         // reverse proxy: the dashboard's Arbitrage panel calls
         // /api/arbitrage/... and we forward to the container with the caller's
@@ -2152,10 +2172,7 @@ async fn main() {
 // within a single path segment — `/epochalquant.bot.{service}` never
 // matches, so the request used to fall through to the static-file
 // fallback and surface as 405 Allow: GET,HEAD.
-async fn grpc_web_intercept_middleware(
-    req: Request<Body>,
-    next: Next,
-) -> Response {
+async fn grpc_web_intercept_middleware(req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path();
     let method = req.method().clone();
     if !path.starts_with("/epochalquant.bot.") {
@@ -2198,8 +2215,7 @@ async fn grpc_web_intercept_middleware(
         Ok(b) => b,
         Err(e) => {
             tracing::error!(error = %e, "grpc_intercept: failed to read request body");
-            return (StatusCode::BAD_REQUEST, format!("body read error: {}", e))
-                .into_response();
+            return (StatusCode::BAD_REQUEST, format!("body read error: {}", e)).into_response();
         }
     };
 
@@ -2212,13 +2228,12 @@ async fn proxy_grpc_web(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
-    let base = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL")
-        .unwrap_or_else(|_| {
-            tracing::warn!(
-                "EPOCHALQUANT_BACKEND_GRPC_URL not set; defaulting to http://localhost:5001"
-            );
-            "http://localhost:5001".to_string()
-        });
+    let base = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL").unwrap_or_else(|_| {
+        tracing::warn!(
+            "EPOCHALQUANT_BACKEND_GRPC_URL not set; defaulting to http://localhost:5001"
+        );
+        "http://localhost:5001".to_string()
+    });
     let path_and_query = uri
         .path_and_query()
         .map(|p| p.as_str())
@@ -2232,14 +2247,13 @@ async fn proxy_grpc_web(
         "proxy_grpc_web: forwarding request"
     );
 
-    let reqwest_method =
-        match reqwest::Method::from_bytes(method.as_str().as_bytes()) {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::error!(error = %e, "proxy_grpc_web: invalid method");
-                return StatusCode::BAD_REQUEST.into_response();
-            }
-        };
+    let reqwest_method = match reqwest::Method::from_bytes(method.as_str().as_bytes()) {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::error!(error = %e, "proxy_grpc_web: invalid method");
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+    };
 
     // Hop-by-hop headers (per RFC 7230 §6.1) plus `host` and
     // `content-length`, which reqwest will set itself based on the body.
@@ -2282,8 +2296,7 @@ async fn proxy_grpc_web(
                 is_timeout = e.is_timeout(),
                 "proxy_grpc_web: upstream connect/send failed"
             );
-            return (StatusCode::BAD_GATEWAY, format!("upstream error: {}", e))
-                .into_response();
+            return (StatusCode::BAD_GATEWAY, format!("upstream error: {}", e)).into_response();
         }
     };
 
@@ -2301,8 +2314,7 @@ async fn proxy_grpc_web(
         Ok(b) => b,
         Err(e) => {
             tracing::error!(error = %e, "proxy_grpc_web: body read failed");
-            return (StatusCode::BAD_GATEWAY, format!("read error: {}", e))
-                .into_response();
+            return (StatusCode::BAD_GATEWAY, format!("read error: {}", e)).into_response();
         }
     };
     tracing::debug!(
@@ -2318,12 +2330,10 @@ async fn proxy_grpc_web(
         }
         builder = builder.header(name.as_str(), value);
     }
-    builder
-        .body(Body::from(bytes))
-        .unwrap_or_else(|e| {
-            tracing::error!(error = %e, "proxy_grpc_web: response build failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        })
+    builder.body(Body::from(bytes)).unwrap_or_else(|e| {
+        tracing::error!(error = %e, "proxy_grpc_web: response build failed");
+        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    })
 }
 
 async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<StatusCode, StatusCode> {
@@ -2999,7 +3009,9 @@ async fn reseller_me_analytics_handler(
         .get_reseller_by_email(&identity.email)
         .await
         .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
-    Ok(Json(reseller_service.get_analytics(&account.reseller_id).await))
+    Ok(Json(
+        reseller_service.get_analytics(&account.reseller_id).await,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -3145,17 +3157,20 @@ async fn admin_send_paypal_payout_handler(
             "PayPal payouts are not configured (PAYPAL_CLIENT_ID/PAYPAL_SECRET unset)".to_string(),
         ));
     };
-    let record = payouts_service
-        .get_by_id(id)
-        .await
-        .ok_or((StatusCode::NOT_FOUND, "Payout request not found".to_string()))?;
+    let record = payouts_service.get_by_id(id).await.ok_or((
+        StatusCode::NOT_FOUND,
+        "Payout request not found".to_string(),
+    ))?;
     if record.method != PayoutMethod::PayPal {
         return Err((
             StatusCode::BAD_REQUEST,
             "Payout request is not a PayPal payout".to_string(),
         ));
     }
-    if !matches!(record.status, PayoutStatus::Pending | PayoutStatus::Approved) {
+    if !matches!(
+        record.status,
+        PayoutStatus::Pending | PayoutStatus::Approved
+    ) {
         return Err((
             StatusCode::BAD_REQUEST,
             "Only pending/approved requests can be sent".to_string(),
@@ -3177,7 +3192,10 @@ async fn admin_send_paypal_payout_handler(
         )
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
-    let note = format!("PayPal batch {} ({})", dispatch.batch_id, dispatch.batch_status);
+    let note = format!(
+        "PayPal batch {} ({})",
+        dispatch.batch_id, dispatch.batch_status
+    );
     payouts_service
         .transition_status(
             id,
@@ -3210,10 +3228,10 @@ async fn admin_sync_paypal_payout_handler(
             "PayPal payouts are not configured (PAYPAL_CLIENT_ID/PAYPAL_SECRET unset)".to_string(),
         ));
     };
-    let record = payouts_service
-        .get_by_id(id)
-        .await
-        .ok_or((StatusCode::NOT_FOUND, "Payout request not found".to_string()))?;
+    let record = payouts_service.get_by_id(id).await.ok_or((
+        StatusCode::NOT_FOUND,
+        "Payout request not found".to_string(),
+    ))?;
     if record.method != PayoutMethod::PayPal {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -3298,7 +3316,9 @@ async fn authed_user(
 
 fn map_withdraw_error_status(message: &str) -> StatusCode {
     let lower = message.to_lowercase();
-    if lower.contains("exceeds") || lower.contains("minimum") || lower.contains("required")
+    if lower.contains("exceeds")
+        || lower.contains("minimum")
+        || lower.contains("required")
         || lower.contains("invalid")
         || lower.contains("must look")
         || lower.contains("too long")
@@ -4168,7 +4188,11 @@ async fn creator_payouts_withdraw_handler(
 ) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
     let identity = authed_user(&auth_service, &headers).await?;
     payouts_service
-        .request_withdrawal(PrincipalType::Creator, &identity.user_id.to_string(), payload)
+        .request_withdrawal(
+            PrincipalType::Creator,
+            &identity.user_id.to_string(),
+            payload,
+        )
         .await
         .map(Json)
         .map_err(|e| (map_withdraw_error_status(&e), e))
@@ -4298,15 +4322,14 @@ async fn current_user_delete_handler(
     // Erasure is irreversible and in the must-log-or-refuse set: record the
     // request BEFORE acting so a failed audit write aborts the deletion. The
     // audit row carries no PII beyond the user_id it must reference.
-    let deletion_event =
-        audit::AuditEvent::new(
-            audit::Actor::from_identity(&identity, &headers),
-            audit::category::GDPR,
-            "account_deletion_requested",
-        )
-        .severity(audit::severity::CRITICAL)
-        .target_user(identity.user_id)
-        .description("self-serve account deletion (GDPR erasure, AML records preserved)");
+    let deletion_event = audit::AuditEvent::new(
+        audit::Actor::from_identity(&identity, &headers),
+        audit::category::GDPR,
+        "account_deletion_requested",
+    )
+    .severity(audit::severity::CRITICAL)
+    .target_user(identity.user_id)
+    .description("self-serve account deletion (GDPR erasure, AML records preserved)");
     if audit::record_or_refuse(auth_service.pool(), &deletion_event)
         .await
         .is_err()
@@ -4379,7 +4402,9 @@ async fn current_user_consent_handler(
         .metadata(serde_json::json!({ "scope": "marketing", "granted": payload.marketing })),
     )
     .await;
-    Ok(Json(serde_json::json!({ "marketing_consent": payload.marketing })))
+    Ok(Json(
+        serde_json::json!({ "marketing_consent": payload.marketing }),
+    ))
 }
 
 async fn admin_list_users_handler(
@@ -4494,9 +4519,7 @@ async fn admin_update_user_handler(
             // AuthService already accepted the change. The mirror in
             // admin_list_users_handler resynchronizes from AuthService → mirror
             // on every list fetch, so this drift is self-healing on next read.
-            eprintln!(
-                "[admin][update] api_client mirror update failed for {id}: {err:?}"
-            );
+            eprintln!("[admin][update] api_client mirror update failed for {id}: {err:?}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
     Ok(Json(response))
@@ -4782,9 +4805,17 @@ async fn admin_compliance_audit_handler(
             tracing::error!("compliance audit query failed: {err}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    audit_compliance_access(&auth_service, &headers, &token, "compliance_audit_queried", rows.len())
-        .await;
-    Ok(Json(serde_json::json!({ "count": rows.len(), "events": rows })))
+    audit_compliance_access(
+        &auth_service,
+        &headers,
+        &token,
+        "compliance_audit_queried",
+        rows.len(),
+    )
+    .await;
+    Ok(Json(
+        serde_json::json!({ "count": rows.len(), "events": rows }),
+    ))
 }
 
 /// `GET /api/vault-9f3c7b/compliance/audit/export` — same filters, returned as a
@@ -4801,11 +4832,20 @@ async fn admin_compliance_audit_export_handler(
             tracing::error!("compliance audit export failed: {err}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    audit_compliance_access(&auth_service, &headers, &token, "compliance_audit_exported", rows.len())
-        .await;
+    audit_compliance_access(
+        &auth_service,
+        &headers,
+        &token,
+        "compliance_audit_exported",
+        rows.len(),
+    )
+    .await;
     let csv = audit::rows_to_csv(&rows);
     let mut out_headers = HeaderMap::new();
-    out_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
+    out_headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
     out_headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_static("attachment; filename=\"compliance_audit_export.csv\""),
@@ -5004,6 +5044,43 @@ async fn proxy_get_bots(
     }
 }
 
+async fn proxy_setup_scanner_scan(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(&token, "/api/setup-scanner/scan", &payload)
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_setup_scanner_scan", &e),
+    }
+}
+
+async fn proxy_market_intelligence_overview(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let path = match uri.query() {
+        Some(query) => format!("/api/market-intelligence/overview?{query}"),
+        None => "/api/market-intelligence/overview".to_string(),
+    };
+    match api_client.get_json(&token, &path).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_market_intelligence_overview", &e),
+    }
+}
+
 /// `POST /api/users/me/risk-acknowledge` — forward the authenticated user's
 /// live-trading risk acknowledgement to the bot service (the durable source of
 /// truth the live-trading gate checks). The bot endpoint takes no body.
@@ -5016,7 +5093,11 @@ async fn proxy_risk_acknowledge(
         Err(s) => return s.into_response(),
     };
     match api_client
-        .post_json(&token, "/api/users/me/risk-acknowledge", &serde_json::json!({}))
+        .post_json(
+            &token,
+            "/api/users/me/risk-acknowledge",
+            &serde_json::json!({}),
+        )
         .await
     {
         Ok(value) => Json(value).into_response(),
@@ -5063,7 +5144,10 @@ async fn proxy_get_bot(
     // Pass through the raw bot JSON (incl. indicator_config and all strategy
     // params) instead of the thin TradingBot struct, which dropped config.
     // The marketplace "Publish to Marketplace" flow snapshots this full config.
-    match api_client.get_json(&token, &format!("/api/bots/{}", id)).await {
+    match api_client
+        .get_json(&token, &format!("/api/bots/{}", id))
+        .await
+    {
         Ok(value) => Json(value).into_response(),
         Err(e) => passthrough_upstream_error("proxy_get_bot", &e),
     }
@@ -5557,7 +5641,10 @@ async fn proxy_strategy_create(
         Ok(t) => t,
         Err(s) => return s.into_response(),
     };
-    match api_client.post_json(&token, "/api/strategies", &payload).await {
+    match api_client
+        .post_json(&token, "/api/strategies", &payload)
+        .await
+    {
         Ok(v) => Json(v).into_response(),
         Err(e) => passthrough_upstream_error("proxy_strategy_create", &e),
     }
@@ -5625,7 +5712,11 @@ async fn proxy_strategy_transition(
         Err(s) => return s.into_response(),
     };
     match api_client
-        .post_json(&token, &format!("/api/strategies/{id}/transition"), &payload)
+        .post_json(
+            &token,
+            &format!("/api/strategies/{id}/transition"),
+            &payload,
+        )
         .await
     {
         Ok(v) => Json(v).into_response(),
@@ -5705,7 +5796,11 @@ async fn proxy_research_catalog(
         Err(s) => return s.into_response(),
     };
     let symbol = params.get("symbol").cloned().unwrap_or_default();
-    if symbol.is_empty() || !symbol.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+    if symbol.is_empty()
+        || !symbol
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
         return (StatusCode::BAD_REQUEST, "invalid symbol").into_response();
     }
     match api_client
@@ -5768,16 +5863,17 @@ async fn proxy_dataset_upload(
     let bytes = match axum::body::to_bytes(body, 110_000_000).await {
         Ok(b) => b,
         Err(_) => {
-            return (StatusCode::PAYLOAD_TOO_LARGE, "Dataset upload too large.").into_response()
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Dataset upload too large.").into_response();
         }
     };
     let body = match String::from_utf8(bytes.to_vec()) {
         Ok(s) => s,
-        Err(_) => {
-            return (StatusCode::BAD_REQUEST, "Dataset must be UTF-8 text.").into_response()
-        }
+        Err(_) => return (StatusCode::BAD_REQUEST, "Dataset must be UTF-8 text.").into_response(),
     };
-    match api_client.post_csv(&token, "/api/datasets", body, &extra).await {
+    match api_client
+        .post_csv(&token, "/api/datasets", body, &extra)
+        .await
+    {
         Ok(v) => Json(v).into_response(),
         Err(e) => passthrough_upstream_error("proxy_dataset_upload", &e),
     }
@@ -6011,10 +6107,7 @@ async fn proxy_portfolio_delete_source(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     api_client
-        .delete_json(
-            &token,
-            &format!("/api/portfolio/sources/{}", source_id),
-        )
+        .delete_json(&token, &format!("/api/portfolio/sources/{}", source_id))
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -6468,7 +6561,11 @@ async fn proxy_create_strategy_approval(
         Err(s) => return s.into_response(),
     };
     match api_client
-        .post_json(&token, &format!("/api/orgs/{}/strategy-approvals", org_id), &payload)
+        .post_json(
+            &token,
+            &format!("/api/orgs/{}/strategy-approvals", org_id),
+            &payload,
+        )
         .await
     {
         Ok(v) => Json(v).into_response(),
@@ -6521,7 +6618,10 @@ async fn proxy_org_member_strategy_runs(
     api_client
         .get_json(
             &token,
-            &format!("/api/orgs/{}/members/{}/strategies/{}/runs", org_id, owner_id, strategy_id),
+            &format!(
+                "/api/orgs/{}/members/{}/strategies/{}/runs",
+                org_id, owner_id, strategy_id
+            ),
         )
         .await
         .map(Json)
@@ -6562,8 +6662,7 @@ async fn proxy_org_audit_export(
     }
     match api_client.get_text(&token, &path).await {
         Ok((status, content_type, body)) => {
-            let status =
-                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, content_type)],
@@ -6642,7 +6741,11 @@ async fn proxy_scim_create(
         Err(s) => return s.into_response(),
     };
     match api_client
-        .post_json(&token, &format!("/api/orgs/{}/scim/v2/Users", org_id), &payload)
+        .post_json(
+            &token,
+            &format!("/api/orgs/{}/scim/v2/Users", org_id),
+            &payload,
+        )
         .await
     {
         Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
@@ -6660,7 +6763,10 @@ async fn proxy_scim_get(
         Err(s) => return s.into_response(),
     };
     match api_client
-        .get_json(&token, &format!("/api/orgs/{}/scim/v2/Users/{}", org_id, member_id))
+        .get_json(
+            &token,
+            &format!("/api/orgs/{}/scim/v2/Users/{}", org_id, member_id),
+        )
         .await
     {
         Ok(v) => Json(v).into_response(),
@@ -6701,7 +6807,10 @@ async fn proxy_scim_delete(
         Err(s) => return s.into_response(),
     };
     match api_client
-        .delete_json(&token, &format!("/api/orgs/{}/scim/v2/Users/{}", org_id, member_id))
+        .delete_json(
+            &token,
+            &format!("/api/orgs/{}/scim/v2/Users/{}", org_id, member_id),
+        )
         .await
     {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
@@ -6742,8 +6851,7 @@ async fn proxy_fund_statement(
     }
     match api_client.get_text(&token, &path).await {
         Ok((status, content_type, body)) => {
-            let status =
-                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, content_type)],
@@ -6775,8 +6883,7 @@ async fn proxy_research_report_export(
     let path = format!("/api/research-report/export?{}", qs.join("&"));
     match api_client.get_text(&token, &path).await {
         Ok((status, content_type, body)) => {
-            let status =
-                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, content_type)],
@@ -7258,10 +7365,7 @@ async fn proxy_revoke_api_key(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     api_client
-        .delete_json(
-            &token,
-            &format!("/api/orgs/{}/api-keys/{}", org_id, key_id),
-        )
+        .delete_json(&token, &format!("/api/orgs/{}/api-keys/{}", org_id, key_id))
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -8006,8 +8110,7 @@ fn passthrough_upstream_error(label: &str, error_string: &str) -> Response {
     tracing::error!(error = %error_string, "{}: upstream returned error", label);
 
     let (status, detail) = parse_upstream_error(error_string);
-    let status =
-        StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
     (status, detail).into_response()
 }
 

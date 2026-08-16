@@ -81,3 +81,78 @@ fn routes_match_expected_paths() {
         }
     );
 }
+
+/// The landing families share a `/trade` prefix and differ only by segment
+/// count, so a new route declared above them could silently swallow one — and
+/// the failure mode is a few hundred indexed URLs quietly rendering the wrong
+/// page. Pin the four shapes.
+#[test]
+fn trade_landing_routes_do_not_shadow_each_other() {
+    assert_eq!(
+        Route::from_str("/en-us/trade").unwrap(),
+        Route::TradeHubRoute {
+            lang: Language::EnUs
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/trade/solana").unwrap(),
+        Route::TradeAssetRoute {
+            lang: Language::EnUs,
+            asset: "solana".to_string(),
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/trade/solana/okx").unwrap(),
+        Route::TradeSeoRoute {
+            lang: Language::EnUs,
+            asset: "solana".to_string(),
+            exchange: "okx".to_string(),
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/trade-on/okx").unwrap(),
+        Route::TradeVenueRoute {
+            lang: Language::EnUs,
+            exchange: "okx".to_string(),
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/compare").unwrap(),
+        Route::CompareHubRoute {
+            lang: Language::EnUs
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/compare/3commas").unwrap(),
+        Route::ComparisonSeoRoute {
+            lang: Language::EnUs,
+            competitor: "3commas".to_string(),
+        }
+    );
+
+    // Un-prefixed variants, which redirect to the detected locale.
+    assert_eq!(Route::from_str("/trade").unwrap(), Route::TradeHubAuto {});
+    assert_eq!(
+        Route::from_str("/trade/solana").unwrap(),
+        Route::TradeAssetAuto {
+            asset: "solana".to_string()
+        }
+    );
+    assert_eq!(
+        Route::from_str("/trade-on/okx").unwrap(),
+        Route::TradeVenueAuto {
+            exchange: "okx".to_string()
+        }
+    );
+    assert_eq!(Route::from_str("/compare").unwrap(), Route::CompareHubAuto {});
+
+    // Trailing slashes are how the sitemap writes them.
+    assert_eq!(
+        Route::from_str("/en-us/trade/solana/okx/").unwrap(),
+        Route::TradeSeoRoute {
+            lang: Language::EnUs,
+            asset: "solana".to_string(),
+            exchange: "okx".to_string(),
+        }
+    );
+}

@@ -1,15 +1,15 @@
 use std::{env, sync::Arc, time::Duration};
 
 use axum::{
+    Extension,
     extract::{Json, Query},
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
-    Extension,
 };
 use chrono::{DateTime, Datelike, Utc};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
 use tokio::time::sleep;
@@ -1567,7 +1567,7 @@ impl NotificationService {
             other => {
                 return Err(NotificationError::Validation(format!(
                     "Direction must be 'above' or 'below', got '{other}'"
-                )))
+                )));
             }
         };
         if !req.target_price.is_finite() || req.target_price <= 0.0 {
@@ -1576,13 +1576,12 @@ impl NotificationService {
             ));
         }
         // Cap how many live alerts a single user can hold so the poller stays cheap.
-        let active_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM price_alerts WHERE user_id = $1 AND active",
-        )
-        .bind(user_id)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        let active_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM price_alerts WHERE user_id = $1 AND active")
+                .bind(user_id)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| NotificationError::Database(e.to_string()))?;
         if active_count >= 50 {
             return Err(NotificationError::Validation(
                 "You already have the maximum of 50 active price alerts".into(),
@@ -1639,12 +1638,11 @@ impl NotificationService {
         &self,
         email_service: &EmailService,
     ) -> Result<(), NotificationError> {
-        let symbols: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT symbol FROM price_alerts WHERE active",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        let symbols: Vec<String> =
+            sqlx::query_scalar("SELECT DISTINCT symbol FROM price_alerts WHERE active")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| NotificationError::Database(e.to_string()))?;
         if symbols.is_empty() {
             return Ok(());
         }
@@ -1725,7 +1723,9 @@ impl NotificationService {
     }
 
     /// Fetch the full Binance spot price book as `symbol -> price`.
-    async fn fetch_spot_prices(&self) -> Result<std::collections::HashMap<String, f64>, NotificationError> {
+    async fn fetch_spot_prices(
+        &self,
+    ) -> Result<std::collections::HashMap<String, f64>, NotificationError> {
         let base = env::var("PRICE_FEED_BASE_URL")
             .unwrap_or_else(|_| "https://api.binance.com".to_string());
         let response = self
@@ -1763,7 +1763,10 @@ impl NotificationService {
 
     pub async fn run_report_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
         loop {
-            if let Err(err) = self.dispatch_scheduled_reports(email_service.as_ref()).await {
+            if let Err(err) = self
+                .dispatch_scheduled_reports(email_service.as_ref())
+                .await
+            {
                 tracing::warn!("report worker failed: {}", err);
             }
             sleep(Duration::from_secs(60 * 30)).await;
@@ -1814,7 +1817,10 @@ impl NotificationService {
                 action_url: Some("/en-us/analytics".to_string()),
                 metadata: json!({ "kind": "scheduled_report", "frequency": frequency }),
             };
-            if let Err(err) = self.notify_target(target, None, &event, email_service).await {
+            if let Err(err) = self
+                .notify_target(target, None, &event, email_service)
+                .await
+            {
                 tracing::warn!("scheduled report delivery failed for {user_id}: {err}");
             }
         }
@@ -1927,7 +1933,10 @@ impl NotificationService {
 
     pub async fn run_drawdown_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
         loop {
-            if let Err(err) = self.dispatch_drawdown_warnings(email_service.as_ref()).await {
+            if let Err(err) = self
+                .dispatch_drawdown_warnings(email_service.as_ref())
+                .await
+            {
                 tracing::warn!("drawdown worker failed: {}", err);
             }
             sleep(Duration::from_secs(60 * 30)).await;
@@ -1993,7 +2002,10 @@ impl NotificationService {
                     "threshold_pct": threshold,
                 }),
             };
-            if let Err(err) = self.notify_target(target, None, &event, email_service).await {
+            if let Err(err) = self
+                .notify_target(target, None, &event, email_service)
+                .await
+            {
                 tracing::warn!("drawdown warning delivery failed for {user_id}: {err}");
             }
         }
@@ -2430,12 +2442,16 @@ impl NotificationService {
                 severity: row.try_get("severity").unwrap_or_default(),
                 title: row.try_get("subject").unwrap_or_default(),
                 message: row.try_get("message").unwrap_or_default(),
-                action_url: row
-                    .try_get::<Value, _>("metadata")
-                    .ok()
-                    .and_then(|m| m.get("action_url").and_then(|v| v.as_str().map(String::from))),
+                action_url: row.try_get::<Value, _>("metadata").ok().and_then(|m| {
+                    m.get("action_url")
+                        .and_then(|v| v.as_str().map(String::from))
+                }),
                 created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
-                read: row.try_get::<Option<DateTime<Utc>>, _>("read_at").ok().flatten().is_some(),
+                read: row
+                    .try_get::<Option<DateTime<Utc>>, _>("read_at")
+                    .ok()
+                    .flatten()
+                    .is_some(),
             })
             .collect();
 
@@ -2791,12 +2807,16 @@ fn normalize_report_frequency(value: &str) -> String {
 /// Default realized-PnL drawdown (percent) warned on when a user hasn't set one.
 const DEFAULT_DRAWDOWN_THRESHOLD_PCT: f64 = 20.0;
 
+/// Nudge schedule across the 14-day Pro trial (`TRIAL_DAYS` in the bot's
+/// `api/trials.rs`). Day 7 is the halfway check-in; day 12 is the closing
+/// nudge, two days before the tier expires.
 fn trial_nudge_day(elapsed_days: i64) -> Option<TrialEmailDay> {
     match elapsed_days {
         1 => Some(TrialEmailDay::Day1),
         3 => Some(TrialEmailDay::Day3),
         5 => Some(TrialEmailDay::Day5),
         7 => Some(TrialEmailDay::Day7),
+        12 => Some(TrialEmailDay::Day12),
         _ => None,
     }
 }

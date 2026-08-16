@@ -1,11 +1,11 @@
 use axum::{
+    Extension,
     extract::{Json, Path},
     http::StatusCode,
     response::IntoResponse,
-    Extension,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use lettre::message::{header::ContentType, Mailbox, Message};
+use lettre::message::{Mailbox, Message, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use scylla::client::session::Session;
@@ -216,6 +216,11 @@ pub struct FreebiesEmailRequest {
     pub email: String,
     pub name: Option<String>,
     pub subscribe_newsletter: Option<bool>,
+    /// Locale segment of the guide links ("en-us", "pt-br", "es"). The guides
+    /// are localised routes, so sending an English link to a pt-BR visitor
+    /// drops them on the wrong version of the page. Optional for backwards
+    /// compatibility; unrecognised values fall back to en-us.
+    pub lang: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -230,7 +235,10 @@ pub enum TrialEmailDay {
     Day1,
     Day3,
     Day5,
+    /// Halfway through the 14-day trial. This used to be the "ending soon"
+    /// nudge back when the trial was shorter; the closing nudge is `Day12`.
     Day7,
+    Day12,
 }
 
 #[derive(Debug, Clone)]
@@ -592,12 +600,17 @@ impl EmailService {
         &self,
         email: &str,
         name: Option<&str>,
+        lang: Option<&str>,
     ) -> Result<(), EmailError> {
         validate_email(email)?;
-        let html = freebies_email_html(name.unwrap_or("trader"), &self.app_base_url);
+        let html = freebies_email_html(
+            name.unwrap_or("trader"),
+            &self.app_base_url,
+            guide_locale(lang),
+        );
         self.send_email(
             &[email.to_string()],
-            "Your EpochalQuant resource vault is ready",
+            "Your three EpochalQuant guides",
             &html,
         )
         .await
@@ -1177,15 +1190,16 @@ impl EmailService {
                 ));
             }
             // Cost circuit-breaker + IP warmup ceiling.
-            if !self.check_and_increment_daily_cap(recipients.len() as u64).await {
+            if !self
+                .check_and_increment_daily_cap(recipients.len() as u64)
+                .await
+            {
                 tracing::warn!(
                     subject = %subject,
                     recipient_count = recipients.len(),
                     "email send refused: daily cap / warmup ceiling reached"
                 );
-                return Err(EmailError::Delivery(
-                    "daily send ceiling reached".into(),
-                ));
+                return Err(EmailError::Delivery("daily send ceiling reached".into()));
             }
         }
 
@@ -1294,7 +1308,8 @@ impl EmailService {
         html: &str,
     ) -> Result<(), EmailError> {
         validate_email(recipient)?;
-        self.send_email(&[recipient.to_string()], subject, html).await
+        self.send_email(&[recipient.to_string()], subject, html)
+            .await
     }
 
     /// Returns true if `address` is on the bounce/complaint suppression list.
@@ -1305,8 +1320,7 @@ impl EmailService {
             return false;
         };
         let address = address.trim().to_ascii_lowercase();
-        let mut query =
-            Statement::new("SELECT address FROM email_suppression WHERE address = ?");
+        let mut query = Statement::new("SELECT address FROM email_suppression WHERE address = ?");
         query.set_consistency(EMAIL_CONSISTENCY);
         match session.query_unpaged(query, (address.as_str(),)).await {
             Ok(result) => match result.into_rows_result() {
@@ -1341,12 +1355,7 @@ impl EmailService {
         session
             .query_unpaged(
                 upsert,
-                (
-                    address.as_str(),
-                    reason,
-                    detail.unwrap_or(""),
-                    Utc::now(),
-                ),
+                (address.as_str(), reason, detail.unwrap_or(""), Utc::now()),
             )
             .await
             .map_err(|e| {
@@ -1591,7 +1600,9 @@ impl EmailService {
         if all_ok {
             Ok(())
         } else {
-            Err(EmailError::Delivery(format!("non-success response: {body}")))
+            Err(EmailError::Delivery(format!(
+                "non-success response: {body}"
+            )))
         }
     }
 
@@ -1674,7 +1685,9 @@ const PROVIDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10)
 /// `auto`/unset/unknown → resend, except `auto` with SMTP-only configured
 /// preserves the previous SMTP-first behaviour. `EMAIL_FALLBACKS` is the
 /// comma-separated ordered fallback list (unknown names ignored).
-fn parse_provider_chain_from_env(smtp_configured: bool) -> (EmailProviderKind, Vec<EmailProviderKind>) {
+fn parse_provider_chain_from_env(
+    smtp_configured: bool,
+) -> (EmailProviderKind, Vec<EmailProviderKind>) {
     let raw_primary = env::var("EMAIL_PROVIDER")
         .ok()
         .or_else(|| env::var("EMAIL_DELIVERY_PROVIDER").ok())
@@ -1683,7 +1696,10 @@ fn parse_provider_chain_from_env(smtp_configured: bool) -> (EmailProviderKind, V
         "" | "auto" => {
             // Back-compat: `auto` historically meant "SMTP if configured, else
             // Resend". Keep that, but the fallback chain now covers the rest.
-            if smtp_configured && env::var("RESEND_API_KEY").ok().map_or(true, |k| k.trim().is_empty())
+            if smtp_configured
+                && env::var("RESEND_API_KEY")
+                    .ok()
+                    .map_or(true, |k| k.trim().is_empty())
             {
                 EmailProviderKind::Smtp
             } else {
@@ -1840,7 +1856,7 @@ pub async fn send_freebies_email(
 ) -> Result<impl IntoResponse, StatusCode> {
     let email = payload.email.trim().to_lowercase();
     email_service
-        .send_freebies_email(&email, payload.name.as_deref())
+        .send_freebies_email(&email, payload.name.as_deref(), payload.lang.as_deref())
         .await
         .map_err(map_email_error)?;
 
@@ -2273,30 +2289,130 @@ fn subscription_confirmation_html(
     )
 }
 
-fn freebies_email_html(name: &str, app_base_url: &str) -> String {
-    let vault_url = format!("{}/freebies", app_base_url.trim_end_matches('/'));
+/// Normalise a client-supplied language into a locale segment we actually
+/// route. Anything unrecognised (or absent) becomes en-us rather than being
+/// interpolated into a URL — the value ends up in a link, so it must never be
+/// passed through unchecked.
+fn guide_locale(lang: Option<&str>) -> &'static str {
+    match lang.unwrap_or("").to_ascii_lowercase().as_str() {
+        "pt-br" | "pt" => "pt-br",
+        "es" | "es-es" | "es-mx" => "es",
+        _ => "en-us",
+    }
+}
+
+/// The three guides, keyed by locale: (route, title, one-line description).
+/// These are real pages in the app — this mail exists to hand over their links,
+/// not to tease a download that does not exist.
+fn freebies_guides(locale: &str) -> [(&'static str, &'static str, &'static str); 3] {
+    match locale {
+        "pt-br" => [
+            (
+                "beginner-guide",
+                "Encontre sua estratégia em 1 minuto",
+                "Responda algumas perguntas e receba um preset compatível — cada um marcado como validado ou experimental.",
+            ),
+            (
+                "broker-api-guide",
+                "Conecte sua corretora com segurança",
+                "Quais permissões de API ativar e quais deixar desligadas. Chaves com permissão de saque são recusadas na conexão.",
+            ),
+            (
+                "bot-json-guide",
+                "Cada opção do bot, explicada",
+                "A referência completa de configuração, do formulário até o JSON bruto que o motor lê.",
+            ),
+        ],
+        "es" => [
+            (
+                "beginner-guide",
+                "Encuentra tu estrategia en 1 minuto",
+                "Responde unas preguntas y recibe un preset compatible — cada uno etiquetado como validado o experimental.",
+            ),
+            (
+                "broker-api-guide",
+                "Conecta tu exchange con seguridad",
+                "Qué permisos de API activar y cuáles dejar apagados. Las claves con permiso de retiro se rechazan al conectar.",
+            ),
+            (
+                "bot-json-guide",
+                "Cada opción del bot, explicada",
+                "La referencia completa de configuración, del formulario al JSON crudo que lee el motor.",
+            ),
+        ],
+        _ => [
+            (
+                "beginner-guide",
+                "Find your strategy in 1 minute",
+                "Answer a few questions and get matched to a preset — each one labelled validated or experimental.",
+            ),
+            (
+                "broker-api-guide",
+                "Connect your exchange safely",
+                "Which API permissions to switch on and which to leave off. Keys carrying withdrawal rights are rejected at connect time.",
+            ),
+            (
+                "bot-json-guide",
+                "Every bot option, explained",
+                "The full configuration reference, from the wizard fields down to the raw JSON the engine reads.",
+            ),
+        ],
+    }
+}
+
+fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
+    let base = app_base_url.trim_end_matches('/');
+    let guides = freebies_guides(locale);
+    let register_url = format!("{base}/{locale}/register");
+
+    let guide_html = guides
+        .iter()
+        .enumerate()
+        .map(|(index, (route, title, blurb))| {
+            format!(
+                r#"<div style="margin:0 0 18px;padding:16px 18px;border:1px solid #1e293b;border-radius:12px;background:#0b1118;">
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">{index:02}</div>
+  <a href="{base}/{locale}/{route}" style="display:block;margin:0 0 6px;font-size:17px;font-weight:700;color:#f8fafc;text-decoration:none;">{title}</a>
+  <p style="margin:0;color:#94a3b8;font-size:14px;line-height:1.6;">{blurb}</p>
+</div>"#,
+                index = index + 1,
+                base = base,
+                locale = locale,
+                route = route,
+                title = title,
+                blurb = blurb,
+            )
+        })
+        .collect::<String>();
+
     brand_email_document(
-        "Your EpochalQuant resource vault is ready",
+        "Your three EpochalQuant guides",
         &format!(
             r#"<div class="hero">
-  <h1>Your resource vault is ready</h1>
+  <h1>Your three guides</h1>
   <p>Hi {name},</p>
-  <p>Your starter library is unlocked. Grab the e-books and playbooks, then activate your free month to try EpochalQuant end-to-end.</p>
-  <a class="cta cta-gold" href="{vault_url}">Open the vault</a>
+  <p>Here they are. They're pages inside the product rather than PDFs, so they stay current — read them in any order, no account needed.</p>
+</div>
+{guide_html}
+<div class="hero">
+  <p>They make more sense with the product open beside them. The free tier is permanent — 3 bots, 10 backtests a day, paper trading — and there's no card involved.</p>
+  <a class="cta" href="{register_url}">Create a free account</a>
 </div>"#,
             name = name,
-            vault_url = vault_url
+            guide_html = guide_html,
+            register_url = register_url,
         ),
     )
 }
 
 fn trial_email_subject(day: TrialEmailDay) -> &'static str {
     match day {
-        TrialEmailDay::Day0 => "Your EpochalQuant free month is active",
+        TrialEmailDay::Day0 => "Your 14-day EpochalQuant Pro trial is active",
         TrialEmailDay::Day1 => "Why most trading bots fail (and how to avoid it)",
         TrialEmailDay::Day3 => "A conservative bot setup you can copy",
         TrialEmailDay::Day5 => "Risk, drawdown, and capital: straight answers",
-        TrialEmailDay::Day7 => "Your trial is ending soon - lock in your discount",
+        TrialEmailDay::Day7 => "Halfway through your trial - what to test next",
+        TrialEmailDay::Day12 => "Two days left on your Pro trial",
     }
 }
 
@@ -2309,11 +2425,11 @@ fn trial_sequence_html(day: TrialEmailDay, username: &str, app_base_url: &str) -
     let dashboard_url = format!("{}/dashboard", app_base_url.trim_end_matches('/'));
     let (headline, body, cta_label) = match day {
         TrialEmailDay::Day0 => (
-            "Your free month is live",
-            r#"Your 30-day trial is active. The fastest way to see value is to launch a conservative bot and watch the first cycle complete.
+            "Your Pro trial is live",
+            r#"You have 14 days of Pro. The fastest way to judge whether it is worth keeping is to put one strategy through the full loop: backtest it, walk it forward, then let it paper trade.
 <br /><br />
-Your next step: deploy one bot using the starter playbook, then let it run for a full day."#,
-            "Launch my first bot",
+Your next step: build one bot, run a backtest on it, and leave the paper run going overnight."#,
+            "Build my first bot",
         ),
         TrialEmailDay::Day1 => (
             "Why most bots fail",
@@ -2337,11 +2453,18 @@ Focus on repeatability, low drawdown, and a clear exit plan before you scale."#,
             "See risk controls",
         ),
         TrialEmailDay::Day7 => (
-            "Your trial is ending soon",
-            r#"If EpochalQuant has helped you build a repeatable process, this is the moment to lock in your first-year discount.
+            "You are halfway through",
+            r#"Seven days left. If you have only backtested so far, this is the week to walk a strategy forward and let it paper trade — that is the part that actually tells you whether an idea holds up.
 <br /><br />
-Upgrade before your trial ends to keep your bots running without interruption."#,
-            "Claim my discount",
+A strategy that fails walk-forward has told you something valuable. Rejecting it now costs nothing."#,
+            "Run a walk-forward",
+        ),
+        TrialEmailDay::Day12 => (
+            "Two days left on your Pro trial",
+            r#"When the trial ends, your account drops to the free tier — it does not close, and nothing is deleted. Free keeps 3 bots, 10 backtests a day, and paper trading.
+<br /><br />
+If the higher limits earned their place over the last two weeks, you can upgrade any time. If they did not, staying on free is a perfectly good answer."#,
+            "Compare the plans",
         ),
     };
 

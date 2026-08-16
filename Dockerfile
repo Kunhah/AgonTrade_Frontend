@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage Dockerfile for building backend binary and bundling the frontend (wasm + assets).
-# Usage: docker build -t epochalquant/full:latest .
+# The research articles live in the parent repository's `marketing/` directory.
+# Supply it as a named BuildKit context when building directly:
+#   docker build --build-context marketing=../marketing -t epochalquant/full:latest .
 
 ARG RUST_VERSION=1.88
 FROM rust:${RUST_VERSION}-slim AS builder
@@ -156,6 +158,10 @@ COPY .cargo .cargo
 COPY backend backend
 COPY proto proto
 COPY vendor vendor
+# `backend/src/blog.rs` embeds these articles at compile time with `include_str!`.
+# They are outside this image's primary build context, so deliberately bring the
+# required directory in through the named context before compiling the backend.
+COPY --from=marketing blog-posts /usr/src/marketing/blog-posts
 
 # Build backend binaries (cache preserved when only frontend changes)
 RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \

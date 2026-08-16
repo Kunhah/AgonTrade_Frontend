@@ -23,6 +23,8 @@ type RegisterTierOption = PricingTier;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
 
 #[component]
@@ -47,12 +49,38 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut accept_disclaimer = use_signal(|| false);
     let mut captcha_token = use_signal(|| Option::<String>::None);
     let affiliate = use_signal(affiliate_from_query);
+    let campaign_origin = campaign_origin_from_query();
     let status_message = use_signal(|| Option::<String>::None);
     let trial_message = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
     let debug_trace = use_signal(String::new);
     let loading = use_signal(|| false);
     let tier_options = register_tier_options();
+
+    // Preserve a single campaign-origin parameter for the registration POST.
+    // The backend reads this first-party cookie after creating the account and
+    // uses it for subscription/revenue attribution. `origin` is the concise
+    // campaign convention; `utm_source` is accepted for ad-platform links.
+    #[cfg(target_arch = "wasm32")]
+    use_effect(move || {
+        if let Some(origin) = campaign_origin.clone() {
+            let sanitized = origin
+                .chars()
+                .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+                .take(60)
+                .collect::<String>();
+            if !sanitized.is_empty() {
+                if let Some(document) = web_sys::window()
+                    .and_then(|window| window.document())
+                    .and_then(|document| document.dyn_into::<web_sys::HtmlDocument>().ok())
+                {
+                    let _ = document.set_cookie(&format!(
+                        "eq_origin={sanitized}; Path=/; Max-Age=7776000; SameSite=Lax"
+                    ));
+                }
+            }
+        }
+    });
 
     let mut go_to_plan_step = {
         to_owned![
@@ -789,6 +817,12 @@ fn affiliate_from_query() -> Option<String> {
     None
 }
 
+/// The one-value acquisition label used by campaign URLs. Prefer the explicit
+/// `origin` parameter, while supporting the conventional UTM equivalent.
+fn campaign_origin_from_query() -> Option<String> {
+    query_param("origin").or_else(|| query_param("utm_source"))
+}
+
 #[cfg(target_arch = "wasm32")]
 fn register_success_redirect(
     lang_path: &str,
@@ -1150,4 +1184,3 @@ fn perform_register_with_affiliate(
 ) -> Result<String, String> {
     Err(t(language, "register.error.web_only").to_string())
 }
-

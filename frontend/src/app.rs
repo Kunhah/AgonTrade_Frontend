@@ -61,6 +61,9 @@ use crate::{
 
 // Web/desktop-only imports: landing pages, blog, content guides, mobile-app
 // download page. Each maps to a Route variant that is also cfg-gated below.
+// The shared shell (navbar, account menu) renders icons on every target, so
+// this import is deliberately NOT behind the web-only cfg below.
+use crate::components::icon::Icon;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::components::{news_nav_item::NewsNavItem, site_banner::SiteBanner};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -77,7 +80,10 @@ use crate::pages::{
     broker_api_guide::BrokerApiGuidePage,
     bot_json_guide::BotJsonGuidePage,
     download::DownloadPage,
-    seo_landing::{ComparisonSeoPage, TradeSeoPage},
+    seo_landing::{
+        CompareHubPage, ComparisonSeoPage, TradeAssetPage, TradeHubPage, TradeSeoPage,
+        TradeVenuePage,
+    },
 };
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -872,17 +878,52 @@ pub enum Route {
     #[route("/:lang/download")]
     DownloadRoute { lang: Language },
 
+    // Programmatic landing pages. Ordered most-specific-first within each
+    // family; segment counts differ, so `/trade`, `/trade/:asset` and
+    // `/trade/:asset/:exchange` cannot shadow one another.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/trade")]
+    TradeHubRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/trade/:asset")]
+    TradeAssetRoute { lang: Language, asset: String },
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/trade/:asset/:exchange")]
     TradeSeoRoute { lang: Language, asset: String, exchange: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/trade-on/:exchange")]
+    TradeVenueRoute { lang: Language, exchange: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/compare")]
+    CompareHubRoute { lang: Language },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/compare/:competitor")]
     ComparisonSeoRoute { lang: Language, competitor: String },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/trade")]
+    TradeHubAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/trade/:asset")]
+    TradeAssetAuto { asset: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/trade/:asset/:exchange")]
     TradeSeoAuto { asset: String, exchange: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/trade-on/:exchange")]
+    TradeVenueAuto { exchange: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/compare")]
+    CompareHubAuto {},
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/compare/:competitor")]
@@ -1143,8 +1184,32 @@ fn DownloadRoute(lang: Language) -> Element {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
+fn TradeHubRoute(lang: Language) -> Element {
+    rsx!( TradeHubPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn TradeAssetRoute(lang: Language, asset: String) -> Element {
+    rsx!( TradeAssetPage { lang, asset } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
 fn TradeSeoRoute(lang: Language, asset: String, exchange: String) -> Element {
     rsx!( TradeSeoPage { lang, asset, exchange } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn TradeVenueRoute(lang: Language, exchange: String) -> Element {
+    rsx!( TradeVenuePage { lang, exchange } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn CompareHubRoute(lang: Language) -> Element {
+    rsx!( CompareHubPage { lang } )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1155,11 +1220,55 @@ fn ComparisonSeoRoute(lang: Language, competitor: String) -> Element {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
+fn TradeHubAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::TradeHubRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn TradeAssetAuto(asset: String) -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::TradeAssetRoute { lang: preferred, asset: asset.clone() });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
 fn TradeSeoAuto(asset: String, exchange: String) -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
     use_effect(move || {
         navigator.replace(Route::TradeSeoRoute { lang: preferred, asset: asset.clone(), exchange: exchange.clone() });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn TradeVenueAuto(exchange: String) -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::TradeVenueRoute { lang: preferred, exchange: exchange.clone() });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn CompareHubAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::CompareHubRoute { lang: preferred });
     });
     rsx!( div {} )
 }
@@ -1391,7 +1500,7 @@ fn AppShell() -> Element {
                             let open = *nav_open.read();
                             nav_open.set(!open);
                         },
-                        i { class: "fas fa-bars", style: "color: var(--accent-green);" }
+                        Icon { name: "menu", size: 22 }
                     }
                     div { class: format!("collapse navbar-collapse {}", if *nav_open.read() { "show" } else { "" }), id: "navbarNav",
                         ul { class: "navbar-nav nav-primary",
@@ -1401,8 +1510,15 @@ fn AppShell() -> Element {
                                         class: "nav-link",
                                         href: format!("/{}/#features", lang_path),
                                         onclick: move |evt| {
-                                            evt.prevent_default();
-                                            scroll_to_anchor("features");
+                                            // On the home page this is an in-place scroll. On every
+                                            // other route, keep the real href intact so the browser
+                                            // can load the home page and then resolve the anchor.
+                                            // Previously we prevented that default unconditionally,
+                                            // making this button appear to do nothing outside home.
+                                            if on_home {
+                                                evt.prevent_default();
+                                                scroll_to_anchor("features");
+                                            }
                                         },
                                         { t(language, "home.nav.features") }
                                     }
@@ -1412,8 +1528,12 @@ fn AppShell() -> Element {
                                         class: "nav-link",
                                         href: format!("/{}/#pricing", lang_path),
                                         onclick: move |evt| {
-                                            evt.prevent_default();
-                                            scroll_to_anchor("pricing");
+                                            // See the Features link above: do not cancel navigation
+                                            // when the target section is on a different route.
+                                            if on_home {
+                                                evt.prevent_default();
+                                                scroll_to_anchor("pricing");
+                                            }
                                         },
                                         { t(language, "home.nav.pricing") }
                                     }
@@ -1423,13 +1543,6 @@ fn AppShell() -> Element {
                             }
                             { blog_nav_item(language) }
                             { news_nav_item(language) }
-                            li { class: "nav-item",
-                                if header_user.read().is_some() {
-                                    Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } }
-                                } else {
-                                    Link { class: "nav-link", to: Route::LoginRoute { lang: language }, { t(language, "dashboard.title") } }
-                                }
-                            }
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::OptionsDashboardRoute { lang: language }, { t(language, "nav.options") } }
@@ -1463,6 +1576,17 @@ fn AppShell() -> Element {
                             }
                         }
                         ul { class: "navbar-nav nav-secondary",
+                            // Keep the dashboard entry out of `nav-primary`: that is deliberately
+                            // the horizontally-scrollable overflow region on tight desktop widths.
+                            // A primary item could therefore be clipped halfway (or entirely) while
+                            // the rest of the header stayed visible.
+                            li { class: "nav-item nav-panel-item",
+                                if header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } }
+                                } else {
+                                    Link { class: "nav-link", to: Route::LoginRoute { lang: language }, { t(language, "dashboard.title") } }
+                                }
+                            }
                             li { class: "nav-item nav-more",
                                 details { class: "nav-more-menu",
                                     summary { class: "nav-link nav-more-toggle", { t(language, "nav.more") } }
@@ -1493,7 +1617,7 @@ fn AppShell() -> Element {
                                 Link { class: "btn btn-primary-custom nav-cta", to: Route::RegisterRoute { lang: language }, { t(language, "home.cta.start") } }
                             }
                             div { class: "language-switch",
-                                i { class: "fas fa-globe" }
+                                Icon { name: "globe", size: 16 }
                                 label { class: "sr-only", r#for: "language-select", { t(language, "nav.language") } }
                                 select {
                                     class: "language-select",
@@ -1540,7 +1664,7 @@ fn AppShell() -> Element {
                     div {
                         class: "alert alert-warning",
                         style: "margin: 5rem 1rem 0; border-radius: 12px; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; padding: 0.9rem 1.1rem; background: linear-gradient(135deg, rgba(241,178,80,0.12), rgba(58,38,8,0.5)); border: 1px solid rgba(241,178,80,0.4); color: #f6d79a;",
-                        i { class: "fas fa-shield-alt", style: "font-size: 1.2rem; color: #f1b250;" }
+                        Icon { name: "shield-check", size: 20 }
                         span { style: "flex: 1 1 240px;",
                             { t(language, "admin.mfa.warning") }
                         }
@@ -1613,7 +1737,7 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                     span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-light); font-weight: 700; line-height: 1.1;", "{username}" }
                     span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.72rem; line-height: 1.2;", "{tier}" }
                 }
-                i { class: "fa fa-cog", style: "color: var(--accent-green); font-size: 0.9rem; flex: 0 0 auto;" }
+                Icon { name: "settings", size: 15 }
             }
             div {
                 class: "nav-account-panel",
@@ -1629,16 +1753,16 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                     }
                 }
                 Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::DashboardRoute { lang: language },
-                    i { class: "fa fa-line-chart", style: "margin-right: 0.45rem;" }
+                    Icon { name: "activity", size: 15 }
                     { t(language, "dashboard.title") }
                 }
                 Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::ProfileRoute { lang: language },
-                    i { class: "fa fa-cog", style: "margin-right: 0.45rem;" }
+                    Icon { name: "settings", size: 15 }
                     "{settings_label}"
                 }
                 if props.user.is_admin {
                     Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::VaultRoute { lang: language },
-                        i { class: "fa fa-lock", style: "margin-right: 0.45rem;" }
+                        Icon { name: "lock", size: 15 }
                         { t(language, "nav.vault") }
                     }
                 }
@@ -1648,7 +1772,7 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                     style: "justify-content: flex-start; width: 100%;",
                     disabled: props.logout_pending,
                     onclick: move |evt| props.on_logout.call(evt),
-                    i { class: "fa fa-sign-out", style: "margin-right: 0.45rem;" }
+                    Icon { name: "log-out", size: 15 }
                     "{logout_label}"
                 }
             }
@@ -2542,7 +2666,11 @@ fn current_language(route: &Route) -> Language {
         | Route::BrokerApiGuideRoute { lang }
         | Route::BotJsonGuideRoute { lang }
         | Route::DownloadRoute { lang }
+        | Route::TradeHubRoute { lang }
+        | Route::TradeAssetRoute { lang, .. }
         | Route::TradeSeoRoute { lang, .. }
+        | Route::TradeVenueRoute { lang, .. }
+        | Route::CompareHubRoute { lang }
         | Route::ComparisonSeoRoute { lang, .. } => *lang,
 
         // Auto (no-lang) variants available on every target.
@@ -2584,8 +2712,12 @@ fn current_language(route: &Route) -> Language {
         | Route::BeginnerGuideAuto {}
         | Route::BrokerApiGuideAuto {}
         | Route::BotJsonGuideAuto {}
-        | Route::DownloadAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::DownloadAuto {}
+        | Route::TradeHubAuto {}
+        | Route::TradeAssetAuto { .. }
         | Route::TradeSeoAuto { .. }
+        | Route::TradeVenueAuto { .. }
+        | Route::CompareHubAuto {}
         | Route::ComparisonSeoAuto { .. } => detect_preferred_language().unwrap_or(Language::EnUs),
 
         Route::NotFoundPage { _rest } => {
@@ -2707,8 +2839,18 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::DownloadAuto {} | Route::DownloadRoute { .. } => Route::DownloadRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::TradeHubAuto {} | Route::TradeHubRoute { .. } => Route::TradeHubRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::TradeAssetAuto { asset } | Route::TradeAssetRoute { asset, .. } => Route::TradeAssetRoute { lang: language, asset: asset.clone() },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::TradeSeoAuto { asset, exchange } | Route::TradeSeoRoute { asset, exchange, .. } => Route::TradeSeoRoute { lang: language, asset: asset.clone(), exchange: exchange.clone() },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::TradeVenueAuto { exchange } | Route::TradeVenueRoute { exchange, .. } => Route::TradeVenueRoute { lang: language, exchange: exchange.clone() },
+        // Comparison pages are English-only. The route still carries the
+        // requested locale so the switcher keeps working, and `comparison_seo`
+        // emits an en-us canonical so search engines consolidate on one URL.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::CompareHubAuto {} | Route::CompareHubRoute { .. } => Route::CompareHubRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::ComparisonSeoAuto { competitor } | Route::ComparisonSeoRoute { competitor, .. } => Route::ComparisonSeoRoute { lang: language, competitor: competitor.clone() },
         Route::NotFoundPage { .. } => Route::HomeRoute { lang: language },

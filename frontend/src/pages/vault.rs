@@ -686,6 +686,8 @@ struct AnalyticsOverview {
     lifetime: AnalyticsLifetime,
     tier_breakdown: Vec<AnalyticsTier>,
     source_breakdown: Vec<AnalyticsSource>,
+    #[serde(default)]
+    origin_breakdown: Vec<AnalyticsOrigin>,
     reseller: AnalyticsReseller,
     note: String,
 }
@@ -749,6 +751,14 @@ struct AnalyticsSource {
     source: String,
     subscribe_events: i64,
     cancel_events: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsOrigin {
+    origin: String,
+    signups: i64,
+    active_subscriptions: i64,
+    mrr_cents: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -1059,6 +1069,9 @@ pub fn VaultPage(lang: Language) -> Element {
     let report_json = use_signal(|| Option::<String>::None);
     let report_status = use_signal(|| Option::<String>::None);
     let mut auth_checked = use_signal(|| false);
+    // Keep the console focused on one operational workspace at a time. This
+    // replaces the old long, anchor-only admin page with keyboard-friendly tabs.
+    let mut active_console_tab = use_signal(|| "overview".to_string());
     let managed_users = use_signal(|| Vec::<VaultManagedUser>::new());
     let managed_users_status = use_signal(|| Option::<String>::None);
     let managed_security_status = use_signal(|| Option::<String>::None);
@@ -4157,6 +4170,34 @@ pub fn VaultPage(lang: Language) -> Element {
                     border-radius: 24px;
                     background: linear-gradient(145deg, rgba(10, 18, 34, 0.94), rgba(14, 24, 44, 0.9));
                     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+                    overflow: hidden;
+                }
+
+                .vault-header::after {
+                    content: "";
+                    position: absolute;
+                    width: 13rem;
+                    height: 13rem;
+                    right: -5rem;
+                    top: -8rem;
+                    border-radius: 50%;
+                    background: rgba(45, 212, 191, 0.12);
+                    filter: blur(2px);
+                    pointer-events: none;
+                }
+
+                .vault-header > * {
+                    position: relative;
+                    z-index: 1;
+                }
+
+                .vault-eyebrow {
+                    color: #67e8f9;
+                    font-size: 0.68rem;
+                    font-weight: 800;
+                    letter-spacing: 0.14em;
+                    text-transform: uppercase;
+                    margin-bottom: 0.38rem;
                 }
 
                 .vault-header-badges,
@@ -4177,23 +4218,124 @@ pub fn VaultPage(lang: Language) -> Element {
                     background: rgba(7, 12, 24, 0.82);
                     backdrop-filter: blur(14px);
                     box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+                    align-items: center;
                 }
 
-                .vault-jumpbar a {
+                .vault-jumpbar button {
                     color: var(--text-light);
                     font-size: 0.84rem;
                     font-weight: 600;
                     letter-spacing: 0.01em;
-                    text-decoration: none;
                     padding: 0.48rem 0.8rem;
                     border: 1px solid rgba(148, 163, 184, 0.16);
                     border-radius: 999px;
                     background: rgba(255, 255, 255, 0.03);
+                    cursor: pointer;
+                    transition: background 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 0.48rem;
                 }
 
-                .vault-jumpbar a:hover {
+                .vault-tab-icon {
+                    width: 1.45rem;
+                    height: 1.45rem;
+                    display: inline-grid;
+                    place-items: center;
+                    border-radius: 0.5rem;
+                    color: #99f6e4;
+                    background: rgba(45, 212, 191, 0.1);
+                    font-size: 0.72rem;
+                    font-weight: 800;
+                }
+
+                .vault-jumpbar button:hover {
                     border-color: rgba(45, 212, 191, 0.36);
                     background: rgba(45, 212, 191, 0.08);
+                    transform: translateY(-1px);
+                }
+
+                .vault-jumpbar button:focus-visible {
+                    outline: 2px solid #5eead4;
+                    outline-offset: 2px;
+                }
+
+                .vault-jumpbar .is-active {
+                    color: #06131b;
+                    border-color: #5eead4;
+                    background: linear-gradient(135deg, #5eead4, #67e8f9);
+                    box-shadow: 0 8px 18px rgba(45, 212, 191, 0.2);
+                }
+
+                .vault-jumpbar .is-active .vault-tab-icon {
+                    color: #06222b;
+                    background: rgba(6, 34, 43, 0.14);
+                }
+
+                .vault-workspace-summary {
+                    display: flex;
+                    align-items: center;
+                    gap: 0.85rem;
+                    margin: -0.45rem 0 1.35rem;
+                    padding: 0.9rem 1.1rem;
+                    border: 1px solid rgba(103, 232, 249, 0.13);
+                    border-radius: 16px;
+                    background: linear-gradient(90deg, rgba(45, 212, 191, 0.09), rgba(59, 130, 246, 0.05));
+                }
+
+                .vault-workspace-symbol {
+                    flex: 0 0 auto;
+                    display: grid;
+                    place-items: center;
+                    width: 2.35rem;
+                    height: 2.35rem;
+                    border-radius: 0.75rem;
+                    color: #a5f3fc;
+                    background: rgba(45, 212, 191, 0.12);
+                    font-weight: 800;
+                }
+
+                .vault-workspace-summary h2 {
+                    color: var(--text-light);
+                    font-size: 0.98rem;
+                    margin: 0;
+                }
+
+                .vault-workspace-summary p {
+                    color: var(--text-muted);
+                    font-size: 0.85rem;
+                    margin: 0.18rem 0 0;
+                }
+
+                .vault-subscription-dashboard {
+                    border-color: rgba(96, 165, 250, 0.25) !important;
+                    background:
+                        radial-gradient(circle at 92% 5%, rgba(96, 165, 250, 0.12), transparent 20rem),
+                        linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97)) !important;
+                }
+
+                .vault-analytics-highlight {
+                    display: flex;
+                    align-items: center;
+                    gap: 0.7rem;
+                    padding: 0.72rem 0.85rem;
+                    margin-bottom: 1rem;
+                    border-radius: 12px;
+                    border: 1px solid rgba(96, 165, 250, 0.18);
+                    background: rgba(59, 130, 246, 0.08);
+                    color: #dbeafe;
+                    font-size: 0.86rem;
+                }
+
+                .vault-analytics-highlight strong { color: #93c5fd; }
+
+                .vault-tab-panel {
+                    animation: vault-tab-enter 220ms ease-out;
+                }
+
+                @keyframes vault-tab-enter {
+                    from { opacity: 0; transform: translateY(6px); }
+                    to { opacity: 1; transform: translateY(0); }
                 }
 
                 .vault-stat-card,
@@ -4207,6 +4349,20 @@ pub fn VaultPage(lang: Language) -> Element {
                     height: 100%;
                     padding: 1.15rem !important;
                     border-radius: 20px;
+                    position: relative;
+                    overflow: hidden;
+                }
+
+                .vault-stat-card::before {
+                    content: "";
+                    position: absolute;
+                    inset: 0 auto 0 0;
+                    width: 3px;
+                    background: #5eead4;
+                }
+
+                .vault-stat-card:nth-child(2)::before { background: #60a5fa; }
+                .vault-stat-card:nth-child(3)::before { background: #c4b5fd; }
                 }
 
                 .vault-section-card {
@@ -4306,9 +4462,24 @@ pub fn VaultPage(lang: Language) -> Element {
                         top: 5.1rem;
                     }
                 }
+
+                @media (max-width: 640px) {
+                    .vault-console { padding-top: 6.25rem !important; }
+                    .vault-header { padding: 1.15rem; border-radius: 20px; }
+                    .vault-jumpbar {
+                        flex-wrap: nowrap;
+                        overflow-x: auto;
+                        padding: 0.7rem;
+                        border-radius: 15px;
+                        scrollbar-width: thin;
+                    }
+                    .vault-jumpbar button { flex: 0 0 auto; }
+                    .vault-workspace-summary { align-items: flex-start; margin-bottom: 1rem; }
+                }
             "#} }
             div { class: "vault-header",
                 div {
+                    div { class: "vault-eyebrow", "Secure operator workspace" }
                     h1 { style: "color: var(--text-light); font-weight: 700; margin: 0;", { t(language, "console.title") } }
                     p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", { t(language, "vault.header.subtitle") } }
                 }
@@ -4319,28 +4490,33 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
-            div { class: "vault-jumpbar",
-                a { href: "#overview", { t(language, "vault.nav.overview") } }
-                a { href: "#users", { t(language, "vault.nav.users") } }
-                a { href: "#notifications", { t(language, "vault.nav.notifications") } }
-                a { href: "#coupons", { t(language, "vault.nav.coupons") } }
-                a { href: "#resellers", { t(language, "vault.nav.resellers") } }
-                a { href: "#content", { t(language, "vault.nav.content") } }
-                a { href: "#metrics", { t(language, "vault.nav.metrics") } }
-                a { href: "#analytics", { t(language, "vault.nav.analytics") } }
-                a { href: "#qr_codes", { t(language, "vault.nav.qr_codes") } }
-                a { href: "#marketing_links", "Marketing links" }
-                a { href: "#newsletter", { t(language, "vault.nav.newsletter") } }
-                a { href: "#compliance-audit", { t(language, "vault.nav.compliance") } }
-                a { href: "#announcements", { t(language, "vault.nav.announcements") } }
+            div { class: "vault-jumpbar", role: "tablist", aria_label: "Admin workspaces",
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "overview" { "true" } else { "false" }, class: if *active_console_tab.read() == "overview" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("overview".to_string()), span { class: "vault-tab-icon", "01" } { t(language, "vault.nav.overview") } }
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "users" { "true" } else { "false" }, class: if *active_console_tab.read() == "users" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("users".to_string()), span { class: "vault-tab-icon", "02" } "Users & bots" }
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "revenue" { "true" } else { "false" }, class: if *active_console_tab.read() == "revenue" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("revenue".to_string()), span { class: "vault-tab-icon", "03" } "Revenue" }
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "subscriptions" { "true" } else { "false" }, class: if *active_console_tab.read() == "subscriptions" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("subscriptions".to_string()), span { class: "vault-tab-icon", "04" } "Subscriptions" }
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "operations" { "true" } else { "false" }, class: if *active_console_tab.read() == "operations" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("operations".to_string()), span { class: "vault-tab-icon", "05" } "Operations" }
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "growth" { "true" } else { "false" }, class: if *active_console_tab.read() == "growth" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("growth".to_string()), span { class: "vault-tab-icon", "06" } "Growth" }
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "communications" { "true" } else { "false" }, class: if *active_console_tab.read() == "communications" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("communications".to_string()), span { class: "vault-tab-icon", "07" } { t(language, "vault.nav.notifications") } }
             }
 
-            AdminBroadcastPanel { lang: language }
+            {match active_console_tab.read().as_str() {
+                "users" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "02" } div { h2 { "Users & bots" } p { "Manage customer accounts, permissions, security settings, and bot activity in one focused workspace." } } } },
+                "revenue" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "03" } div { h2 { "Revenue controls" } p { "Manage promotions, reseller operations, affiliate payouts, and commercial settings." } } } },
+                "subscriptions" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "04" } div { h2 { "Subscription analytics" } p { "Track subscription movement, recurring revenue, churn, cohorts, and monthly progression over time." } } } },
+                "operations" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "05" } div { h2 { "Operations" } p { "Publish content and review business performance and platform health." } } } },
+                "growth" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "06" } div { h2 { "Growth studio" } p { "Create campaign links, QR codes, newsletters, and measure engagement." } } } },
+                "communications" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "07" } div { h2 { "Communications & audit" } p { "Send customer updates, manage announcements, and retain an auditable compliance trail." } } } },
+                _ => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "01" } div { h2 { "Platform overview" } p { "A concise view of account health, current workload, and time-sensitive access approvals." } } } },
+            }}
 
-            AnnouncementsPanel { lang: language }
+            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "communications" { "" } else { "display: none;" },
+                AdminBroadcastPanel { lang: language }
+                AnnouncementsPanel { lang: language }
+                ComplianceAuditPanel { lang: language }
+            }
 
-            ComplianceAuditPanel { lang: language }
-
+            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "overview" { "" } else { "display: none;" },
             div { class: "row", id: "overview",
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
@@ -4601,6 +4777,9 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            }
+
+            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "users" { "" } else { "display: none;" },
             div { class: "card vault-section-card", id: "users", style: "background: linear-gradient(160deg, rgba(7,16,24,0.98), rgba(16,24,34,0.95)); padding: 1.1rem; border: 1px solid rgba(45,212,191,0.14); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.18);",
                 div { style: "display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(340px, 0.95fr); gap: 1rem; align-items: start;",
                     div {
@@ -5299,6 +5478,9 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            }
+
+            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "revenue" { "" } else { "display: none;" },
             div { class: "card vault-section-card", id: "coupons", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "console.section.coupons") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.coupons.description") } }
@@ -5853,6 +6035,9 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            }
+
+            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "operations" { "" } else { "display: none;" },
             div { class: "card vault-section-card", id: "content", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.blog.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.blog.description") } }
@@ -6225,9 +6410,16 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
-            div { class: "card vault-section-card", id: "analytics", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+            }
+
+            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "subscriptions" { "" } else { "display: none;" },
+            div { class: "card vault-section-card vault-subscription-dashboard", id: "analytics", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.analytics.description") } }
+                div { class: "vault-analytics-highlight",
+                    span { "↗" }
+                    span { strong { "Progression view" } " — compare recurring revenue, subscriber movement, churn, and retention month by month." }
+                }
                 if let Some(err) = analytics_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
@@ -6526,6 +6718,47 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
 
+                        if !data.origin_breakdown.is_empty() {
+                            {
+                                let origin_mrr_bars: Vec<BarDatum> = data.origin_breakdown.iter().map(|origin| BarDatum {
+                                    label: origin.origin.clone(),
+                                    value: (origin.mrr_cents as f64) / 100.0,
+                                }).collect();
+                                let origin_subscription_bars: Vec<BarDatum> = data.origin_breakdown.iter().map(|origin| BarDatum {
+                                    label: origin.origin.clone(),
+                                    value: origin.active_subscriptions as f64,
+                                }).collect();
+                                rsx! {
+                                    div { style: "margin-top: 0.35rem; border-top: 1px solid var(--border-color); padding-top: 1rem;",
+                                        h5 { style: "color: var(--text-light); margin: 0 0 0.25rem;", "Subscription & revenue by origin" }
+                                        p { style: "color: var(--text-muted); font-size: 0.84rem; margin: 0 0 0.8rem;", "Origins are captured from a tracked campaign link or a direct registration URL using ?origin=partner_name (or ?utm_source=partner_name)." }
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.85rem;",
+                                            BarChartSvg { bars: origin_mrr_bars, title: Some("Estimated monthly recurring revenue by origin".to_string()), height: Some(210) }
+                                            BarChartSvg { bars: origin_subscription_bars, title: Some("Active subscriptions by origin".to_string()), height: Some(210) }
+                                        }
+                                        div { style: "overflow-x: auto; margin-top: 0.85rem;",
+                                            table { style: "width: 100%; border-collapse: collapse; color: var(--text-light); font-size: 0.85rem;",
+                                                thead { tr { style: "color: var(--text-muted); text-align: right;",
+                                                    th { style: "text-align: left; padding: 0.35rem;", "Origin" }
+                                                    th { style: "padding: 0.35rem;", "Signups" }
+                                                    th { style: "padding: 0.35rem;", "Active subscriptions" }
+                                                    th { style: "padding: 0.35rem;", "Estimated MRR" }
+                                                } }
+                                                tbody { {data.origin_breakdown.iter().cloned().map(|origin| rsx! {
+                                                    tr { style: "text-align: right; border-top: 1px solid var(--border-color);",
+                                                        td { style: "text-align: left; padding: 0.42rem 0.35rem; font-weight: 600;", "{origin.origin}" }
+                                                        td { style: "padding: 0.42rem 0.35rem;", "{origin.signups}" }
+                                                        td { style: "padding: 0.42rem 0.35rem;", "{origin.active_subscriptions}" }
+                                                        td { style: "padding: 0.42rem 0.35rem; color: #99f6e4; font-weight: 700;", "{format_money((origin.mrr_cents as f64) / 100.0)}" }
+                                                    }
+                                                })} }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Retention cohorts
                         if !data.lifetime.cohorts.is_empty() {
                             div {
@@ -6572,6 +6805,9 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            }
+
+            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "growth" { "" } else { "display: none;" },
             div { class: "card vault-section-card", id: "qr_codes", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.qr.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.qr.description") } }
@@ -7243,6 +7479,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         })}
                     }
                 }
+            }
             }
         }
     }

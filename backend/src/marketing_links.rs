@@ -34,6 +34,10 @@ use uuid::Uuid;
 use crate::shared::postgres;
 
 const REF_COOKIE: &str = "eq_ref";
+/// A first-party origin tag set by the registration page for campaigns that
+/// arrive directly with `?origin=partner_name` or the standard `utm_source`.
+/// Tracked-link (`eq_ref`) attribution remains the more specific source.
+pub const ORIGIN_COOKIE: &str = "eq_origin";
 /// 90 days — how long a click stays attributable to a later signup.
 const REF_COOKIE_MAX_AGE_SECS: i64 = 60 * 60 * 24 * 90;
 
@@ -817,45 +821,59 @@ pub async fn redirect_and_track(
 /// cookie. Best-effort and idempotent (one attribution per user); failures are
 /// swallowed so they never break registration.
 pub async fn attribute_signup(pool: &PgPool, headers: &HeaderMap, user_id: Uuid, email: &str) {
-    let Some(code) = cookie_value(headers, REF_COOKIE) else {
-        return;
-    };
-    if !is_valid_code(&code) {
-        return;
+    if let Some(code) = cookie_value(headers, REF_COOKIE).filter(|code| is_valid_code(code)) {
+        let link: Option<(Uuid, String)> =
+            match sqlx::query_as("SELECT id, origin FROM marketing_links WHERE code = $1")
+                .bind(&code)
+                .fetch_optional(pool)
+                .await
+            {
+                Ok(value) => value,
+                Err(err) => {
+                    tracing::warn!("marketing link attribution lookup failed for {code}: {err}");
+                    return;
+                }
+            };
+        if let Some((link_id, origin)) = link {
+            if let Err(err) = sqlx::query(
+                r#"
+                INSERT INTO marketing_link_attributions (user_id, link_id, code, origin, email, attributed_at)
+                VALUES ($1, $2, $3, $4, $5, NOW())
+                ON CONFLICT (user_id) DO NOTHING
+                "#,
+            )
+            .bind(user_id)
+            .bind(link_id)
+            .bind(&code)
+            .bind(&origin)
+            .bind(email.trim().to_lowercase())
+            .execute(pool)
+            .await
+            {
+                tracing::warn!("marketing link attribution insert failed for {code}: {err}");
+            }
+            return;
+        }
     }
 
-    let link: Option<(Uuid, String)> =
-        match sqlx::query_as("SELECT id, origin FROM marketing_links WHERE code = $1")
-            .bind(&code)
-            .fetch_optional(pool)
-            .await
-        {
-            Ok(value) => value,
-            Err(err) => {
-                tracing::warn!("marketing link attribution lookup failed for {code}: {err}");
-                return;
-            }
-        };
-    let Some((link_id, origin)) = link else {
-        return;
-    };
-
+    // Direct campaign URLs do not have a marketing-link code. Persist their
+    // single origin parameter separately, with the same one-origin-per-user
+    // rule, so subscription and revenue analytics remain attributable.
+    let origin = cookie_value(headers, ORIGIN_COOKIE)
+        .map(|value| normalize_slug(&value, 60))
+        .filter(|value| !value.is_empty());
+    let Some(origin) = origin else { return; };
     if let Err(err) = sqlx::query(
-        r#"
-        INSERT INTO marketing_link_attributions (user_id, link_id, code, origin, email, attributed_at)
-        VALUES ($1, $2, $3, $4, $5, NOW())
-        ON CONFLICT (user_id) DO NOTHING
-        "#,
+        "INSERT INTO marketing_origin_attributions (user_id, origin, email, attributed_at) \
+         VALUES ($1, $2, $3, NOW()) ON CONFLICT (user_id) DO NOTHING",
     )
     .bind(user_id)
-    .bind(link_id)
-    .bind(&code)
     .bind(&origin)
     .bind(email.trim().to_lowercase())
     .execute(pool)
     .await
     {
-        tracing::warn!("marketing link attribution insert failed for {code}: {err}");
+        tracing::warn!("direct origin attribution insert failed for {origin}: {err}");
     }
 }
 
@@ -1141,6 +1159,28 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     .execute(pool)
     .await
     .map_err(|e| format!("Failed to create marketing_link_attributions index: {e}"))?;
+
+    // Direct `?origin=` / `?utm_source=` campaign attribution. Keep it
+    // separate from tracked links because those retain link-level detail.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS marketing_origin_attributions (
+            user_id UUID PRIMARY KEY,
+            origin TEXT NOT NULL,
+            email TEXT,
+            attributed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to create marketing_origin_attributions: {e}"))?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS marketing_origin_attributions_origin_idx ON marketing_origin_attributions(origin, attributed_at DESC)",
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to create marketing_origin_attributions index: {e}"))?;
 
     Ok(())
 }

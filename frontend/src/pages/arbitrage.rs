@@ -22,6 +22,7 @@ use crate::utils::grpc_proxy::grpc_text;
 use crate::components::onchain_connect::OnChainConnectCard;
 use crate::components::exchange_connect_button::ExchangeConnectButton;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, dashboard_seo};
@@ -1822,9 +1823,19 @@ fn AccountCard(lang: Language, account: Value, on_changed: EventHandler<()>) -> 
 fn BotsTab(lang: Language) -> Element {
     let mut profiles = use_resource(|| async move { fetch("/api/arbitrage/api/v1/profiles").await });
     let accounts = use_resource(|| async move { fetch("/api/arbitrage/api/v1/accounts").await });
+    let mut stablecoin_screen = use_resource(|| async move {
+        fetch("/api/arbitrage/api/v1/stablecoin-screen").await
+    });
 
     // Which bot is loaded in the always-open editor. "" = a fresh new bot.
     let mut selected_id = use_signal(String::new);
+    let mut scanner_search = use_signal(String::new);
+    let mut scanner_min_history = use_signal(|| "365".to_string());
+    let mut scanner_min_range = use_signal(|| "25".to_string());
+    let mut scanner_max_breach = use_signal(|| "5".to_string());
+    let mut scanner_min_supports = use_signal(|| "2".to_string());
+    let mut scanner_seed = use_signal(|| Option::<Value>::None);
+    let mut scanner_seed_version = use_signal(|| 0u64);
 
     // `None` = the accounts fetch hasn't resolved yet (still loading); the form
     // shows a spinner instead of a misleading "no exchanges" empty state.
@@ -1845,17 +1856,309 @@ fn BotsTab(lang: Language) -> Element {
     // Seed the editor from the picked bot (None → new). Keyed by `selected_id`
     // so switching bots remounts the form with the new seed.
     let current = selected_id();
-    let seed = bots
-        .iter()
-        .find(|b| str_field(b, "profile_id") == current)
-        .cloned();
+    let seed = if current.is_empty() {
+        scanner_seed()
+    } else {
+        bots.iter()
+            .find(|b| str_field(b, "profile_id") == current)
+            .cloned()
+    };
     let sel_active = seed.as_ref().map(|b| bool_field(b, "is_active")).unwrap_or(false);
     let editing = !current.is_empty();
-    let form_key = if current.is_empty() { "new".to_string() } else { current.clone() };
+    let form_key = if current.is_empty() {
+        format!("new:{}", scanner_seed_version())
+    } else {
+        current.clone()
+    };
+    let screen_value = stablecoin_screen
+        .read()
+        .as_ref()
+        .and_then(|result| result.as_ref())
+        .cloned();
+    let screen_candidates = screen_value
+        .as_ref()
+        .and_then(|value| value.get("candidates"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let search = scanner_search().trim().to_ascii_uppercase();
+    let min_history = scanner_min_history().parse::<usize>().unwrap_or(365);
+    let min_range = scanner_min_range().parse::<f64>().unwrap_or(25.0);
+    let max_breach = scanner_max_breach().parse::<usize>().unwrap_or(5);
+    let min_supports = scanner_min_supports().parse::<usize>().unwrap_or(2);
+    let shown_candidates = screen_candidates
+        .into_iter()
+        .filter(|candidate| {
+            let pair = format!(
+                "{}/{} {}",
+                str_field(candidate, "base"),
+                str_field(candidate, "quote"),
+                str_field(candidate, "venue")
+            )
+            .to_ascii_uppercase();
+            let assessment = candidate.get("grid_assessment");
+            let number = |key: &str| {
+                assessment
+                    .and_then(|value| value.get(key))
+                    .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
+                    .unwrap_or(0.0)
+            };
+            let supports = assessment
+                .and_then(|value| value.get("support_levels"))
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(0);
+            (search.is_empty() || pair.contains(&search))
+                && number("history_days") as usize >= min_history
+                && number("average_daily_range_bps") >= min_range
+                // The worst run anywhere in the audited window, not just the
+                // one still open on the last bar: a pair that recovered from a
+                // three-week depeg still broke.
+                && number("max_consecutive_below_peg_days") as usize <= max_breach
+                && number("max_consecutive_above_peg_days") as usize <= max_breach
+                && supports >= min_supports
+        })
+        .collect::<Vec<_>>();
 
     rsx! {
         h2 { class: "arb-section-h", { t(lang, "arbitrage.bots.title") } }
         p { class: "arb-sub", { t(lang, "arbitrage.bots.subtitle") } }
+
+        div { class: "arb-card", style: "margin-bottom: 1rem;",
+            div { class: "arb-opp-head",
+                div {
+                    h3 { "Video strategy · recurring stablecoin deviations" }
+                    p { class: "arb-opp-sub", "Finds lesser-known pairs with at least one year of recurring 0.25%+ daily movement. A pair does not need to be cheap at this exact moment." }
+                }
+                button { class: "arb-btn ghost", onclick: move |_| stablecoin_screen.restart(), "Refresh" }
+            }
+            div { class: "arb-form-grid",
+                div { class: "arb-field",
+                    label { "Search pair / venue" }
+                    input { value: "{scanner_search}", placeholder: "PYUSD or Bybit", oninput: move |e| scanner_search.set(e.value()) }
+                }
+                div { class: "arb-field",
+                    label { "Minimum history days" }
+                    input { r#type: "number", min: "1", value: "{scanner_min_history}", oninput: move |e| scanner_min_history.set(e.value()) }
+                }
+                div { class: "arb-field",
+                    label { "Minimum daily range (bps)" }
+                    input { r#type: "number", min: "0", value: "{scanner_min_range}", oninput: move |e| scanner_min_range.set(e.value()) }
+                }
+                div { class: "arb-field",
+                    label { "Maximum peg-breach days" }
+                    input { r#type: "number", min: "0", value: "{scanner_max_breach}", oninput: move |e| scanner_max_breach.set(e.value()) }
+                }
+                div { class: "arb-field",
+                    label { "Minimum supports" }
+                    input { r#type: "number", min: "2", max: "4", value: "{scanner_min_supports}", oninput: move |e| scanner_min_supports.set(e.value()) }
+                }
+            }
+            if screen_value.is_none() {
+                div { class: "arb-empty", "Loading stablecoin scanner…" }
+            } else if screen_value.as_ref().map(|value| str_field(value, "status") == "unavailable").unwrap_or(false) {
+                div { class: "arb-empty",
+                    strong { "Scanner has no exchange data. This is a connectivity/deployment failure, not a filter result." }
+                    if let Some(venues) = screen_value.as_ref().and_then(|value| value.get("venues")).and_then(Value::as_array) {
+                        for venue in venues {
+                            {
+                                let venue_name = str_field(venue, "venue");
+                                let venue_detail = str_field(venue, "detail");
+                                rsx! { p { class: "arb-opp-sub", "{venue_name}: {venue_detail}" } }
+                            }
+                        }
+                    }
+                }
+            } else if shown_candidates.is_empty() {
+                div { class: "arb-empty", "No qualified pair matches these filters. Tighten/loosen the shortlist or inspect rejected rows." }
+            } else {
+                div { class: "arb-card", style: "margin-top: 0.8rem;",
+                    strong { "How to run the method" }
+                    p { class: "arb-opp-sub", "Choose a qualified pair below and click “Use video strategy in paper.” The form is filled from that pair's detected supports. After save, the bot divides capital across 2–4 live buy walls, bids one tick ahead of a wall, and exits immediately before a live sell wall. Coins outside 0.99–1.01 for more than five daily closes are removed." }
+                }
+                div { class: "arb-grid", style: "margin-top: 0.8rem;",
+                    for candidate in shown_candidates.iter().cloned() {
+                        {
+                            let base = str_field(&candidate, "base");
+                            let quote = str_field(&candidate, "quote");
+                            let venue = str_field(&candidate, "venue");
+                            let pair = format!("{base}/{quote}");
+                            let assessment = candidate.get("grid_assessment").cloned().unwrap_or(Value::Null);
+                            let history = seed_str(&Some(assessment.clone()), &["history_days"]);
+                            let range = seed_str(&Some(assessment.clone()), &["average_daily_range_bps"]);
+                            let net_range = seed_str(&Some(assessment.clone()), &["net_daily_range_bps"]);
+                            let support_window = seed_str(&Some(assessment.clone()), &["support_window_days"]);
+                            let round_trip_cost = seed_str(&Some(candidate.clone()), &["round_trip_cost_bps"]);
+                            let maker_fee = seed_str(&Some(candidate.clone()), &["maker_fee_bps"]);
+                            let taker_fee = seed_str(&Some(candidate.clone()), &["taker_fee_bps_each_side"]);
+                            let current_discount = seed_str(&Some(candidate.clone()), &["gross_discount_bps"]);
+                            let matching_venues = seed_str(&Some(candidate.clone()), &["venues_observed"]);
+                            let risk_text = candidate.get("risk_flags").and_then(Value::as_array)
+                                .map(|rows| rows.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" · "))
+                                .unwrap_or_default();
+                            let supports = assessment.get("support_levels").and_then(Value::as_array).cloned().unwrap_or_default();
+                            let support_text = supports.iter().map(|support| {
+                                format!("{} ({}×)", seed_str(&Some(support.clone()), &["price"]), seed_str(&Some(support.clone()), &["touches"]))
+                            }).collect::<Vec<_>>().join(", ");
+                            let accts_for_seed = accts.clone();
+                            let supports_for_seed = supports.clone();
+                            let candidate_for_seed = candidate.clone();
+                            let venue_for_seed = venue.clone();
+                            rsx! {
+                                div { class: "arb-card",
+                                    div { class: "arb-opp-head",
+                                        h3 { "{pair}" }
+                                        span { class: "arb-pill", "{venue}" }
+                                    }
+                                    p { class: "arb-opp-sub", "{history} days · historical average range {range} bps/day" }
+                                    p { class: "arb-opp-sub", "{net_range} bps/day left after the {round_trip_cost} bps round trip ({maker_fee} maker + {taker_fee} taker)" }
+                                    p { class: "arb-opp-sub", "Current discount: {current_discount} bps · {matching_venues} matching venues" }
+                                    p { class: "arb-opp-sub", "Supports (last {support_window} days): {support_text}" }
+                                    if !risk_text.is_empty() {
+                                        p { class: "arb-opp-sub", "Warnings: {risk_text}" }
+                                    }
+                                    button {
+                                        class: "arb-btn",
+                                        r#type: "button",
+                                        onclick: move |_| {
+                                            let mut support_discounts = supports_for_seed.iter().filter_map(|support| {
+                                                support.get("price")
+                                                    .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
+                                                    .map(|price| ((1.0 - price) * 10_000.0).max(0.0))
+                                                    .filter(|discount| *discount > 0.0)
+                                            }).collect::<Vec<_>>();
+                                            support_discounts.sort_by(|left, right| left.total_cmp(right));
+                                            let min_discount = support_discounts.first().copied().unwrap_or(25.0).round().clamp(10.0, 500.0);
+                                            let max_discount = support_discounts.last().copied().unwrap_or((min_discount * 4.0).max(100.0)).round().clamp(min_discount, 500.0);
+                                            let volume = candidate_for_seed.get("volume_24h_quote")
+                                                .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
+                                                .unwrap_or(0.0);
+                                            let spread = candidate_for_seed.get("spread_bps")
+                                                .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
+                                                .unwrap_or(0.0);
+                                            let wall_floor = (volume * 0.005).round().clamp(100.0, 10_000.0);
+                                            let max_spread = (spread * 1.5).ceil().clamp(25.0, 100.0);
+                                            let grid_levels = supports_for_seed.len().clamp(2, 4);
+                                            // Carry the pair's resolved fees into the profile. Zero-fee
+                                            // stablecoin promotions are per-market, never venue-wide, so a
+                                            // bot seeded with a flat venue default prices this pair up to
+                                            // 20 bps more expensively than it trades — more than the whole
+                                            // edge of a peg dip, which leaves the entry gate permanently
+                                            // unsatisfiable and the bot silent.
+                                            let candidate_fee = |key: &str| candidate_for_seed.get(key)
+                                                .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()));
+                                            let detected_type = match venue_for_seed.to_lowercase().as_str() {
+                                                "binance" => "BinanceSpot",
+                                                "bybit" => "Bybit",
+                                                "mexc" => "MEXC",
+                                                "okx" => "OKX",
+                                                "kucoin" => "KuCoin",
+                                                "kraken" => "Kraken",
+                                                "coinex" => "CoinEx",
+                                                _ => "",
+                                            };
+                                            // The scanner now covers KuCoin, Kraken and CoinEx too, so a
+                                            // candidate found there must be able to seed a paper profile.
+                                            let exchanges = accts_for_seed.iter().filter(|account| {
+                                                matches!(
+                                                    str_field(account, "exchange_type").as_str(),
+                                                    "BinanceSpot" | "Bybit" | "MEXC" | "OKX" | "KuCoin" | "Kraken" | "CoinEx"
+                                                )
+                                            }).map(|account| {
+                                                let is_detected = str_field(account, "exchange_type") == detected_type;
+                                                serde_json::json!({
+                                                    "account_id": str_field(account, "account_id"),
+                                                    "taker_fee_bps": if is_detected {
+                                                        candidate_fee("taker_fee_bps_each_side").unwrap_or(10.0)
+                                                    } else { 10.0 },
+                                                    "maker_fee_bps": if is_detected {
+                                                        candidate_fee("maker_fee_bps").unwrap_or(10.0)
+                                                    } else { 10.0 },
+                                                    "poll_every_ms": 250,
+                                                    "symbols": []
+                                                })
+                                            }).collect::<Vec<_>>();
+                                            // The peg-health gate counts venues quoting *in this bot's own
+                                            // book*, so asking for more venues than the profile streams
+                                            // rejects every tick forever.
+                                            let consensus_venues = candidate_for_seed.get("venues_observed")
+                                                .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()))
+                                                .unwrap_or(1)
+                                                .min(exchanges.len().max(1) as u64)
+                                                .clamp(1, 3);
+                                            let seed = serde_json::json!({
+                                                "name": format!("Grid paper {pair}"),
+                                                "description": format!("Scanner candidate from {venue}"),
+                                                "is_active": true,
+                                                "metadata": { "paper_trading": true, "mode": "simulation" },
+                                                "symbols": [{
+                                                    "symbol": pair,
+                                                    "min_edge_bps": 12,
+                                                    "trade_notional_usd": 50,
+                                                    "max_quote_age_ms": 500,
+                                                    "price_scale": 4,
+                                                    "quantity_scale": 4,
+                                                    "slippage_tolerance_bps": 5,
+                                                    "trade_size": 0
+                                                }],
+                                                "exchanges": exchanges,
+                                                "execution": {
+                                                    "execution_style": "taker",
+                                                    "max_concurrent_executions": 3,
+                                                    "stablecoin_repeg_enabled": true,
+                                                    "delayed_exit_enabled": false,
+                                                    "auto_resell_held_breakeven": true,
+                                                    "hold_on_failed_sell": true,
+                                                    "require_breakeven_edge": true,
+                                                    "stablecoin_min_consensus_venues": consensus_venues,
+                                                    "stablecoin_max_consensus_deviation_bps": 100,
+                                                    "stablecoin_grid_levels": grid_levels,
+                                                    "stablecoin_wall_multiple": 3,
+                                                    "stablecoin_min_wall_notional": wall_floor,
+                                                    "stablecoin_grid_order_ttl_secs": 300,
+                                                    "delayed_min_entry_discount_bps": min_discount,
+                                                    "delayed_max_entry_discount_bps": max_discount,
+                                                    "delayed_persistence_ticks": 3,
+                                                    "delayed_max_local_spread_bps": max_spread,
+                                                    "max_held_positions": 3,
+                                                    "hold_stop_loss_bps": 75,
+                                                    "max_hold_secs": 432000,
+                                                    "breakeven_safety_bps": 3
+                                                },
+                                                "scoring": { "min_success_rate": 0.4, "min_expected_edge_bps": 12, "miss_penalty_bps": 25, "warmup_attempts": 5 }
+                                            });
+                                            selected_id.set(String::new());
+                                            scanner_seed.set(Some(seed));
+                                            scanner_seed_version.set(scanner_seed_version().saturating_add(1));
+                                        },
+                                        "Use video strategy in paper"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(rejected) = screen_value.as_ref().and_then(|value| value.get("rejected_preview")).and_then(Value::as_array) {
+                details { style: "margin-top: 0.8rem;",
+                    summary { "Rejected preview ({rejected.len()})" }
+                    for candidate in rejected.iter().take(20) {
+                        {
+                            let rejected_pair = format!("{}/{}", str_field(candidate, "base"), str_field(candidate, "quote"));
+                            let rejected_venue = str_field(candidate, "venue");
+                            let rejected_reasons = candidate.get("rejection_reasons")
+                                .and_then(Value::as_array)
+                                .map(|rows| rows.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                                .unwrap_or_default();
+                            rsx! {
+                                p { class: "arb-opp-sub", "{rejected_pair} · {rejected_venue}: {rejected_reasons}" }
+                            }
+                        }
+                    }
+                }
+            }
+            p { class: "arb-opp-sub", "Filters rank historical watchlist candidates; they do not manufacture an entry. Thin depth, low volume, single-venue coverage and broad depeg remain warnings and are rechecked before each order." }
+        }
 
         // Bot picker + per-bot actions. Selecting a bot loads it into the editor
         // below; "New bot" starts a blank one. Mirrors the original dashboard's
@@ -2413,6 +2716,58 @@ fn BotForm(
         let s = seed_str(&seed, &["execution", "hold_ladder_tranches"]);
         if s.is_empty() { "0".to_string() } else { s }
     });
+    let mut stablecoin_maker_exit =
+        use_signal(|| seed_bool(&seed, &["execution", "stablecoin_maker_exit"], false));
+    let mut stablecoin_maker_exit_age = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_maker_exit_max_age_secs"]);
+        if s.is_empty() { "900".to_string() } else { s }
+    });
+    // Intentional volatile mean-reversion entries. Explicit opt-in because
+    // these hold directional inventory instead of closing both legs now.
+    let mut delayed_enabled =
+        use_signal(|| seed_bool(&seed, &["execution", "delayed_exit_enabled"], false));
+    let mut stablecoin_repeg_enabled =
+        use_signal(|| seed_bool(&seed, &["execution", "stablecoin_repeg_enabled"], false));
+    let mut stablecoin_consensus_venues = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_min_consensus_venues"]);
+        if s.is_empty() { "3".to_string() } else { s }
+    });
+    let mut stablecoin_consensus_deviation = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_max_consensus_deviation_bps"]);
+        if s.is_empty() { "100".to_string() } else { s }
+    });
+    let mut stablecoin_grid_levels = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_grid_levels"]);
+        if s.is_empty() { "3".to_string() } else { s }
+    });
+    let mut stablecoin_wall_multiple = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_wall_multiple"]);
+        if s.is_empty() { "3".to_string() } else { s }
+    });
+    let mut stablecoin_min_wall_notional = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_min_wall_notional"]);
+        if s.is_empty() { "10000".to_string() } else { s }
+    });
+    let mut stablecoin_grid_ttl = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_grid_order_ttl_secs"]);
+        if s.is_empty() { "300".to_string() } else { s }
+    });
+    let mut delayed_min_discount = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "delayed_min_entry_discount_bps"]);
+        if s.is_empty() { "40".to_string() } else { s }
+    });
+    let mut delayed_max_discount = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "delayed_max_entry_discount_bps"]);
+        if s.is_empty() { "150".to_string() } else { s }
+    });
+    let mut delayed_persistence = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "delayed_persistence_ticks"]);
+        if s.is_empty() { "3".to_string() } else { s }
+    });
+    let mut delayed_max_spread = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "delayed_max_local_spread_bps"]);
+        if s.is_empty() { "25".to_string() } else { s }
+    });
 
     let mut saving = use_signal(|| false);
     let mut msg = use_signal(|| None::<(bool, String)>);
@@ -2611,6 +2966,57 @@ fn BotForm(
         );
         if let Some(n) = jint(&hold_ladder()) {
             execution.insert("hold_ladder_tranches".into(), n);
+        }
+        execution.insert(
+            "stablecoin_maker_exit".into(),
+            Value::from(stablecoin_maker_exit()),
+        );
+        if let Some(n) = jint(&stablecoin_maker_exit_age()) {
+            execution.insert("stablecoin_maker_exit_max_age_secs".into(), n);
+        }
+        execution.insert(
+            "delayed_exit_enabled".into(),
+            Value::from(delayed_enabled() && style == "taker"),
+        );
+        execution.insert(
+            "stablecoin_repeg_enabled".into(),
+            // The grid runs under taker *and* maker style — it is itself a
+            // maker strategy (post-only entry, optional resting exit), and the
+            // bot dispatches it from both branches. Silently clearing the flag
+            // on a maker profile gave the operator a bot that looked configured
+            // and could never trade, with no near-miss to explain it.
+            // Triangular and carry genuinely do not run it.
+            Value::from(stablecoin_repeg_enabled() && (style == "taker" || style == "maker")),
+        );
+        if let Some(n) = jint(&stablecoin_consensus_venues()) {
+            execution.insert("stablecoin_min_consensus_venues".into(), n);
+        }
+        if let Some(n) = jdec(&stablecoin_consensus_deviation()) {
+            execution.insert("stablecoin_max_consensus_deviation_bps".into(), n);
+        }
+        if let Some(n) = jint(&stablecoin_grid_levels()) {
+            execution.insert("stablecoin_grid_levels".into(), n);
+        }
+        if let Some(n) = jdec(&stablecoin_wall_multiple()) {
+            execution.insert("stablecoin_wall_multiple".into(), n);
+        }
+        if let Some(n) = jdec(&stablecoin_min_wall_notional()) {
+            execution.insert("stablecoin_min_wall_notional".into(), n);
+        }
+        if let Some(n) = jint(&stablecoin_grid_ttl()) {
+            execution.insert("stablecoin_grid_order_ttl_secs".into(), n);
+        }
+        if let Some(n) = jdec(&delayed_min_discount()) {
+            execution.insert("delayed_min_entry_discount_bps".into(), n);
+        }
+        if let Some(n) = jdec(&delayed_max_discount()) {
+            execution.insert("delayed_max_entry_discount_bps".into(), n);
+        }
+        if let Some(n) = jint(&delayed_persistence()) {
+            execution.insert("delayed_persistence_ticks".into(), n);
+        }
+        if let Some(n) = jdec(&delayed_max_spread()) {
+            execution.insert("delayed_max_local_spread_bps".into(), n);
         }
 
         // Triangular: one single-venue cycle pointing at the chosen account's
@@ -3198,9 +3604,125 @@ fn BotForm(
                         span { class: "hint", { t(lang, "arb_botform.risk.hold_reverse.hint") } }
                     }
                     div { class: "arb-field",
+                        label {
+                            input { r#type: "checkbox", checked: stablecoin_maker_exit(), oninput: move |e| stablecoin_maker_exit.set(e.checked()) }
+                            { t(lang, "arb_botform.risk.stablecoin_maker_exit") }
+                        }
+                        span { class: "hint", { t(lang, "arb_botform.risk.stablecoin_maker_exit.hint") } }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.risk.stablecoin_maker_exit_age") }
+                        input { value: "{stablecoin_maker_exit_age}", oninput: move |e| stablecoin_maker_exit_age.set(e.value()) }
+                    }
+                    div { class: "arb-field",
                         { label_help(lang, "arb_botform.risk.hold_ladder") }
                         input { value: "{hold_ladder}", oninput: move |e| hold_ladder.set(e.value()) }
                         span { class: "hint", { t(lang, "arb_botform.risk.hold_ladder.hint") } }
+                    }
+                    if !is_maker && !is_tri && !is_carry {
+                        div { class: "arb-field",
+                            label {
+                                input {
+                                    r#type: "checkbox",
+                                    checked: delayed_enabled(),
+                                    oninput: move |e| {
+                                        let enabled = e.checked();
+                                        delayed_enabled.set(enabled);
+                                        // Selecting directional mode also arms its required
+                                        // bounded-exit controls. The backend validates these
+                                        // again, so the form cannot save an unbounded hold.
+                                        if enabled {
+                                            auto_resell.set(true);
+                                            if max_held().trim().parse::<u64>().unwrap_or(0) == 0 {
+                                                max_held.set("10".to_string());
+                                            }
+                                            if max_hold_secs().trim().parse::<u64>().unwrap_or(0) == 0 {
+                                                max_hold_secs.set("3600".to_string());
+                                            }
+                                            if hold_stop_loss().trim().parse::<f64>().unwrap_or(0.0) <= 0.0 {
+                                                hold_stop_loss.set("50".to_string());
+                                            }
+                                        }
+                                    }
+                                }
+                                { t(lang, "arb_botform.delayed.enabled") }
+                            }
+                            span { class: "hint", { t(lang, "arb_botform.delayed.enabled.hint") } }
+                        }
+                        div { class: "arb-field",
+                            label {
+                                input {
+                                    r#type: "checkbox",
+                                    checked: stablecoin_repeg_enabled(),
+                                    oninput: move |e| {
+                                        let enabled = e.checked();
+                                        stablecoin_repeg_enabled.set(enabled);
+                                        if enabled {
+                                            auto_resell.set(true);
+                                            if delayed_max_discount().trim().parse::<f64>().unwrap_or(0.0) < 500.0 {
+                                                delayed_max_discount.set("500".to_string());
+                                            }
+                                        }
+                                    }
+                                }
+                                { t(lang, "arb_botform.repeg.enabled") }
+                            }
+                            span { class: "hint", { t(lang, "arb_botform.repeg.enabled.hint") } }
+                        }
+                        if stablecoin_repeg_enabled() {
+                            div { class: "arb-field",
+                                { label_help(lang, "arb_botform.repeg.consensus_venues") }
+                                input { r#type: "number", min: "1", value: "{stablecoin_consensus_venues}", oninput: move |e| stablecoin_consensus_venues.set(e.value()) }
+                                span { class: "hint", "Use 1 only for a single-venue paper grid; use 2–3 when this exact pair has fresh quotes on multiple venues." }
+                            }
+                            div { class: "arb-field",
+                                { label_help(lang, "arb_botform.repeg.consensus_deviation") }
+                                input { value: "{stablecoin_consensus_deviation}", oninput: move |e| stablecoin_consensus_deviation.set(e.value()) }
+                                span { class: "hint", { t(lang, "arb_botform.repeg.consensus_deviation.hint") } }
+                            }
+                            div { class: "arb-field",
+                                label { "Grid support levels (2-4)" }
+                                input { r#type: "number", min: "2", max: "4", step: "1", value: "{stablecoin_grid_levels}", oninput: move |e| stablecoin_grid_levels.set(e.value()) }
+                                span { class: "hint", "Capital is divided equally; one support signal can spend only one bucket." }
+                            }
+                            div { class: "arb-field",
+                                label { "Order-book wall multiple" }
+                                input { r#type: "number", min: "1", step: "0.1", value: "{stablecoin_wall_multiple}", oninput: move |e| stablecoin_wall_multiple.set(e.value()) }
+                                span { class: "hint", "Wall notional relative to the median visible L2 level." }
+                            }
+                            div { class: "arb-field",
+                                label { "Minimum wall notional" }
+                                input { r#type: "number", min: "1", step: "100", value: "{stablecoin_min_wall_notional}", oninput: move |e| stablecoin_min_wall_notional.set(e.value()) }
+                                span { class: "hint", "Absolute quote-notional floor for support and resistance walls." }
+                            }
+                            div { class: "arb-field",
+                                label { "Support order TTL (seconds)" }
+                                input { r#type: "number", min: "1", step: "1", value: "{stablecoin_grid_ttl}", oninput: move |e| stablecoin_grid_ttl.set(e.value()) }
+                                span { class: "hint", "Unfilled post-only entries are cancelled and re-screened after this time." }
+                            }
+                        }
+                        if delayed_enabled() || stablecoin_repeg_enabled() {
+                            div { class: "arb-field",
+                                { label_help(lang, "arb_botform.delayed.min_discount") }
+                                input { value: "{delayed_min_discount}", oninput: move |e| delayed_min_discount.set(e.value()) }
+                                span { class: "hint", { t(lang, "arb_botform.delayed.min_discount.hint") } }
+                            }
+                            div { class: "arb-field",
+                                { label_help(lang, "arb_botform.delayed.max_discount") }
+                                input { value: "{delayed_max_discount}", oninput: move |e| delayed_max_discount.set(e.value()) }
+                                span { class: "hint", { t(lang, "arb_botform.delayed.max_discount.hint") } }
+                            }
+                            div { class: "arb-field",
+                                { label_help(lang, "arb_botform.delayed.persistence") }
+                                input { value: "{delayed_persistence}", oninput: move |e| delayed_persistence.set(e.value()) }
+                                span { class: "hint", { t(lang, "arb_botform.delayed.persistence.hint") } }
+                            }
+                            div { class: "arb-field",
+                                { label_help(lang, "arb_botform.delayed.max_spread") }
+                                input { value: "{delayed_max_spread}", oninput: move |e| delayed_max_spread.set(e.value()) }
+                                span { class: "hint", { t(lang, "arb_botform.delayed.max_spread.hint") } }
+                            }
+                        }
                     }
                 }
             }
@@ -3210,19 +3732,19 @@ fn BotForm(
             div { class: "arb-form-grid",
                 div { class: "arb-field",
                     { label_help(lang, "arb_botform.label.min_success") }
-                    input { value: "{sc_min_success}", oninput: move |e| sc_min_success.set(e.value()) }
+                    input { r#type: "number", min: "0", max: "1", step: "0.01", value: "{sc_min_success}", oninput: move |e| sc_min_success.set(e.value()) }
                 }
                 div { class: "arb-field",
                     { label_help(lang, "arb_botform.label.min_expected_edge") }
-                    input { value: "{sc_min_edge}", oninput: move |e| sc_min_edge.set(e.value()) }
+                    input { r#type: "number", min: "0", step: "0.1", value: "{sc_min_edge}", oninput: move |e| sc_min_edge.set(e.value()) }
                 }
                 div { class: "arb-field",
                     { label_help(lang, "arb_botform.label.miss_penalty") }
-                    input { value: "{sc_miss_penalty}", oninput: move |e| sc_miss_penalty.set(e.value()) }
+                    input { r#type: "number", min: "0", step: "0.1", value: "{sc_miss_penalty}", oninput: move |e| sc_miss_penalty.set(e.value()) }
                 }
                 div { class: "arb-field",
                     { label_help(lang, "arb_botform.label.warmup") }
-                    input { value: "{sc_warmup}", oninput: move |e| sc_warmup.set(e.value()) }
+                    input { r#type: "number", min: "0", step: "1", value: "{sc_warmup}", oninput: move |e| sc_warmup.set(e.value()) }
                 }
             }
 
@@ -3338,6 +3860,79 @@ fn held_positions_grid(lang: Language, held: &[Value]) -> Element {
     }
 }
 
+/// Route-level view of the same performance allocator used by the arbitrage
+/// engine. It keeps pair and venue direction together, so a good BTC route on
+/// one exchange combination cannot hide a weak one elsewhere.
+fn route_allocation_panel(executions: &[Value]) -> Element {
+    let mut routes: BTreeMap<String, (u32, u32, f64, f64)> = BTreeMap::new();
+    for execution in executions {
+        let label = format!(
+            "{} · {} → {}",
+            str_field(execution, "symbol"),
+            str_field(execution, "buy_exchange"),
+            str_field(execution, "sell_exchange"),
+        );
+        let entry = routes.entry(label).or_insert((0, 0, 0.0, 0.0));
+        entry.0 += 1;
+        if str_field(execution, "status") == "success" {
+            entry.1 += 1;
+            entry.2 += num_opt(execution, "expected_edge_bps").unwrap_or(0.0);
+            entry.3 += num_opt(execution, "realized_edge_bps").unwrap_or(0.0);
+        }
+    }
+    let mut rows: Vec<_> = routes
+        .into_iter()
+        .map(|(label, (attempts, successes, expected, realized))| {
+            // Pre-allocation Redis entries did not carry expected edge. Keep
+            // those routes neutral instead of mislabeling them as weak.
+            let warmed = attempts >= 3 && successes > 0 && expected > 0.0;
+            let retained = if expected > 0.0 {
+                (realized / expected).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let multiplier = if warmed {
+                0.5 + ((successes as f64 / attempts as f64) * retained).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            (label, attempts, successes, warmed, retained, multiplier)
+        })
+        .collect();
+    rows.sort_by(|a, b| b.5.total_cmp(&a.5));
+
+    rsx! {
+        h3 { class: "arb-section-h", "Adaptive route allocation" }
+        p { class: "arb-sub", "Each pair and exchange direction is sized from 0.5× to 1.5× after three attempts. Reliable fills that retain their detected edge receive more capital; depth and risk limits still cap every order." }
+        if rows.is_empty() {
+            div { class: "arb-empty", "Waiting for route history. New routes start at 1.0× base amount." }
+        } else {
+            div { class: "arb-grid",
+                for (label, attempts, successes, warmed, retained, multiplier) in rows.into_iter().take(6) {
+                    {
+                        let cls = if multiplier >= 1.0 { "arb-opp-edge pos" } else { "arb-opp-edge" };
+                        let detail = if warmed {
+                            format!("{successes}/{attempts} clean fills · {:.0}% edge retained", retained * 100.0)
+                        } else {
+                            format!("{successes}/{attempts} clean fills · warming up")
+                        };
+                        rsx! {
+                            div { class: "arb-card",
+                                h3 { class: "arb-route", "{label}" }
+                                p { class: "arb-opp-sub", "{detail}" }
+                                div { class: "arb-kpi",
+                                    span { "Allocation" }
+                                    span { class: "{cls}", "{multiplier:.2}× amount" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Render a resolved `/state` snapshot into the full live-feed layout.
 fn render_live_feed(lang: Language, v: &Value) -> Element {
     let mode = str_field(v, "mode");
@@ -3385,6 +3980,8 @@ fn render_live_feed(lang: Language, v: &Value) -> Element {
         // quote freshness, and the largest live cross-venue gap right now.
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.metrics.title") } }
         { feed_market_metrics(lang, &quotes, &executions, &totals) }
+
+        { route_allocation_panel(&executions) }
 
         // Quotes the bot is watching — with each venue's distance from the best
         // price and how fresh the quote is.

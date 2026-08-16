@@ -3014,6 +3014,71 @@ struct MarketDataState {
     change_24h: Option<f64>,
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+struct DashboardMarketOverview {
+    #[serde(default)]
+    success: bool,
+    #[serde(default)]
+    window_minutes: u64,
+    #[serde(default)]
+    symbols: Vec<DashboardMarketSymbol>,
+    #[serde(default)]
+    disclaimer: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct DashboardMarketSymbol {
+    #[serde(default)]
+    symbol: String,
+    open_interest: Option<DashboardOpenInterest>,
+    funding: Option<DashboardFunding>,
+    microstructure: Option<DashboardMicrostructure>,
+    #[serde(default)]
+    liquidations: DashboardLiquidations,
+    #[serde(default)]
+    coverage: DashboardMarketCoverage,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct DashboardOpenInterest {
+    value: f64,
+    change_24h_pct: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct DashboardFunding {
+    rate_bps: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct DashboardMicrostructure {
+    spread_bps: Option<f64>,
+    top_imbalance: Option<f64>,
+    order_flow_imbalance: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct DashboardLiquidations {
+    #[serde(default)]
+    long_usd: f64,
+    #[serde(default)]
+    short_usd: f64,
+    #[serde(default)]
+    events: usize,
+    #[serde(default)]
+    window_partial: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct DashboardMarketCoverage {
+    #[serde(default)]
+    open_interest_available: bool,
+    #[serde(default)]
+    liquidations_available: bool,
+    open_interest_age_seconds: Option<i64>,
+    liquidation_age_seconds: Option<i64>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 struct CopySource {
     #[serde(default)]
@@ -9389,6 +9454,12 @@ pub fn DashboardPage(lang: Language) -> Element {
                 // `signed_in` is scoped to the cockpit block above; same derivation.
                 { whats_new_slot(language, !username.read().is_empty()) }
 
+                // Shared market context belongs in the user cockpit, not only
+                // behind the specialist Scanner route. Values come from the
+                // deployment's recorded derivatives collector and explicitly
+                // show gaps/staleness while the forward dataset accumulates.
+                DashboardMarketIntelligenceCard {}
+
                 if let Some(msg) = create_notice.read().clone() {
                     div { class: "dex-alert", "{msg}" }
                 }
@@ -9559,6 +9630,149 @@ pub fn DashboardPage(lang: Language) -> Element {
             }
         }
     }
+}
+
+#[component]
+fn DashboardMarketIntelligenceCard() -> Element {
+    let mut overview = use_signal(DashboardMarketOverview::default);
+    let mut status = use_signal(String::new);
+    let mut loading = use_signal(|| false);
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut overview = overview;
+        let mut status = status;
+        let mut loading = loading;
+        use_effect(move || {
+            spawn(async move {
+                loading.set(true);
+                match rest_json::<DashboardMarketOverview>(
+                    "GET",
+                    "/api/market-intelligence/overview?window_minutes=60",
+                    None,
+                )
+                .await
+                {
+                    Ok(response) => overview.set(response),
+                    Err(error) => status.set(error),
+                }
+                loading.set(false);
+            });
+        });
+    }
+
+    let refresh = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            loading.set(true);
+            status.set(String::new());
+            spawn(async move {
+                match rest_json::<DashboardMarketOverview>(
+                    "GET",
+                    "/api/market-intelligence/overview?window_minutes=60",
+                    None,
+                )
+                .await
+                {
+                    Ok(response) => overview.set(response),
+                    Err(error) => status.set(error),
+                }
+                loading.set(false);
+            });
+        }
+    };
+    let data = overview.read().clone();
+    let window = data.window_minutes.max(1);
+
+    rsx! {
+        section { class: "dex-market-context",
+            style: "margin:1rem 0; padding:1rem 1.1rem; border:1px solid rgba(96,165,250,.28); border-radius:14px; background:linear-gradient(120deg,rgba(30,58,138,.20),rgba(15,23,42,.62));",
+            div { style: "display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap;",
+                div {
+                    span { style: "color:#93c5fd; font-size:.72rem; font-weight:750; letter-spacing:.07em; text-transform:uppercase;", "Market intelligence · recorded data" }
+                    h2 { style: "margin:.28rem 0; font-size:1.12rem;", "Open interest & liquidations" }
+                    p { style: "margin:0; color:var(--text-muted); font-size:.84rem; max-width:68ch;", "Leverage and forced-flow context from the last {window} minutes. This is market context—not a trading instruction." }
+                }
+                button {
+                    r#type: "button",
+                    class: "dex-workspace-tab",
+                    disabled: *loading.read(),
+                    onclick: refresh,
+                    if *loading.read() { "Refreshing…" } else { "Refresh" }
+                }
+            }
+            if !status.read().is_empty() {
+                p { style: "margin:.7rem 0 0; color:#fca5a5; font-size:.84rem;", "{status}" }
+            }
+            if data.success {
+                div { style: "display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:.7rem; margin-top:.85rem;",
+                    for row in data.symbols {
+                        DashboardMarketSymbolCard { row }
+                    }
+                }
+                p { style: "margin:.65rem 0 0; color:var(--text-muted); font-size:.74rem;", "{data.disclaimer}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn DashboardMarketSymbolCard(row: DashboardMarketSymbol) -> Element {
+    let open_interest = row.open_interest.as_ref()
+        .map(|oi| dashboard_compact_number(oi.value))
+        .unwrap_or_else(|| "Not recorded".to_string());
+    let oi_change = row.open_interest.as_ref()
+        .and_then(|oi| oi.change_24h_pct)
+        .map(dashboard_signed_pct)
+        .unwrap_or_else(|| "Needs 24h".to_string());
+    let long_liquidations = format!("${}", dashboard_compact_number(row.liquidations.long_usd));
+    let short_liquidations = format!("${}", dashboard_compact_number(row.liquidations.short_usd));
+    let coverage = dashboard_coverage_label(&row.coverage, row.liquidations.window_partial);
+    let funding = row.funding.as_ref().map(|value| format!("{:+.2} bps", value.rate_bps)).unwrap_or_else(|| "Not recorded".to_string());
+    let spread = row.microstructure.as_ref().and_then(|value| value.spread_bps).map(|value| format!("{value:.2} bps")).unwrap_or_else(|| "Not recorded".to_string());
+    let imbalance = row.microstructure.as_ref().and_then(|value| value.top_imbalance).map(|value| format!("{:.0}% bid", value * 100.0)).unwrap_or_else(|| "Not recorded".to_string());
+    let order_flow = row.microstructure.as_ref().and_then(|value| value.order_flow_imbalance).map(|value| format!("{:+.2}", value)).unwrap_or_else(|| "Not recorded".to_string());
+    rsx! {
+        article { style: "padding:.8rem; border:1px solid rgba(148,163,184,.16); border-radius:10px; background:rgba(2,6,23,.35);",
+            div { style: "display:flex; justify-content:space-between; align-items:baseline; gap:.5rem;",
+                strong { "{row.symbol}" }
+                span { style: "font-size:.74rem; color:var(--text-muted);", "{row.liquidations.events} liq events" }
+            }
+            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:.45rem; margin-top:.65rem; font-size:.8rem;",
+                div { span { style: "display:block; color:var(--text-muted);", "Open interest" } span { "{open_interest}" } }
+                div { span { style: "display:block; color:var(--text-muted);", "OI 24h" } span { "{oi_change}" } }
+                div { span { style: "display:block; color:var(--text-muted);", "Funding" } span { "{funding}" } }
+                div { span { style: "display:block; color:var(--text-muted);", "Spread" } span { "{spread}" } }
+                div { span { style: "display:block; color:var(--text-muted);", "Top-book imbalance" } span { "{imbalance}" } }
+                div { span { style: "display:block; color:var(--text-muted);", "Order-flow imbalance" } span { "{order_flow}" } }
+                div { span { style: "display:block; color:var(--text-muted);", "Long liquidations" } span { style: "color:#fca5a5;", "{long_liquidations}" } }
+                div { span { style: "display:block; color:var(--text-muted);", "Short liquidations" } span { style: "color:#93c5fd;", "{short_liquidations}" } }
+            }
+            p { style: "margin:.65rem 0 0; color:var(--text-muted); font-size:.72rem;", "{coverage}" }
+        }
+    }
+}
+
+fn dashboard_compact_number(value: f64) -> String {
+    if value >= 1_000_000_000.0 { format!("{:.2}B", value / 1_000_000_000.0) }
+    else if value >= 1_000_000.0 { format!("{:.2}M", value / 1_000_000.0) }
+    else if value >= 1_000.0 { format!("{:.1}K", value / 1_000.0) }
+    else { format!("{value:.2}") }
+}
+
+fn dashboard_signed_pct(value: f64) -> String { format!("{value:+.2}%") }
+
+fn dashboard_coverage_label(coverage: &DashboardMarketCoverage, window_partial: bool) -> String {
+    let oi = coverage.open_interest_age_seconds.map(dashboard_age_label).unwrap_or_else(|| "OI unavailable".to_string());
+    let liq = coverage.liquidation_age_seconds.map(dashboard_age_label).unwrap_or_else(|| "Liquidations unavailable".to_string());
+    let partial = if window_partial { " · partial window" } else { "" };
+    format!("OI: {oi} · Liq: {liq}{partial}")
+}
+
+fn dashboard_age_label(seconds: i64) -> String {
+    if seconds < 60 { format!("{seconds}s ago") }
+    else if seconds < 3600 { format!("{}m ago", seconds / 60) }
+    else { format!("{}h ago", seconds / 3600) }
 }
 
 // ----- Featured-leaders API client + helpers -------------------------------

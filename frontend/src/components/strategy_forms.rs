@@ -82,6 +82,13 @@ pub struct PortfolioSourceForm {
     pub api_secret: String,
 }
 
+#[derive(Default, Clone)]
+struct PortfolioSimulationForm {
+    from_symbol: String,
+    to_symbol: String,
+    amount_usd: String,
+}
+
 #[component]
 pub fn LimitOrderFormCard() -> Element {
     let language_ctx = use_context::<Signal<Language>>();
@@ -808,6 +815,9 @@ pub fn PortfolioFormCard() -> Element {
     let holdings_json = use_signal(|| None::<String>);
     let onchain_json = use_signal(|| None::<String>);
     let sources_json = use_signal(|| None::<String>);
+    let opportunities_json = use_signal(|| None::<String>);
+    let simulation_form = use_signal(PortfolioSimulationForm::default);
+    let simulation_json = use_signal(|| None::<String>);
 
     let add_source = move |_| {
         #[cfg(target_arch = "wasm32")]
@@ -904,6 +914,33 @@ pub fn PortfolioFormCard() -> Element {
         }
     };
 
+    let scan_opportunities = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut opportunities_json = opportunities_json.clone();
+            spawn_local(async move {
+                match fetch_portfolio_opportunities().await {
+                    Ok(value) => opportunities_json.set(Some(value)),
+                    Err(err) => opportunities_json.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    let simulate_opportunity = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let data = simulation_form.read().clone();
+            let mut simulation_json = simulation_json.clone();
+            spawn_local(async move {
+                match simulate_portfolio_opportunity(&data).await {
+                    Ok(value) => simulation_json.set(Some(value)),
+                    Err(err) => simulation_json.set(Some(err)),
+                }
+            });
+        }
+    };
+
     rsx! {
         div { class: "card", style: "margin-top: 1rem;",
             h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", { t(language, "strategy_forms.portfolio.title") } }
@@ -923,15 +960,66 @@ pub fn PortfolioFormCard() -> Element {
                 button { r#type: "button", class: "btn btn-secondary", onclick: load_summary, { t(language, "strategy_forms.portfolio.load_summary") } }
                 button { r#type: "button", class: "btn btn-secondary", onclick: load_holdings, { t(language, "strategy_forms.portfolio.load_holdings") } }
                 button { r#type: "button", class: "btn btn-secondary", onclick: load_onchain, { t(language, "strategy_forms.portfolio.load_onchain_investments") } }
+                button { r#type: "button", class: "btn btn-secondary", onclick: scan_opportunities, "Scan opportunities" }
                 button { r#type: "button", class: "btn btn-secondary", onclick: load_sources, "List sources" }
             }
             if let Some(message) = &status.read().clone() {
                 div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
             }
             { render_portfolio_summary(language, summary_json.read().as_deref()) }
+            { render_portfolio_opportunities(opportunities_json.read().as_deref()) }
+            div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px;",
+                div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Test a reallocation" }
+                div { class: "form-grid",
+                    {field_portfolio_simulation("Sell / reduce symbol", simulation_form.read().from_symbol.clone(), simulation_form, |f, v| f.from_symbol = v)}
+                    {field_portfolio_simulation("Buy / increase symbol", simulation_form.read().to_symbol.clone(), simulation_form, |f, v| f.to_symbol = v)}
+                    {field_portfolio_simulation("Hypothetical amount (USD)", simulation_form.read().amount_usd.clone(), simulation_form, |f, v| f.amount_usd = v)}
+                }
+                button { r#type: "button", class: "btn btn-secondary", style: "margin-top: 0.5rem;", onclick: simulate_opportunity, "Simulate — no order" }
+                { render_portfolio_simulation(simulation_json.read().as_deref()) }
+            }
             { render_portfolio_sources(language, sources_json, status) }
             { render_portfolio_holdings(language, holdings_json.read().as_deref()) }
             { render_onchain_investments(language, onchain_json.read().as_deref()) }
+        }
+    }
+}
+
+fn render_portfolio_simulation(json: Option<&str>) -> Element {
+    let Some(s) = json else { return rsx!{}; };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
+        return rsx! { div { style: "margin-top: 0.5rem; color: var(--danger);", "Simulation failed: {s}" } };
+    };
+    let before = fmt_decimal(v.get("max_concentration_before_pct"));
+    let after = fmt_decimal(v.get("max_concentration_after_pct"));
+    rsx! {
+        div { style: "margin-top: 0.5rem; color: var(--text-light); font-size: 0.85rem;",
+            div { "Max concentration: {before}% → {after}%" }
+            div { style: "margin-top: 0.2rem; color: var(--text-muted);", "No order is sent. Fees, slippage, taxes, price moves, and on-chain transfers are excluded." }
+        }
+    }
+}
+
+fn render_portfolio_opportunities(json: Option<&str>) -> Element {
+    let Some(s) = json else { return rsx!{}; };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
+        return rsx! { div { style: "margin-top: 0.75rem; color: var(--danger);", "Opportunity scan failed: {s}" } };
+    };
+    let rows = v.get("opportunities").and_then(|value| value.as_array()).cloned().unwrap_or_default();
+    rsx! {
+        div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px;",
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Portfolio opportunities" }
+            if rows.is_empty() {
+                div { style: "color: var(--text-muted); font-size: 0.85rem;", "No portfolio-level opportunities found in the latest synced data." }
+            } else {
+                for row in rows {
+                    div { style: "padding: 0.45rem 0; border-top: 1px solid var(--border-color); color: var(--text-light); font-size: 0.85rem;",
+                        strong { "{row.get(\"title\").and_then(|value| value.as_str()).unwrap_or(\"Opportunity\")}" }
+                        span { style: "margin-left: 0.45rem; color: var(--text-muted);", "({row.get(\"severity\").and_then(|value| value.as_str()).unwrap_or(\"info\")})" }
+                        div { style: "margin-top: 0.15rem; color: var(--text-muted);", "{row.get(\"detail\").and_then(|value| value.as_str()).unwrap_or(\"\")}" }
+                    }
+                }
+            }
         }
     }
 }
@@ -972,6 +1060,7 @@ fn render_portfolio_summary(language: Language, json: Option<&str>) -> Element {
     let realized_pnl = fmt_decimal(v.get("total_realized_pnl"));
     let holdings_count = v.get("holdings_count").and_then(|x| x.as_i64()).unwrap_or(0);
     let sources_count = v.get("sources_count").and_then(|x| x.as_i64()).unwrap_or(0);
+    let pnl_is_complete = v.get("pnl_is_complete").and_then(|x| x.as_bool()).unwrap_or(false);
     let by_source = v.get("by_source_type").and_then(|x| x.as_array()).cloned().unwrap_or_default();
 
     rsx! {
@@ -984,6 +1073,11 @@ fn render_portfolio_summary(language: Language, json: Option<&str>) -> Element {
                 div { strong { { t(language, "strategy_forms.portfolio.pnl_pct") } } "{pnl_pct}" }
                 div { strong { { t(language, "strategy_forms.portfolio.holdings") } } "{holdings_count}" }
                 div { strong { { t(language, "strategy_forms.portfolio.sources") } } "{sources_count}" }
+            }
+            if !pnl_is_complete {
+                div { style: "margin-top: 0.45rem; color: var(--text-muted); font-size: 0.8rem;",
+                    "CEX P&L is unavailable until exchange trade-history import is enabled; totals include only measured on-chain yield."
+                }
             }
             if !by_source.is_empty() {
                 div { style: "margin-top: 0.5rem;",
@@ -1364,6 +1458,24 @@ fn field_portfolio<F: Fn(&mut PortfolioSourceForm, String) + 'static>(
     }
 }
 
+fn field_portfolio_simulation<F: Fn(&mut PortfolioSimulationForm, String) + 'static>(
+    label: &str,
+    value: String,
+    mut form: Signal<PortfolioSimulationForm>,
+    setter: F,
+) -> Element {
+    rsx! {
+        div { class: "form-group",
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
+            input {
+                style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                value: "{value}",
+                oninput: move |evt| form.with_mut(|f| setter(f, evt.value())),
+            }
+        }
+    }
+}
+
 fn field_portfolio_chain(language: Language, mut form: Signal<PortfolioSourceForm>) -> Element {
     rsx! {
         div { class: "form-group",
@@ -1559,6 +1671,23 @@ async fn fetch_portfolio_summary() -> Result<String, String> {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_portfolio_holdings() -> Result<String, String> {
     fetch_authed_json("/api/portfolio/holdings").await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_portfolio_opportunities() -> Result<String, String> {
+    fetch_authed_json("/api/portfolio/opportunities").await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn simulate_portfolio_opportunity(form: &PortfolioSimulationForm) -> Result<String, String> {
+    let amount_usd: serde_json::Value = form.amount_usd.parse::<f64>()
+        .map(serde_json::Value::from)
+        .map_err(|_| "Amount must be a positive number".to_string())?;
+    send_authed_json("POST", "/api/portfolio/opportunities/simulate", Some(serde_json::json!({
+        "from_symbol": form.from_symbol,
+        "to_symbol": form.to_symbol,
+        "amount_usd": amount_usd,
+    }))).await
 }
 
 #[cfg(target_arch = "wasm32")]

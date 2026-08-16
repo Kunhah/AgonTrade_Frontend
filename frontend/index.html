@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
     <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->
-    <script src="/static/gtm.js"></script>
+    <!-- Analytics does not affect first paint or application boot. Deferring it keeps
+         the parser and the WASM preload path free on fallback/dev pages. -->
+    <script defer src="/static/gtm.js?v=2026-05-12-wasm-mismatch-fix-v1"></script>
     <!-- End Google Tag Manager -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -34,7 +36,12 @@
          (local dev) and for SPA-fallback to un-pre-rendered paths. -->
     <meta name="eq-asset-version" content="2026-05-12-wasm-mismatch-fix-v1">
     <link rel="modulepreload" href="/epochalquant_frontend.js?v=2026-05-12-wasm-mismatch-fix-v1">
-    <link rel="preload" as="fetch" type="application/wasm" href="/epochalquant_frontend_bg.wasm?v=2026-05-12-wasm-mismatch-fix-v1" crossorigin>
+    <!-- Start the boot coordinator alongside the wasm/glue fetch rather than after
+         the body has finished parsing. This mirrors the SSG-generated documents. -->
+    <link rel="modulepreload" href="/static/bootstrap.js?v=2026-05-12-wasm-mismatch-fix-v1">
+    <!-- Keep the preload's credentials mode aligned with wasm-bindgen's same-origin
+         fetch; `crossorigin` prevents the browser from reusing this response. -->
+    <link rel="preload" as="fetch" type="application/wasm" href="/epochalquant_frontend_bg.wasm?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="preconnect" href="https://api.binance.com" crossorigin>
     <link rel="dns-prefetch" href="https://api.binance.com">
     <!-- External stylesheets — same order as `ssg.rs`. CRITICAL_BOOT_CSS and
@@ -212,12 +219,12 @@
          drive Phantom / Backpack / Solflare. Loads @solana/web3.js
          lazily on first sign — zero cost on pages that never touch
          the Solana surface. -->
-    <script src="/static/solana_wallet_bridge.js?v=2026-05-07"></script>
+    <script defer src="/static/solana_wallet_bridge.js?v=2026-05-07"></script>
     <!-- EVM wallet bridge. Pure EIP-1193 wrapper for MetaMask, Rabby,
          Coinbase Wallet, Brave, Frame. No external dependency — talks
          to `window.ethereum` directly, so it costs nothing on pages
          that never touch the EVM surface. -->
-    <script src="/static/evm_wallet_bridge.js?v=2026-05-21"></script>
+    <script defer src="/static/evm_wallet_bridge.js?v=2026-05-21"></script>
     <script type="module" src="/static/bootstrap.js?v=2026-05-12-wasm-mismatch-fix-v1"></script>
 </body>
 </html>

@@ -39,6 +39,40 @@ const ensureClientRoot = () => {
   }
   return root;
 };
+
+// The server-rendered page stays interactive-looking while the WASM bundle is
+// downloading. A visitor can therefore scroll before the client tree is ready.
+// When the client tree appears, CSS hides the SSR tree in the same mutation;
+// that removes the content the browser was using to anchor the viewport and can
+// snap it back to the top. Keep the last position *before* that mutation and
+// restore it across the two layout frames of the SSR -> client handoff.
+//
+// This is intentionally scoped to the initial tree swap. Normal SPA navigation
+// still scrolls to the top in App, and browser back/forward keeps its own
+// history restoration semantics.
+let lastDocumentScroll = { x: window.scrollX || 0, y: window.scrollY || 0 };
+window.addEventListener(
+  "scroll",
+  () => {
+    lastDocumentScroll = { x: window.scrollX || 0, y: window.scrollY || 0 };
+  },
+  { passive: true }
+);
+
+const preserveScrollThroughClientSwap = () => {
+  const saved = { ...lastDocumentScroll };
+  if (saved.x === 0 && saved.y === 0) return;
+
+  const restore = () => window.scrollTo(saved.x, saved.y);
+  // The first call handles an immediately observable layout change. The two
+  // animation-frame calls cover stylesheet/layout work and Dioxus's first DOM
+  // commit without delaying hydration. The handoff lasts only two frames.
+  restore();
+  window.requestAnimationFrame(() => {
+    restore();
+    window.requestAnimationFrame(restore);
+  });
+};
 // Grace period after which boot stops *waiting* on the client tree. Watching continues
 // past this point — see below.
 const REVEAL_UNBLOCK_MS = 1800;
@@ -84,6 +118,7 @@ const showClientRootWhenReady = () => {
     if (ssrRoot && ssrRoot !== clientRoot) {
       ssrRoot.setAttribute("aria-hidden", "true");
       ssrRoot.style.display = "none";
+      preserveScrollThroughClientSwap();
     }
     return true;
   };

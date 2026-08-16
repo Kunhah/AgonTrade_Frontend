@@ -4,6 +4,8 @@ services:
   epochalquant:
     build:
       context: .
+      additional_contexts:
+        marketing: ../marketing
       args:
         # Public Cloudflare Turnstile site key, baked into pre-rendered HTML at
         # build time. Must be set or the captcha widget renders blank/invisible.

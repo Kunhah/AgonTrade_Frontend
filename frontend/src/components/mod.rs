@@ -49,3 +49,10 @@ pub mod whats_new_card;
 pub mod compliance_audit_panel;
 pub mod notification_bell;
 pub mod research_panel;
+pub mod validation_engine;
+pub mod landing_visuals;
+pub mod research_console;
+// Contact-sales CTA. Has a mobile variant because the route it points at is
+// web-only — see the file for why it is a component rather than an inline Link.
+pub mod business_contact;
+pub mod icon;

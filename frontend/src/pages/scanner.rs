@@ -28,16 +28,66 @@ struct MetricDef {
 }
 
 const METRICS: &[MetricDef] = &[
-    MetricDef { id: "rsi", label: "RSI", params: &["period"], hint: "Momentum, 0–100. <30 oversold, >70 overbought." },
-    MetricDef { id: "change_pct", label: "% change", params: &["period"], hint: "Percent move over N bars." },
-    MetricDef { id: "volume_ratio", label: "Volume spike", params: &["period"], hint: "Latest volume ÷ N-bar average. >1 is above average." },
-    MetricDef { id: "atr_pct", label: "Volatility (ATR %)", params: &["period"], hint: "Average range as a % of price." },
-    MetricDef { id: "adx", label: "Trend strength (ADX)", params: &["period"], hint: "How strong the trend is (not its direction)." },
-    MetricDef { id: "sma_distance_pct", label: "Distance from SMA %", params: &["period"], hint: "How far price is above/below its average." },
-    MetricDef { id: "ema_distance_pct", label: "Distance from EMA %", params: &["period"], hint: "How far price is above/below its average." },
-    MetricDef { id: "bollinger_position", label: "Bollinger position", params: &["period"], hint: "0 = lower band, 100 = upper band." },
-    MetricDef { id: "range_position_pct", label: "Range position", params: &["period"], hint: "0 = N-bar low, 100 = N-bar high." },
-    MetricDef { id: "price", label: "Price", params: &[], hint: "Latest close price." },
+    MetricDef {
+        id: "rsi",
+        label: "RSI",
+        params: &["period"],
+        hint: "Momentum, 0–100. <30 oversold, >70 overbought.",
+    },
+    MetricDef {
+        id: "change_pct",
+        label: "% change",
+        params: &["period"],
+        hint: "Percent move over N bars.",
+    },
+    MetricDef {
+        id: "volume_ratio",
+        label: "Volume spike",
+        params: &["period"],
+        hint: "Latest volume ÷ N-bar average. >1 is above average.",
+    },
+    MetricDef {
+        id: "atr_pct",
+        label: "Volatility (ATR %)",
+        params: &["period"],
+        hint: "Average range as a % of price.",
+    },
+    MetricDef {
+        id: "adx",
+        label: "Trend strength (ADX)",
+        params: &["period"],
+        hint: "How strong the trend is (not its direction).",
+    },
+    MetricDef {
+        id: "sma_distance_pct",
+        label: "Distance from SMA %",
+        params: &["period"],
+        hint: "How far price is above/below its average.",
+    },
+    MetricDef {
+        id: "ema_distance_pct",
+        label: "Distance from EMA %",
+        params: &["period"],
+        hint: "How far price is above/below its average.",
+    },
+    MetricDef {
+        id: "bollinger_position",
+        label: "Bollinger position",
+        params: &["period"],
+        hint: "0 = lower band, 100 = upper band.",
+    },
+    MetricDef {
+        id: "range_position_pct",
+        label: "Range position",
+        params: &["period"],
+        hint: "0 = N-bar low, 100 = N-bar high.",
+    },
+    MetricDef {
+        id: "price",
+        label: "Price",
+        params: &[],
+        hint: "Latest close price.",
+    },
 ];
 
 const OPS: &[(&str, &str)] = &[
@@ -80,12 +130,116 @@ struct ScanRow {
     bars_used: usize,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct SetupScanResponse {
+    #[serde(default)]
+    success: bool,
+    #[serde(default)]
+    timeframe: String,
+    #[serde(default)]
+    universe_scanned: usize,
+    #[serde(default)]
+    symbols_with_data: usize,
+    #[serde(default)]
+    matches: usize,
+    #[serde(default)]
+    results: Vec<SetupScanRow>,
+    #[serde(default)]
+    disclaimer: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct SetupScanRow {
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    bars_used: usize,
+    #[serde(default)]
+    setup: SetupDetection,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct SetupDetection {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    direction: String,
+    #[serde(default)]
+    score: f64,
+    #[serde(default)]
+    trigger_price: f64,
+    #[serde(default)]
+    invalidation_price: f64,
+    #[serde(default)]
+    compression_ratio: f64,
+    #[serde(default)]
+    breakout_pct: f64,
+    #[serde(default)]
+    volume_ratio: f64,
+    #[serde(default)]
+    explanation: String,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 struct UniverseResponse {
     #[serde(default)]
     tier_universe_limit: usize,
     #[serde(default)]
     total_universe: usize,
+}
+
+/// A deployment-recorded derivatives snapshot. Values are optional by design:
+/// collecting a new symbol starts with no history, and presenting that as zero
+/// would turn a data gap into a false market claim.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct MarketOverviewResponse {
+    #[serde(default)]
+    success: bool,
+    #[serde(default)]
+    window_minutes: u64,
+    #[serde(default)]
+    symbols: Vec<MarketOverviewSymbol>,
+    #[serde(default)]
+    disclaimer: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct MarketOverviewSymbol {
+    #[serde(default)]
+    symbol: String,
+    open_interest: Option<OpenInterestSnapshot>,
+    #[serde(default)]
+    liquidations: LiquidationSnapshot,
+    #[serde(default)]
+    coverage: Coverage,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+struct OpenInterestSnapshot {
+    value: f64,
+    change_24h_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct LiquidationSnapshot {
+    #[serde(default)]
+    long_usd: f64,
+    #[serde(default)]
+    short_usd: f64,
+    #[serde(default)]
+    events: usize,
+    #[serde(default)]
+    window_partial: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct Coverage {
+    #[serde(default)]
+    open_interest_available: bool,
+    #[serde(default)]
+    liquidations_available: bool,
+    open_interest_age_seconds: Option<i64>,
+    liquidation_age_seconds: Option<i64>,
 }
 
 #[component]
@@ -105,7 +259,13 @@ pub fn ScannerPage(lang: Language) -> Element {
     let mut result = use_signal(ScanResponse::default);
     let mut status = use_signal(String::new);
     let mut running = use_signal(|| false);
+    let mut setup_result = use_signal(SetupScanResponse::default);
+    let mut setup_status = use_signal(String::new);
+    let mut setup_running = use_signal(|| false);
     let universe = use_signal(UniverseResponse::default);
+    let mut market_overview = use_signal(MarketOverviewResponse::default);
+    let mut market_overview_status = use_signal(String::new);
+    let mut market_overview_loading = use_signal(|| false);
 
     // Load the tier universe budget once, so the header can say "scanning N of M
     // markets" — this is where the tier shows up for the user.
@@ -120,6 +280,34 @@ pub fn ScannerPage(lang: Language) -> Element {
                     {
                         universe.set(resp);
                     }
+                });
+            });
+        }
+    }
+
+    // This is intentionally a separate request from the OHLCV scanner: it is
+    // backed by the deployment's append-only collector files and returns data
+    // availability/staleness alongside each value.
+    {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut market_overview = market_overview;
+            let mut market_overview_status = market_overview_status;
+            let mut market_overview_loading = market_overview_loading;
+            use_effect(move || {
+                spawn(async move {
+                    market_overview_loading.set(true);
+                    match rest_json::<MarketOverviewResponse>(
+                        "GET",
+                        "/api/market-intelligence/overview?window_minutes=60",
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(response) => market_overview.set(response),
+                        Err(error) => market_overview_status.set(error),
+                    }
+                    market_overview_loading.set(false);
                 });
             });
         }
@@ -185,6 +373,49 @@ pub fn ScannerPage(lang: Language) -> Element {
         }
     };
 
+    let run_setup_scan = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let tf = timeframe.read().trim().to_string();
+            setup_running.set(true);
+            setup_status.set("Scanning for confirmed setups…".to_string());
+            spawn(async move {
+                let body = json!({ "timeframe": tf, "limit": 50 }).to_string();
+                match rest_json::<SetupScanResponse>("POST", "/api/setup-scanner/scan", Some(body))
+                    .await
+                {
+                    Ok(response) => {
+                        setup_status.set(String::new());
+                        setup_result.set(response);
+                    }
+                    Err(error) => setup_status.set(error),
+                }
+                setup_running.set(false);
+            });
+        }
+    };
+
+    let refresh_market_overview = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            market_overview_loading.set(true);
+            market_overview_status.set(String::new());
+            spawn(async move {
+                match rest_json::<MarketOverviewResponse>(
+                    "GET",
+                    "/api/market-intelligence/overview?window_minutes=60",
+                    None,
+                )
+                .await
+                {
+                    Ok(response) => market_overview.set(response),
+                    Err(error) => market_overview_status.set(error),
+                }
+                market_overview_loading.set(false);
+            });
+        }
+    };
+
     let res = result.read();
     let uni = universe.read();
 
@@ -200,6 +431,30 @@ pub fn ScannerPage(lang: Language) -> Element {
                         span { style: "color:#9ca3af;",
                             "Your plan scans {uni.tier_universe_limit} of {uni.total_universe} markets per run." }
                     }
+                }
+            }
+
+            // ---- Recorded derivatives context ----
+            section { style: "margin-bottom:1.25rem; padding:1.15rem; border:1px solid rgba(96,165,250,0.32); border-radius:12px; background:linear-gradient(135deg,rgba(30,58,138,0.20),rgba(15,23,42,0.45));",
+                div { style: "display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap;",
+                    div {
+                        span { style: "color:#93c5fd; font-size:0.75rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase;", "Market intelligence · recorded data" }
+                        h2 { style: "margin:0.3rem 0; font-size:1.15rem;", "Open interest & liquidation context" }
+                        p { style: "margin:0; color:var(--text-muted); max-width:72ch; font-size:0.88rem; line-height:1.45;", "The collector's latest Binance futures observations. Liquidations are grouped over the latest 60 minutes; a blank value means the deployment has not recorded that series yet." }
+                    }
+                    button {
+                        r#type: "button",
+                        disabled: *market_overview_loading.read(),
+                        style: "padding:0.55rem 0.95rem; border:1px solid rgba(147,197,253,0.5); border-radius:8px; background:rgba(30,58,138,0.35); color:#dbeafe; font-weight:650; cursor:pointer; white-space:nowrap;",
+                        onclick: refresh_market_overview,
+                        if *market_overview_loading.read() { "Refreshing…" } else { "Refresh" }
+                    }
+                }
+                if !market_overview_status.read().is_empty() {
+                    p { style: "margin:0.75rem 0 0; color:#fca5a5; font-size:0.85rem;", "{market_overview_status}" }
+                }
+                if market_overview.read().success {
+                    MarketOverview { response: market_overview.read().clone() }
                 }
             }
 
@@ -264,6 +519,31 @@ pub fn ScannerPage(lang: Language) -> Element {
             }
             p { style: "margin:0.5rem 0 0; color:var(--text-muted); font-size:0.8rem;", "{current_metric.hint}" }
 
+            // ---- Deterministic setup scanner ----
+            section { style: "margin-top:1.25rem; padding:1.25rem; border:1px solid rgba(52,211,153,0.28); border-radius:12px; background:rgba(6,78,59,0.13);",
+                div { style: "display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.9rem;",
+                    div {
+                        span { style: "color:#6ee7b7; font-size:0.75rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase;", "Setup detector · paper only" }
+                        h2 { style: "margin:0.28rem 0; font-size:1.15rem;", "Chart reader: completed price patterns" }
+                        p { style: "margin:0; color:var(--text-muted); max-width:70ch; font-size:0.88rem; line-height:1.45;",
+                            "Reads completed OHLCV patterns: volume-confirmed range-compression breakouts plus double tops and bottoms after their neckline breaks. Every result shows the measured trigger, invalidation, and rule—no image-theme-dependent black box." }
+                    }
+                    button {
+                        r#type: "button",
+                        disabled: *setup_running.read(),
+                        style: "padding:0.6rem 1.2rem; border:none; border-radius:8px; background:#34d399; color:#022c22; font-weight:700; cursor:pointer; white-space:nowrap;",
+                        onclick: run_setup_scan,
+                        if *setup_running.read() { "Scanning…" } else { "Read charts" }
+                    }
+                }
+                if !setup_status.read().is_empty() {
+                    p { style: "margin:0.75rem 0 0; color:#fca5a5; font-size:0.9rem;", "{setup_status}" }
+                }
+                if setup_result.read().success {
+                    SetupResults { response: setup_result.read().clone() }
+                }
+            }
+
             if !status.read().is_empty() {
                 p { style: "margin-top:0.75rem; color:#fca5a5; font-size:0.9rem;", "{status}" }
             }
@@ -310,6 +590,114 @@ pub fn ScannerPage(lang: Language) -> Element {
                             "{res.disclaimer}" }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn MarketOverview(response: MarketOverviewResponse) -> Element {
+    let window = response.window_minutes.max(1);
+    rsx! {
+        div { style: "overflow-x:auto; margin-top:0.9rem; border:1px solid rgba(148,163,184,0.18); border-radius:9px;",
+            table { style: "width:100%; border-collapse:collapse; font-size:0.84rem; min-width:700px;",
+                thead { style: "background:rgba(15,23,42,0.7); color:#cbd5e1; text-align:left;",
+                    tr {
+                        th { style: TH_STYLE, "Market" }
+                        th { style: TH_STYLE, "Open interest" }
+                        th { style: TH_STYLE, "OI 24h" }
+                        th { style: TH_STYLE, "Long liquidations ({window}m)" }
+                        th { style: TH_STYLE, "Short liquidations ({window}m)" }
+                        th { style: TH_STYLE, "Coverage" }
+                    }
+                }
+                tbody {
+                    for row in response.symbols {
+                        tr { style: "border-top:1px solid rgba(148,163,184,0.13);",
+                            td { style: TD_STYLE, strong { "{row.symbol}" } }
+                            td { style: TD_STYLE, { row.open_interest.as_ref().map(|oi| compact_number(oi.value)).unwrap_or_else(|| "Not recorded".to_string()) } }
+                            td { style: TD_STYLE, { row.open_interest.as_ref().and_then(|oi| oi.change_24h_pct).map(signed_pct).unwrap_or_else(|| "Needs 24h coverage".to_string()) } }
+                            td { style: TD_STYLE, "${compact_number(row.liquidations.long_usd)}" }
+                            td { style: TD_STYLE, "${compact_number(row.liquidations.short_usd)}" }
+                            td { style: TD_STYLE, CoverageLabel { coverage: row.coverage, events: row.liquidations.events, window_partial: row.liquidations.window_partial } }
+                        }
+                    }
+                }
+            }
+        }
+        p { style: "margin:0.65rem 0 0; color:var(--text-muted); font-size:0.76rem; line-height:1.4;", "{response.disclaimer}" }
+    }
+}
+
+#[component]
+fn CoverageLabel(coverage: Coverage, events: usize, window_partial: bool) -> Element {
+    let oi = coverage
+        .open_interest_age_seconds
+        .map(age_label)
+        .unwrap_or_else(|| "OI unavailable".to_string());
+    let liq = coverage
+        .liquidation_age_seconds
+        .map(age_label)
+        .unwrap_or_else(|| "Liquidations unavailable".to_string());
+    rsx! { span { style: "color:var(--text-muted);", "OI: {oi} · Liq: {liq} · {events} event(s)" if window_partial { " · partial window" } } }
+}
+
+fn compact_number(value: f64) -> String {
+    if value >= 1_000_000_000.0 {
+        format!("{:.2}B", value / 1_000_000_000.0)
+    } else if value >= 1_000_000.0 {
+        format!("{:.2}M", value / 1_000_000.0)
+    } else if value >= 1_000.0 {
+        format!("{:.1}K", value / 1_000.0)
+    } else {
+        format!("{value:.2}")
+    }
+}
+
+fn signed_pct(value: f64) -> String {
+    format!("{value:+.2}%")
+}
+
+fn age_label(seconds: i64) -> String {
+    if seconds < 60 {
+        format!("{seconds}s ago")
+    } else if seconds < 3600 {
+        format!("{}m ago", seconds / 60)
+    } else {
+        format!("{}h ago", seconds / 3600)
+    }
+}
+
+#[component]
+fn SetupResults(response: SetupScanResponse) -> Element {
+    rsx! {
+        div { style: "margin-top:1rem;",
+            p { style: "margin:0 0 0.7rem; color:var(--text-muted); font-size:0.82rem;",
+                "{response.matches} setup(s) across {response.symbols_with_data} markets with data (of {response.universe_scanned}), {response.timeframe}. Ranked by observable setup quality, not expected return." }
+            if response.results.is_empty() {
+                p { style: "margin:0; color:var(--text-muted); font-size:0.88rem;", "No confirmed setup right now. That is a valid result—not an invitation to loosen the rule." }
+            } else {
+                div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:0.75rem;",
+                    for row in response.results.iter() {
+                        article { style: "padding:0.9rem; background:rgba(2,44,34,0.5); border:1px solid rgba(110,231,183,0.18); border-radius:9px;",
+                            div { style: "display:flex; justify-content:space-between; gap:0.5rem; align-items:baseline;",
+                                strong { "{row.symbol}" }
+                                span { style: "color:#6ee7b7; font-size:0.8rem;", "{row.setup.direction} · score {format_num(row.setup.score)}" }
+                            }
+                            p { style: "margin:0.3rem 0 0.6rem; color:#a7f3d0; font-size:0.8rem;", "{row.setup.kind}" }
+                            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:0.35rem; font-size:0.78rem; color:var(--text-muted);",
+                                span { "Trigger: " span { style: "color:#e2e8f0;", "{format_num(row.setup.trigger_price)}" } }
+                                span { "Invalidation: " span { style: "color:#e2e8f0;", "{format_num(row.setup.invalidation_price)}" } }
+                                span { "Compression: " span { style: "color:#e2e8f0;", "{format_num(row.setup.compression_ratio * 100.0)}%" } }
+                                span { "Volume: " span { style: "color:#e2e8f0;", "{format_num(row.setup.volume_ratio)}x" } }
+                            }
+                            p { style: "margin:0.65rem 0 0; color:var(--text-muted); font-size:0.75rem; line-height:1.4;", "{row.setup.explanation}" }
+                        }
+                    }
+                }
+            }
+            if !response.disclaimer.is_empty() {
+                p { style: "margin:0.85rem 0 0; color:#fde68a; font-size:0.78rem; line-height:1.45;", "{response.disclaimer}" }
             }
         }
     }

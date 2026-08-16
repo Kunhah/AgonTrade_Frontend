@@ -2,6 +2,8 @@
 use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
+
+use crate::components::icon::Icon;
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_arch = "wasm32")]
@@ -546,22 +548,22 @@ pub fn BlogPage(lang: Language) -> Element {
                     div { class: "eq-blog-hero",
                         div { class: "eq-blog-panel hero-main",
                             span { class: "eq-blog-kicker",
-                                i { class: "fa fa-line-chart" }
+                                Icon { name: "trending-up", size: 15 }
                                 { t(language, "blog.insights_kicker") }
                             }
                             h1 { class: "eq-blog-title", { t(language, "blog.title") } }
                             p { class: "eq-blog-copy", { t(language, "blog.subtitle") } }
                             div { class: "eq-blog-pill-row",
                                 span { class: "eq-blog-pill",
-                                    i { class: "fa fa-rocket", style: "color: var(--accent-green);" }
+                                    Icon { name: "zap", size: 15 }
                                     { t(language, "blog.pill.automation") }
                                 }
                                 span { class: "eq-blog-pill",
-                                    i { class: "fa fa-shield", style: "color: var(--accent-green);" }
+                                    Icon { name: "shield-check", size: 15 }
                                     { t(language, "blog.pill.risk") }
                                 }
                                 span { class: "eq-blog-pill",
-                                    i { class: "fa fa-area-chart", style: "color: var(--accent-green);" }
+                                    Icon { name: "wave", size: 15 }
                                     { t(language, "blog.pill.field_notes") }
                                 }
                             }
@@ -635,7 +637,7 @@ pub fn BlogPage(lang: Language) -> Element {
                             }
                             div { class: "eq-blog-feature-body",
                                 span { class: "eq-blog-feature-badge",
-                                    i { class: "fa fa-star" }
+                                    Icon { name: "target", size: 13 }
                                     { t(language, "blog.featured.badge") }
                                 }
                                 h2 { class: "eq-blog-feature-title", "{post.title}" }
@@ -657,7 +659,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                         href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                         class: "eq-blog-link",
                                         { t(language, "blog.feature.see_notes") }
-                                        i { class: "fa fa-arrow-right" }
+                                        Icon { name: "arrow-right", size: 15 }
                                     }
                                 }
                             }
@@ -675,7 +677,7 @@ pub fn BlogPage(lang: Language) -> Element {
                             }
                             div { class: "eq-blog-feature-body",
                                 span { class: "eq-blog-feature-badge",
-                                    i { class: "fa fa-star" }
+                                    Icon { name: "target", size: 13 }
                                     { t(language, "blog.featured.badge") }
                                 }
                                 h2 { class: "eq-blog-feature-title", { t(language, "blog.feature.fallback_title") } }
@@ -732,7 +734,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                             href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                             class: "eq-blog-link",
                                             { t(language, "blog.post.read_more") }
-                                            i { class: "fa fa-arrow-right" }
+                                            Icon { name: "arrow-right", size: 15 }
                                         }
                                     }
                                 }

@@ -44,6 +44,7 @@ pub struct AnalyticsOverview {
     pub lifetime: Lifetime,
     pub tier_breakdown: Vec<TierStat>,
     pub source_breakdown: Vec<SourceStat>,
+    pub origin_breakdown: Vec<OriginStat>,
     pub reseller: ResellerStat,
     pub note: String,
 }
@@ -107,6 +108,16 @@ pub struct SourceStat {
     pub source: String,
     pub subscribe_events: i64,
     pub cancel_events: i64,
+}
+
+/// Customer acquisition origin. An origin comes from a tracked link or from a
+/// direct campaign URL's `origin` / `utm_source` parameter at registration.
+#[derive(Debug, Clone, Serialize)]
+pub struct OriginStat {
+    pub origin: String,
+    pub signups: i64,
+    pub active_subscriptions: i64,
+    pub mrr_cents: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -179,6 +190,7 @@ impl AnalyticsService {
             .lifetime(snapshot.arpu_cents, months)
             .await?;
         let source_breakdown = self.source_breakdown().await?;
+        let origin_breakdown = self.origin_breakdown().await?;
         let reseller = self.reseller_stat().await?;
 
         Ok(AnalyticsOverview {
@@ -188,6 +200,7 @@ impl AnalyticsService {
             lifetime,
             tier_breakdown,
             source_breakdown,
+            origin_breakdown,
             reseller,
             note: "Churn and lifetime are exact for events recorded after the \
                    subscription event log went live. Cancellations that occurred \
@@ -223,6 +236,53 @@ impl AnalyticsService {
                     customers,
                     mrr_cents: customers * monthly_price_cents(tier),
                 }
+            })
+            .collect())
+    }
+
+    async fn origin_breakdown(&self) -> Result<Vec<OriginStat>, AnalyticsError> {
+        // One attribution per user is enforced in both tables. Link attribution
+        // takes precedence over the generic query-parameter attribution, so a
+        // user never contributes to two origins.
+        let rows = sqlx::query(
+            r#"
+            WITH attributed AS (
+                SELECT user_id, origin FROM marketing_link_attributions
+                UNION ALL
+                SELECT direct.user_id, direct.origin
+                FROM marketing_origin_attributions direct
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM marketing_link_attributions link
+                    WHERE link.user_id = direct.user_id
+                )
+            )
+            SELECT attributed.origin,
+                   COUNT(*)::BIGINT AS signups,
+                   COUNT(*) FILTER (WHERE u.tier > 0 AND u.is_active = TRUE)::BIGINT
+                       AS active_subscriptions,
+                   COALESCE(SUM(CASE WHEN u.tier > 0 AND u.is_active = TRUE THEN
+                       CASE u.tier
+                           WHEN 1 THEN 1470 WHEN 2 THEN 3470 WHEN 3 THEN 6970
+                           WHEN 4 THEN 9970 WHEN 5 THEN 16970 ELSE 0
+                       END
+                   ELSE 0 END), 0)::BIGINT AS mrr_cents
+            FROM attributed
+            JOIN users u ON u.id = attributed.user_id
+            GROUP BY attributed.origin
+            ORDER BY mrr_cents DESC, active_subscriptions DESC, signups DESC, attributed.origin ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AnalyticsError::Database(e.to_string()))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| OriginStat {
+                origin: row.try_get("origin").unwrap_or_default(),
+                signups: row.try_get("signups").unwrap_or_default(),
+                active_subscriptions: row.try_get("active_subscriptions").unwrap_or_default(),
+                mrr_cents: row.try_get("mrr_cents").unwrap_or_default(),
             })
             .collect())
     }

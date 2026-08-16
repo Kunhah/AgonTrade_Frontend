@@ -21,7 +21,11 @@ use serde::Deserialize;
 
 use crate::{
     components::billing_cycle_selector::{BillingCycle, BillingCycleSelector},
+    components::landing_visuals::{ArchNode, ArchitectureMap, RiskCurve, SecurityCrest, Stage, StageViz},
     components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph},
+    components::research_console::ResearchConsole,
+    components::icon::Icon,
+    components::validation_engine::ValidationEngine,
     i18n::{t, Language},
     seo::{apply_seo, home_seo},
 };
@@ -39,6 +43,115 @@ const HOME_DEFAULT_BOT_SYMBOLS: &[&str] = &[
 ];
 const HOME_BOT_ROTATION_MS: u32 = 25_000;
 const HOME_MARKET_PULSE_COUNT: usize = 18;
+
+/// The "idea to execution" cards: `(visual, name, meta, body, three bullets)`.
+///
+/// Ordered, and the order is the argument — this is the same sequence the
+/// lifecycle gate in the backend enforces, so the section is a description of
+/// the product rather than a marketing narrative laid over it.
+#[allow(clippy::type_complexity)]
+const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
+    (
+        Stage::Backtest,
+        "home.pipeline.backtest.name",
+        "home.pipeline.backtest.meta",
+        "home.pipeline.backtest.body",
+        [
+            "home.pipeline.backtest.p1",
+            "home.pipeline.backtest.p2",
+            "home.pipeline.backtest.p3",
+        ],
+    ),
+    (
+        Stage::MonteCarlo,
+        "home.pipeline.montecarlo.name",
+        "home.pipeline.montecarlo.meta",
+        "home.pipeline.montecarlo.body",
+        [
+            "home.pipeline.montecarlo.p1",
+            "home.pipeline.montecarlo.p2",
+            "home.pipeline.montecarlo.p3",
+        ],
+    ),
+    (
+        Stage::WalkForward,
+        "home.pipeline.walkforward.name",
+        "home.pipeline.walkforward.meta",
+        "home.pipeline.walkforward.body",
+        [
+            "home.pipeline.walkforward.p1",
+            "home.pipeline.walkforward.p2",
+            "home.pipeline.walkforward.p3",
+        ],
+    ),
+    (
+        Stage::Paper,
+        "home.pipeline.paper.name",
+        "home.pipeline.paper.meta",
+        "home.pipeline.paper.body",
+        [
+            "home.pipeline.paper.p1",
+            "home.pipeline.paper.p2",
+            "home.pipeline.paper.p3",
+        ],
+    ),
+    (
+        Stage::Live,
+        "home.pipeline.live.name",
+        "home.pipeline.live.meta",
+        "home.pipeline.live.body",
+        [
+            "home.pipeline.live.p1",
+            "home.pipeline.live.p2",
+            "home.pipeline.live.p3",
+        ],
+    ),
+];
+
+/// Left-hand column of the architecture map — the research tooling that feeds
+/// the engine: `(icon, label key, detail key)`.
+const ARCH_INPUTS: [(&str, &str, &str); 4] = [
+    ("flask", "home.arch.in_lab", "home.arch.in_lab_detail"),
+    ("trending-up", "home.arch.in_backtest", "home.arch.in_backtest_detail"),
+    ("shuffle", "home.arch.in_montecarlo", "home.arch.in_montecarlo_detail"),
+    ("list", "home.arch.in_walkforward", "home.arch.in_walkforward_detail"),
+];
+
+/// Right-hand column — what the engine actually drives.
+const ARCH_OUTPUTS: [(&str, &str, &str); 4] = [
+    ("bot", "home.arch.out_bots", "home.arch.out_bots_detail"),
+    ("repeat", "home.arch.out_arb", "home.arch.out_arb_detail"),
+    ("grid", "home.arch.out_grid", "home.arch.out_grid_detail"),
+    ("layers", "home.arch.out_dca", "home.arch.out_dca_detail"),
+];
+
+/// Exchange monograms in the key-custody panel. Deliberately letterforms
+/// rather than brand marks: we are not licensed to reproduce exchange logos,
+/// and a wall of third-party logos reads as endorsement we do not have.
+const SAFETY_VENUES: [(&str, &str); 4] = [
+    ("B", "Binance"),
+    ("C", "Coinbase"),
+    ("K", "Kraken"),
+    ("BY", "Bybit"),
+];
+
+/// The custody guarantees, as i18n keys.
+const SAFETY_FACTS: [&str; 4] = [
+    "home.safety.fact_encryption",
+    "home.safety.fact_hash",
+    "home.safety.fact_withdrawal",
+    "home.safety.fact_scoped",
+];
+
+/// The risk controls that sit under the drawdown chart: `(icon, label key)`.
+const RISK_CONTROLS: [(&str, &str); 6] = [
+    ("hand", "home.safety.control_stop"),
+    ("target", "home.safety.control_take"),
+    ("move-horizontal", "home.safety.control_trailing"),
+    ("percent", "home.safety.control_portfolio"),
+    ("zap", "home.safety.control_breaker"),
+    ("clock", "home.safety.control_time"),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DisplayPricingRegion {
@@ -511,19 +624,13 @@ pub fn HomePage(lang: Language) -> Element {
         None => format_rsi_sell_strength(chart_stats_value.rsi),
     };
 
-    let features = vec![
-        ("fas fa-brain", t(language, "home.feature.ai_title"), t(language, "home.feature.ai_desc")),
-        ("fas fa-shield-alt", t(language, "home.feature.security_title"), t(language, "home.feature.security_desc")),
-        ("fas fa-bolt", t(language, "home.feature.speed_title"), t(language, "home.feature.speed_desc")),
-        ("fas fa-chart-bar", t(language, "home.feature.analytics_title"), t(language, "home.feature.analytics_desc")),
-        ("fas fa-exchange-alt", t(language, "home.feature.exchange_title"), t(language, "home.feature.exchange_desc")),
-        ("fas fa-cog", t(language, "home.feature.strategy_title"), t(language, "home.feature.strategy_desc")),
-    ];
-
     // Default to the "yearly, paid per month" cycle so the lower per-month price leads.
     // The pay-once "yearly upfront" option is hidden on the landing page (shown only when a
     // reseller offer that is billed annually is active — see the selector below).
     let mut billing_period = use_signal(|| BillingCycle::AnnualInstallments);
+    // Whether the Basic / VIP / Enterprise cards are expanded. Collapsed by
+    // default so the grid opens on a three-way choice, not a six-way one.
+    let mut show_all_plans = use_signal(|| false);
     let mut selected_payment = use_signal(|| "stripe".to_string());
     let selected_plan = use_signal(|| None::<SelectedPlan>);
     let mut coupon_code = use_signal(String::new);
@@ -560,7 +667,6 @@ pub fn HomePage(lang: Language) -> Element {
             annual_amount: "$0",
             annual_value: Some(0.0),
             period: t(language, "home.pricing.free.period"),
-            yearly_hint: None,
             features: vec![
                 t(language, "home.pricing.features.trial_pro"),
                 t(language, "home.pricing.features.bot3"),
@@ -586,7 +692,6 @@ pub fn HomePage(lang: Language) -> Element {
             annual_amount: "$149.70",
             annual_value: Some(149.7),
             period: t(language, "home.pricing.basic.period"),
-            yearly_hint: Some("$12.48/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot6"),
                 t(language, "home.pricing.features.sim25"),
@@ -611,7 +716,6 @@ pub fn HomePage(lang: Language) -> Element {
             annual_amount: "$349.70",
             annual_value: Some(349.7),
             period: t(language, "home.pricing.pro.period"),
-            yearly_hint: Some("$29.14/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot15"),
                 t(language, "home.pricing.features.sim100"),
@@ -638,7 +742,6 @@ pub fn HomePage(lang: Language) -> Element {
             annual_amount: "$709.70",
             annual_value: Some(709.7),
             period: t(language, "home.pricing.advanced.period"),
-            yearly_hint: Some("$59.14/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot40"),
                 t(language, "home.pricing.features.sim250"),
@@ -663,7 +766,6 @@ pub fn HomePage(lang: Language) -> Element {
             annual_amount: "$999.70",
             annual_value: Some(999.7),
             period: t(language, "home.pricing.vip.period"),
-            yearly_hint: Some("$83.31/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot75"),
                 t(language, "home.pricing.features.sim1000"),
@@ -688,7 +790,6 @@ pub fn HomePage(lang: Language) -> Element {
             annual_amount: "$1,729.70",
             annual_value: Some(1729.7),
             period: t(language, "home.pricing.fund.period"),
-            yearly_hint: Some("$144.14/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.unlimited"),
                 t(language, "home.pricing.features.sim1000"),
@@ -709,7 +810,6 @@ pub fn HomePage(lang: Language) -> Element {
             annual_amount: t(language, "home.pricing.enterprise.amount"),
             annual_value: None,
             period: t(language, "home.pricing.enterprise.period"),
-            yearly_hint: None,
             features: vec![
                 t(language, "home.pricing.features.fund_tools"),
                 t(language, "home.pricing.features.custom_infra"),
@@ -739,28 +839,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(39.7);
                     plan.annual_amount = "R$ 399,70";
                     plan.annual_value = Some(399.7);
-                    plan.yearly_hint = Some("R$ 33,31/mês cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "R$ 94,70";
                     plan.monthly_value = Some(94.7);
                     plan.annual_amount = "R$ 969,70";
                     plan.annual_value = Some(969.7);
-                    plan.yearly_hint = Some("R$ 80,81/mês cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "R$ 189,70";
                     plan.monthly_value = Some(189.7);
                     plan.annual_amount = "R$ 1.929,70";
                     plan.annual_value = Some(1929.7);
-                    plan.yearly_hint = Some("R$ 160,81/mês cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "R$ 269,70";
                     plan.monthly_value = Some(269.7);
                     plan.annual_amount = "R$ 2.749,70";
                     plan.annual_value = Some(2749.7);
-                    plan.yearly_hint = Some("R$ 229,14/mês cobrado anualmente");
                 }
                 _ => {}
             }
@@ -773,28 +869,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(169.0);
                     plan.annual_amount = "MX$ 1,699";
                     plan.annual_value = Some(1699.0);
-                    plan.yearly_hint = Some("MX$ 142/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "MX$ 389";
                     plan.monthly_value = Some(389.0);
                     plan.annual_amount = "MX$ 3,899";
                     plan.annual_value = Some(3899.0);
-                    plan.yearly_hint = Some("MX$ 325/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "MX$ 779";
                     plan.monthly_value = Some(779.0);
                     plan.annual_amount = "MX$ 7,899";
                     plan.annual_value = Some(7899.0);
-                    plan.yearly_hint = Some("MX$ 658/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "MX$ 1,109";
                     plan.monthly_value = Some(1109.0);
                     plan.annual_amount = "MX$ 11,299";
                     plan.annual_value = Some(11299.0);
-                    plan.yearly_hint = Some("MX$ 942/mo billed annually");
                 }
                 _ => {}
             }
@@ -807,28 +899,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(27_900.0);
                     plan.annual_amount = "COP$ 283.900";
                     plan.annual_value = Some(283900.0);
-                    plan.yearly_hint = Some("COP$ 23.658/mes cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "COP$ 63.900";
                     plan.monthly_value = Some(63_900.0);
                     plan.annual_amount = "COP$ 649.900";
                     plan.annual_value = Some(649900.0);
-                    plan.yearly_hint = Some("COP$ 54.158/mes cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "COP$ 128.900";
                     plan.monthly_value = Some(128_900.0);
                     plan.annual_amount = "COP$ 1.313.900";
                     plan.annual_value = Some(1313900.0);
-                    plan.yearly_hint = Some("COP$ 109.492/mes cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "COP$ 183.900";
                     plan.monthly_value = Some(183_900.0);
                     plan.annual_amount = "COP$ 1.875.900";
                     plan.annual_value = Some(1875900.0);
-                    plan.yearly_hint = Some("COP$ 156.325/mes cobrado anualmente");
                 }
                 _ => {}
             }
@@ -841,28 +929,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(8_990.0);
                     plan.annual_amount = "CLP$ 90.990";
                     plan.annual_value = Some(90990.0);
-                    plan.yearly_hint = Some("CLP$ 7.583/mes cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "CLP$ 21.490";
                     plan.monthly_value = Some(21_490.0);
                     plan.annual_amount = "CLP$ 218.990";
                     plan.annual_value = Some(218990.0);
-                    plan.yearly_hint = Some("CLP$ 18.249/mes cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "CLP$ 42.990";
                     plan.monthly_value = Some(42_990.0);
                     plan.annual_amount = "CLP$ 437.990";
                     plan.annual_value = Some(437990.0);
-                    plan.yearly_hint = Some("CLP$ 36.499/mes cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "CLP$ 61.490";
                     plan.monthly_value = Some(61_490.0);
                     plan.annual_amount = "CLP$ 626.990";
                     plan.annual_value = Some(626990.0);
-                    plan.yearly_hint = Some("CLP$ 52.249/mes cobrado anualmente");
                 }
                 _ => {}
             }
@@ -875,28 +959,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(27.7);
                     plan.annual_amount = "S/ 279.70";
                     plan.annual_value = Some(279.7);
-                    plan.yearly_hint = Some("S/ 23.31/mes cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "S/ 64.70";
                     plan.monthly_value = Some(64.7);
                     plan.annual_amount = "S/ 659.70";
                     plan.annual_value = Some(659.7);
-                    plan.yearly_hint = Some("S/ 54.98/mes cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "S/ 129.70";
                     plan.monthly_value = Some(129.7);
                     plan.annual_amount = "S/ 1,319.70";
                     plan.annual_value = Some(1319.7);
-                    plan.yearly_hint = Some("S/ 109.98/mes cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "S/ 189.70";
                     plan.monthly_value = Some(189.7);
                     plan.annual_amount = "S/ 1,929.70";
                     plan.annual_value = Some(1929.7);
-                    plan.yearly_hint = Some("S/ 160.81/mes cobrado anualmente");
                 }
                 _ => {}
             }
@@ -909,28 +989,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(6.7);
                     plan.annual_amount = "US$ 69.70";
                     plan.annual_value = Some(69.7);
-                    plan.yearly_hint = Some("US$ 5.81/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "US$ 15.70";
                     plan.monthly_value = Some(15.7);
                     plan.annual_amount = "US$ 159.70";
                     plan.annual_value = Some(159.7);
-                    plan.yearly_hint = Some("US$ 13.31/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "US$ 31.70";
                     plan.monthly_value = Some(31.7);
                     plan.annual_amount = "US$ 319.70";
                     plan.annual_value = Some(319.7);
-                    plan.yearly_hint = Some("US$ 26.64/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "US$ 44.70";
                     plan.monthly_value = Some(44.7);
                     plan.annual_amount = "US$ 459.70";
                     plan.annual_value = Some(459.7);
-                    plan.yearly_hint = Some("US$ 38.31/mo billed annually");
                 }
                 _ => {}
             }
@@ -943,28 +1019,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(19.7);
                     plan.annual_amount = "CA$ 199.70";
                     plan.annual_value = Some(199.7);
-                    plan.yearly_hint = Some("CA$ 16.64/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "CA$ 47.70";
                     plan.monthly_value = Some(47.7);
                     plan.annual_amount = "CA$ 489.70";
                     plan.annual_value = Some(489.7);
-                    plan.yearly_hint = Some("CA$ 40.81/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "CA$ 94.70";
                     plan.monthly_value = Some(94.7);
                     plan.annual_amount = "CA$ 969.70";
                     plan.annual_value = Some(969.7);
-                    plan.yearly_hint = Some("CA$ 80.81/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "CA$ 136.70";
                     plan.monthly_value = Some(136.7);
                     plan.annual_amount = "CA$ 1,389.70";
                     plan.annual_value = Some(1389.7);
-                    plan.yearly_hint = Some("CA$ 115.81/mo billed annually");
                 }
                 _ => {}
             }
@@ -977,28 +1049,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(13.7);
                     plan.annual_amount = "€139,70";
                     plan.annual_value = Some(139.7);
-                    plan.yearly_hint = Some("€11,64/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "€31,70";
                     plan.monthly_value = Some(31.7);
                     plan.annual_amount = "€319,70";
                     plan.annual_value = Some(319.7);
-                    plan.yearly_hint = Some("€26,64/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "€63,70";
                     plan.monthly_value = Some(63.7);
                     plan.annual_amount = "€649,70";
                     plan.annual_value = Some(649.7);
-                    plan.yearly_hint = Some("€54,14/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "€91,70";
                     plan.monthly_value = Some(91.7);
                     plan.annual_amount = "€939,70";
                     plan.annual_value = Some(939.7);
-                    plan.yearly_hint = Some("€78,31/mo billed annually");
                 }
                 _ => {}
             }
@@ -1011,28 +1079,24 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(21.7);
                     plan.annual_amount = "A$ 219.70";
                     plan.annual_value = Some(219.7);
-                    plan.yearly_hint = Some("A$ 18.31/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "A$ 49.70";
                     plan.monthly_value = Some(49.7);
                     plan.annual_amount = "A$ 509.70";
                     plan.annual_value = Some(509.7);
-                    plan.yearly_hint = Some("A$ 42.48/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "A$ 99.70";
                     plan.monthly_value = Some(99.7);
                     plan.annual_amount = "A$ 1,019.70";
                     plan.annual_value = Some(1019.7);
-                    plan.yearly_hint = Some("A$ 84.98/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "A$ 143.70";
                     plan.monthly_value = Some(143.7);
                     plan.annual_amount = "A$ 1,469.70";
                     plan.annual_value = Some(1469.7);
-                    plan.yearly_hint = Some("A$ 122.48/mo billed annually");
                 }
                 _ => {}
             }
@@ -1040,8 +1104,20 @@ pub fn HomePage(lang: Language) -> Element {
     }
 
     let platform_selling_points = vec![
+        // Validation leads the grid on purpose: it is the one capability the
+        // competing bot platforms do not have, and it is what the hero promises.
         ProductCapability {
-            icon: "fas fa-exchange-alt",
+            icon: "flask",
+            title: t(language, "home.cap.validation.title"),
+            body: t(language, "home.cap.validation.body"),
+            points: vec![
+                t(language, "home.cap.validation.p1"),
+                t(language, "home.cap.validation.p2"),
+                t(language, "home.cap.validation.p3"),
+            ],
+        },
+        ProductCapability {
+            icon: "repeat",
             title: t(language, "home.cap.exchange.title"),
             body: t(language, "home.cap.exchange.body"),
             points: vec![
@@ -1051,7 +1127,7 @@ pub fn HomePage(lang: Language) -> Element {
             ],
         },
         ProductCapability {
-            icon: "fas fa-coins",
+            icon: "coins",
             title: t(language, "home.cap.pairs.title"),
             body: t(language, "home.cap.pairs.body"),
             points: vec![
@@ -1061,7 +1137,7 @@ pub fn HomePage(lang: Language) -> Element {
             ],
         },
         ProductCapability {
-            icon: "fas fa-robot",
+            icon: "bot",
             title: t(language, "home.cap.strategy.title"),
             body: t(language, "home.cap.strategy.body"),
             points: vec![
@@ -1071,7 +1147,7 @@ pub fn HomePage(lang: Language) -> Element {
             ],
         },
         ProductCapability {
-            icon: "fas fa-shield-alt",
+            icon: "shield-check",
             title: t(language, "home.cap.controls.title"),
             body: t(language, "home.cap.controls.body"),
             points: vec![
@@ -1088,11 +1164,7 @@ pub fn HomePage(lang: Language) -> Element {
     let selected_summary = chosen_plan.as_ref().and_then(|selection| {
         plans.iter().find(|p| p.id == selection.id).map(|plan| {
             let (amount, suffix) = display_amount(plan, current_billing, current_pricing_region);
-            let detail_text = match current_billing {
-                BillingCycle::AnnualUpfront => plan.yearly_hint.unwrap_or(plan.period),
-                BillingCycle::AnnualInstallments => "12 monthly installments, auto-cancels after the contract term.",
-                BillingCycle::Monthly => plan.period,
-            };
+            let detail_text = billing_detail_text(plan, current_billing, current_pricing_region, language);
             (
                 selection.clone(),
                 amount,
@@ -1157,21 +1229,18 @@ pub fn HomePage(lang: Language) -> Element {
                                 a { class: "btn btn-primary-custom mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
                                 a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
                             }
-                            p { class: "hero-cta-note", style: "color: rgba(176,198,187,0.72); font-size: 0.86rem; margin: 0 0 1.5rem;",
-                                { t(language, "home.cta.note") }
-                            }
+                            p { class: "hero-cta-note", { t(language, "home.cta.note") } }
                             div { class: "trust-badges",
-                                p { style: "color: rgba(255,255,255,0.5); font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.85rem;", { t(language, "home.trust.title") } }
-                                div { class: "d-flex align-items-center flex-wrap trust-chip-row", style: "gap: 0.5rem;",
+                                p { class: "trust-badges__title", { t(language, "home.trust.title") } }
+                                div { class: "trust-chip-row",
                                     for (icon, key) in [
-                                        ("fas fa-flask", "home.trust.chip_test"),
-                                        ("fas fa-bolt", "home.trust.chip_rust"),
-                                        ("fas fa-lock", "home.trust.chip_security"),
-                                        ("fas fa-exchange-alt", "home.trust.chip_exchanges"),
+                                        ("flask", "home.trust.chip_test"),
+                                        ("zap", "home.trust.chip_rust"),
+                                        ("lock", "home.trust.chip_security"),
+                                        ("repeat", "home.trust.chip_exchanges"),
                                     ] {
                                         div { class: "trust-chip",
-                                            style: "display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.42rem 0.72rem; border-radius: 999px; border: 1px solid rgba(211,223,236,0.1); background: rgba(255,255,255,0.03); color: rgba(206,220,229,0.9); font-size: 0.82rem; font-weight: 600;",
-                                            i { class: icon, style: "font-size: 0.9rem; color: var(--accent-green-light);" }
+                                            i { class: icon }
                                             { t(language, key) }
                                         }
                                     }
@@ -1179,7 +1248,23 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "col-lg-6 reveal-item",
-                            div { class: "hero-signal-card", style: "margin-top: 2rem; border-radius: 20px; padding: 0.9rem; background: radial-gradient(circle at 85% 5%, rgba(0,182,133,0.18), transparent 36%), linear-gradient(160deg, rgba(4,13,20,0.74), rgba(7,15,22,0.56));",
+                          // Instrument bezel. The live desk used to float as a bare
+                          // rounded card; giving it window chrome and an inset screen
+                          // frames it as a piece of equipment you are looking *into*,
+                          // which is the whole positioning of the product.
+                          div { class: "hero-terminal",
+                            div { class: "hero-terminal__chrome",
+                                span { class: "hero-terminal__dots",
+                                    span {} span {} span {}
+                                }
+                                span { class: "hero-terminal__name", { t(language, "home.hero.terminal") } }
+                                span { class: "hero-terminal__spacer" }
+                                span { class: "hero-terminal__mode",
+                                    span { class: "hero-terminal__led" }
+                                    { t(language, "home.hero.terminal_mode") }
+                                }
+                            }
+                            div { class: "hero-signal-card",
                                 div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
                                     div { class: "hero-signal-copy",
                                         p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", { t(language, "home.hero.live_desk") } }
@@ -1194,12 +1279,12 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                     div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
                                         span { class: "hero-signal-change", style: "color: var(--accent-green); font-size: 0.78rem; font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.22); padding: 0.32rem 0.62rem; border-radius: 999px;",
-                                            i { class: "fas fa-wave-square" }
+                                            Icon { name: "wave" }
                                             " "
                                             {change_label.read().clone()}
                                         }
                                         span { style: "color: rgba(245,250,252,0.9); font-size: 0.78rem; font-weight: 700; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 0.32rem 0.62rem; border-radius: 999px;",
-                                            i { class: "fas fa-robot" }
+                                            Icon { name: "bot" }
                                             " "
                                             {signal_recommendation.clone()}
                                         }
@@ -1238,11 +1323,18 @@ pub fn HomePage(lang: Language) -> Element {
                                             },
                                         }
                                     } else {
-                                        div {
-                                            class: "hero-signal-chart__skeleton",
-                                            style: "height: 292px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.55rem; color: var(--text-muted);",
-                                            i { class: "fas fa-circle-notch fa-spin", style: "font-size: 1.5rem; color: rgba(29,210,155,0.9);" }
-                                            span { style: "font-size: 0.72rem;", "Loading live chart…" }
+                                        // Not a spinner. Whenever no bot is streaming — backend
+                                        // down, no active bots, first paint — the hero used to
+                                        // sit on an empty "Loading…"/"Waiting" state, which is
+                                        // the worst possible first impression. The pipeline
+                                        // diagram needs no data, so the slot is always full and
+                                        // always on-message; the live chart takes over the
+                                        // moment a real source resolves.
+                                        div { class: "hero-signal-chart__engine",
+                                            ValidationEngine { lang: language, compact: true }
+                                            span { class: "hero-signal-chart__engine-note",
+                                                { t(language, "home.engine.caption") }
+                                            }
                                         }
                                     }
                                 }
@@ -1272,54 +1364,220 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 }
                             }
+                          }
                         }
                     }
                 }
             }
 
+            // The Validation Engine — the page's signature idea, placed directly
+            // under the hero because it is the argument everything else supports.
+            section { class: "eq-section reveal-on-scroll eq-band eq-band--engine",
+                div { class: "container",
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "01" }
+                        span { { t(language, "home.engine.badge") } }
+                        span { class: "eq-index__rule" }
+                    }
+                    div { class: "eq-section__header reveal-item",
+                        h2 { class: "eq-display eq-display--xl", { t(language, "home.engine.title") } }
+                        p { class: "eq-lede", { t(language, "home.engine.subtitle") } }
+                    }
+                    div { class: "engine-stage reveal-item",
+                        ValidationEngine { lang: language }
+                        p { class: "engine-stage__caption",
+                            Icon { name: "info" }
+                            { t(language, "home.engine.caption") }
+                        }
+                    }
+                    // The four gates spelled out. Each one gets to end a strategy,
+                    // so each gets its own explanation rather than a shared blurb.
+                    div { class: "engine-gates",
+                        for (position, (title_key, body_key)) in [
+                            ("home.engine.gate1.title", "home.engine.gate1.body"),
+                            ("home.engine.gate2.title", "home.engine.gate2.body"),
+                            ("home.engine.gate3.title", "home.engine.gate3.body"),
+                            ("home.engine.gate4.title", "home.engine.gate4.body"),
+                        ].into_iter().enumerate() {
+                            div { class: "engine-gate reveal-item",
+                                span { class: "engine-gate__step", "{position + 1:02}" }
+                                h3 { class: "engine-gate__title", { t(language, title_key) } }
+                                p { class: "engine-gate__body", { t(language, body_key) } }
+                            }
+                        }
+                    }
+                    // The verdict is the output of the whole pipeline, so it gets a
+                    // panel of its own with the three real outcomes shown as chips.
+                    div { class: "engine-verdict reveal-item",
+                        div { class: "engine-verdict__copy",
+                            h3 { class: "eq-display eq-display--md", { t(language, "home.engine.verdict.title") } }
+                            p { class: "engine-verdict__body", { t(language, "home.engine.verdict.body") } }
+                        }
+                        div { class: "engine-verdict__chips",
+                            span { class: "engine-chip engine-chip--approved",
+                                span { class: "engine-chip__led" }
+                                { t(language, "home.engine.verdict.approved") }
+                            }
+                            span { class: "engine-chip engine-chip--rejected",
+                                span { class: "engine-chip__led" }
+                                { t(language, "home.engine.verdict.rejected") }
+                            }
+                            span { class: "engine-chip engine-chip--insufficient",
+                                span { class: "engine-chip__led" }
+                                { t(language, "home.engine.verdict.insufficient") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // From idea to execution. The engine section above makes the argument;
+            // this one shows the machinery, one stage at a time, with the shape of
+            // each stage's output drawn next to it. Numbered as a track rather than
+            // laid out as a card grid because the order is load-bearing.
+            section { class: "eq-section reveal-on-scroll eq-band eq-band--rail", id: "pipeline",
+                div { class: "container",
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "02" }
+                        span { { t(language, "home.pipeline.badge") } }
+                        span { class: "eq-index__rule" }
+                    }
+                    div { class: "eq-section__header reveal-item",
+                        h2 { class: "eq-display eq-display--xl", { t(language, "home.pipeline.title") } }
+                        p { class: "eq-lede", { t(language, "home.pipeline.subtitle") } }
+                    }
+                    ol { class: "pipeline-track",
+                        for (position, (stage, name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
+                            li { class: "pipeline-card reveal-item",
+                                style: "--pipeline-delay: {position as f32 * 0.08}s;",
+                                div { class: "pipeline-card__head",
+                                    span { class: "pipeline-card__step", "{position + 1:02}" }
+                                    div { class: "pipeline-card__heading",
+                                        h3 { class: "pipeline-card__title", { t(language, name_key) } }
+                                        span { class: "pipeline-card__meta", { t(language, meta_key) } }
+                                    }
+                                }
+                                div { class: "pipeline-card__viz",
+                                    StageViz { stage }
+                                }
+                                p { class: "pipeline-card__body", { t(language, body_key) } }
+                                ul { class: "pipeline-card__points",
+                                    for point_key in points {
+                                        li { { t(language, point_key) } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "eq-figure-note",
+                        Icon { name: "info" }
+                        { t(language, "home.pipeline.caption") }
+                    }
+                }
+            }
+
+            // The product itself. Everything above is an argument about method;
+            // this is the surface that method is carried out on, so it gets the
+            // full container width rather than being squeezed beside the copy.
+            section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "research",
+                div { class: "container",
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "03" }
+                        span { { t(language, "home.research.badge") } }
+                        span { class: "eq-index__rule" }
+                    }
+                    div { class: "research-head",
+                        div { class: "research-head__copy reveal-item",
+                            h2 { class: "eq-display eq-display--xl", { t(language, "home.research.title") } }
+                            p { class: "eq-lede eq-lede--left", { t(language, "home.research.subtitle") } }
+                        }
+                        ul { class: "research-checklist reveal-item",
+                            for point_key in [
+                                "home.research.p1",
+                                "home.research.p2",
+                                "home.research.p3",
+                                "home.research.p4",
+                                "home.research.p5",
+                                "home.research.p6",
+                            ] {
+                                li {
+                                    Icon { name: "check" }
+                                    { t(language, point_key) }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "research-console-slot reveal-item",
+                        ResearchConsole { lang: language }
+                    }
+                    p { class: "eq-figure-note",
+                        Icon { name: "info" }
+                        { t(language, "home.research.caption") }
+                    }
+                }
+            }
+
             // Market pulse /// TODO: Re implement fetching from other places, and add to the copywriting that this is just a small part that the user can trade on
-            section { class: "eq-section eq-section--tight reveal-on-scroll",
+            section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--tape",
                 div { class: "container market-pulse-section",
-                    div { class: "eq-divider-label reveal-item",
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "04" }
                         span { { t(language, "home.marketpulse.badge") } }
+                        span { class: "eq-index__rule" }
                     }
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--lg", { t(language, "home.marketpulse.title") } }
                         p { class: "eq-lede", { t(language, "home.marketpulse.subtitle") } }
                     }
-                    div {
-                        class: "eq-panel eq-panel--tight eq-panel--no-crosshair reveal-item",
-                        style: "display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",
-                        p { style: "margin: 0; color: var(--eq-body-ink); font-size: 0.92rem;", { t(language, "home.marketpulse.caption") } }
-                        span { class: "eq-pill eq-pill--accent eq-live",
-                            { t(language, "home.marketpulse.live") }
+                    // One console frame instead of a floating caption strip above a
+                    // bare grid — the legend bar and the tiles belong to the same
+                    // instrument, so they share an edge.
+                    div { class: "market-console reveal-item",
+                        div { class: "market-console__bar",
+                            p { class: "market-console__caption", { t(language, "home.marketpulse.caption") } }
+                            span { class: "eq-pill eq-pill--accent eq-live",
+                                { t(language, "home.marketpulse.live") }
+                            }
                         }
-                    }
+                        div { class: "market-console__body",
                     if market_movers.read().is_empty() {
-                        div { class: "eq-panel eq-panel--flat eq-panel--no-crosshair",
-                            style: "text-align: center; padding: 2rem 1.25rem;",
-                            p { class: "eq-kicker eq-kicker--center", "Connecting to live market feed" }
-                            p { class: "eq-lede", style: "margin-top: 0.25rem;", "The panel requests the backend price feed first, then retries through Binance public 24h tickers while the bot stream initializes." }
+                        div { class: "market-console__empty",
+                            p { class: "eq-kicker eq-kicker--center", { t(language, "home.marketpulse.connecting") } }
+                            p { class: "eq-lede", style: "margin-top: 0.25rem;", { t(language, "home.marketpulse.connecting_detail") } }
                         }
                     } else {
                         div { class: "market-pulse-grid",
                             for mover in market_movers.read().iter().take(HOME_MARKET_PULSE_COUNT) {
                                 {
+                                    // Only the accent hue varies per card. The surface itself stays
+                                    // neutral and is tinted from that hue in CSS — eighteen fully
+                                    // colour-washed tiles read as noise rather than as a market view.
                                     let positive = mover.change_pct >= 0.0;
                                     let change_color = if positive { "#28e4a4" } else { "#ff7a7a" };
-                                    let bg_color = if positive { "linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84))" } else { "linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86))" };
-                                    let border_color = if positive { "rgba(40, 228, 164, 0.3)" } else { "rgba(255, 122, 122, 0.32)" };
                                     let sign = if positive { "+" } else { "" };
                                     let change_text = format!("{sign}{:.2}%", mover.change_pct);
+                                    let direction_class = if positive {
+                                        "market-mover-card reveal-item market-mover-card--up"
+                                    } else {
+                                        "market-mover-card reveal-item market-mover-card--down"
+                                    };
+                                    let direction_icon = if positive { "chevron-up" } else { "chevron-down" };
                                     rsx! {
                                         div {
-                                            class: "market-mover-card reveal-item",
-                                            style: format!("--mover-accent:{change_color}; --mover-bg:{bg_color}; --mover-border:{border_color};"),
+                                            class: direction_class,
+                                            style: format!("--mover-accent:{change_color};"),
                                             div { class: "market-mover-top",
                                                 p { class: "market-mover-symbol", "{mover.symbol}" }
                                                 span { class: "market-mover-window", "24h" }
                                             }
-                                            p { class: "market-mover-change", "{change_text}" }
+                                            p { class: "market-mover-change",
+                                                Icon { name: direction_icon }
+                                                " {change_text}"
+                                            }
                                             if let Some(price) = mover.price {
                                                 {
                                                     let price_text = format!("${:.2}", price);
@@ -1334,24 +1592,50 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                     }
+                        }
+                    }
                 }
             }
 
             // Features
-            section { class: "eq-section reveal-on-scroll", id: "features",
+            section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "features",
                 div { class: "container",
-                    div { class: "eq-divider-label reveal-item",
-                        span { { t(language, "home_extra.platform_coverage") } }
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "05" }
+                        span { { t(language, "home.cap.section_badge") } }
+                        span { class: "eq-index__rule" }
                     }
                     div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", "What the platform already ships" }
-                        p { class: "eq-lede",
-                            "Concrete workflows exposed in the product today — not a roadmap, not a promise."
-                        }
+                        h2 { class: "eq-display eq-display--xl", { t(language, "home.cap.section_title") } }
+                        p { class: "eq-lede", { t(language, "home.cap.section_subtitle") } }
                     }
-                    div { class: "eq-grid",
-                        for capability in platform_selling_points {
-                            div { class: "eq-feature reveal-item",
+                    // How the pieces connect, before the list of what they are.
+                    // The grid below reads as four unrelated capabilities without
+                    // this; with it, they are visibly two ends of one engine.
+                    ArchitectureMap {
+                        inputs: ARCH_INPUTS.iter().map(|(icon, label, detail)| ArchNode {
+                            icon,
+                            label: t(language, label).to_string(),
+                            detail: t(language, detail).to_string(),
+                        }).collect::<Vec<_>>(),
+                        outputs: ARCH_OUTPUTS.iter().map(|(icon, label, detail)| ArchNode {
+                            icon,
+                            label: t(language, label).to_string(),
+                            detail: t(language, detail).to_string(),
+                        }).collect::<Vec<_>>(),
+                        hub_label: t(language, "home.arch.hub").to_string(),
+                        hub_detail: t(language, "home.arch.hub_detail").to_string(),
+                        footnote: t(language, "home.arch.foot").to_string(),
+                    }
+                    div { class: "eq-grid eq-grid--capabilities",
+                        for (position, capability) in platform_selling_points.into_iter().enumerate() {
+                            // The validation card leads and spans two columns: it is
+                            // the capability the competing platforms lack, and it
+                            // makes five cards resolve to a clean 2+1 / 1+1+1 grid
+                            // instead of stranding the fifth on its own row.
+                            div {
+                                class: if position == 0 { "eq-feature eq-feature--lead reveal-item" } else { "eq-feature reveal-item" },
                                 div { class: "eq-feature__icon",
                                     i { class: capability.icon }
                                 }
@@ -1366,6 +1650,10 @@ pub fn HomePage(lang: Language) -> Element {
                                         }
                                     }
                                 }
+                                // Watermark index. Numbering the capabilities gives the
+                                // grid a reading order instead of four interchangeable
+                                // boxes; kept decorative so screen readers skip it.
+                                span { class: "eq-feature__index", aria_hidden: "true", "{position + 1:02}" }
                             }
                         }
                     }
@@ -1389,11 +1677,96 @@ pub fn HomePage(lang: Language) -> Element {
             //     }
             // }
 
-            // Pricing
-            section { class: "pricing-section eq-section reveal-on-scroll", id: "pricing",
+            // Custody and risk. These are one section rather than two because they
+            // answer the same question — "what stops this from hurting me" — from
+            // opposite ends: the keys nobody can move, and the exposure something
+            // else cuts before you have to.
+            section { class: "eq-section reveal-on-scroll eq-band eq-band--vault", id: "safety",
                 div { class: "container",
-                    div { class: "eq-divider-label reveal-item",
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "06" }
+                        span { { t(language, "home.safety.badge") } }
+                        span { class: "eq-index__rule" }
+                    }
+                    div { class: "eq-section__header reveal-item",
+                        h2 { class: "eq-display eq-display--xl", { t(language, "home.safety.title") } }
+                        p { class: "eq-lede", { t(language, "home.safety.subtitle") } }
+                    }
+                    div { class: "safety-split",
+
+                        // ---- Custody -------------------------------------------
+                        div { class: "eq-panel safety-panel reveal-item",
+                            h3 { class: "eq-display eq-display--md", { t(language, "home.safety.keys.title") } }
+                            p { class: "safety-panel__lede", { t(language, "home.safety.keys.body") } }
+                            div { class: "safety-keys",
+                                div { class: "safety-venues",
+                                    span { class: "safety-venues__label", { t(language, "home.safety.keys.venues") } }
+                                    for (monogram, name) in SAFETY_VENUES {
+                                        div { class: "safety-venue",
+                                            span { class: "safety-venue__mark", "{monogram}" }
+                                            span { class: "safety-venue__name", "{name}" }
+                                        }
+                                    }
+                                }
+                                div { class: "safety-crest-slot",
+                                    SecurityCrest {}
+                                }
+                                ul { class: "safety-facts",
+                                    for fact_key in SAFETY_FACTS {
+                                        li {
+                                            Icon { name: "check" }
+                                            { t(language, fact_key) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ---- Risk ----------------------------------------------
+                        div { class: "eq-panel safety-panel reveal-item",
+                            h3 { class: "eq-display eq-display--md", { t(language, "home.safety.risk.title") } }
+                            p { class: "safety-panel__lede", { t(language, "home.safety.risk.body") } }
+                            div { class: "risk-phases",
+                                for (modifier, key) in [
+                                    ("risk-phase--loss", "home.safety.risk.phase_uncontrolled"),
+                                    ("risk-phase--trip", "home.safety.risk.phase_breaker"),
+                                    ("risk-phase--safe", "home.safety.risk.phase_preserved"),
+                                ] {
+                                    span { class: "risk-phase {modifier}",
+                                        span { class: "risk-phase__led" }
+                                        { t(language, key) }
+                                    }
+                                }
+                            }
+                            div { class: "risk-curve-slot",
+                                RiskCurve {}
+                            }
+                            div { class: "risk-controls",
+                                for (icon, key) in RISK_CONTROLS {
+                                    div { class: "risk-control",
+                                        span { class: "risk-control__icon", i { class: icon } }
+                                        span { class: "risk-control__label", { t(language, key) } }
+                                    }
+                                }
+                            }
+                            p { class: "eq-figure-note eq-figure-note--flush",
+                                Icon { name: "info" }
+                                { t(language, "home.safety.risk.caption") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pricing
+            section { class: "pricing-section eq-section reveal-on-scroll eq-band eq-band--plate", id: "pricing",
+                div { class: "container",
+                    div { class: "eq-index reveal-item",
+                        span { class: "eq-index__rule" }
+                        span { class: "eq-index__num", "07" }
                         span { { t(language, "home_extra.pricing") } }
+                        span { class: "eq-index__rule" }
                     }
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--xl", { t(language, "home.pricing.title") } }
@@ -1402,7 +1775,7 @@ pub fn HomePage(lang: Language) -> Element {
                     if let Some(offer) = reseller_offer.read().clone() {
                         div { class: "eq-panel eq-panel--accent eq-panel--tight reveal-item",
                             style: "margin-top: 1rem;",
-                            p { class: "eq-kicker", "Reseller offer detected" }
+                            p { class: "eq-kicker", { t(language, "home.checkout.reseller_detected") } }
                             p { style: "margin: 0; color: var(--eq-body-ink);",
                                 "Tier "
                                 strong { style: "color: var(--text-light);", "{offer.tier.to_uppercase()}" }
@@ -1435,10 +1808,38 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                     }
-                    div { class: "mt-5 pricing-grid",
-                        style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;",
-                        for plan in plans.iter().cloned() {
-                            { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, selected_plan) }
+                    // Six cards side by side forced a six-way comparison before the
+                    // visitor knew what any of them meant. The three that cover most
+                    // people lead; the rest stay one click away rather than gone, so
+                    // nobody has to hunt for VIP or Enterprise.
+                    div { class: "mt-5 pricing-grid pricing-grid--primary",
+                        for plan in plans.iter().filter(|p| PRIMARY_PLAN_IDS.contains(&p.id)).cloned() {
+                            { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, language, selected_plan) }
+                        }
+                    }
+                    if *show_all_plans.read() {
+                        div { class: "pricing-grid pricing-grid--secondary",
+                            for plan in plans.iter().filter(|p| !PRIMARY_PLAN_IDS.contains(&p.id)).cloned() {
+                                { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, language, selected_plan) }
+                            }
+                        }
+                    }
+                    div { class: "pricing-toggle-row",
+                        button {
+                            r#type: "button",
+                            class: "pricing-toggle",
+                            aria_expanded: if *show_all_plans.read() { "true" } else { "false" },
+                            onclick: move |_| {
+                                let current = *show_all_plans.read();
+                                show_all_plans.set(!current);
+                            },
+                            if *show_all_plans.read() {
+                                { t(language, "home.pricing.show_fewer") }
+                                Icon { name: "chevron-up" }
+                            } else {
+                                { t(language, "home.pricing.show_all") }
+                                Icon { name: "chevron-down" }
+                            }
                         }
                     }
                     // Trade-volume plan — a SEPARATE billing model, not a fee on top of the
@@ -1496,7 +1897,7 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                         p { class: "pricing-volume-foot",
-                            i { class: "fas fa-info-circle", style: "margin-right: 0.4rem;" }
+                            Icon { name: "info" }
                             if VOLUME_PLAN_ENABLED {
                                 { t(language, "home.volume_plan.foot_enabled") }
                             } else {
@@ -1507,7 +1908,7 @@ pub fn HomePage(lang: Language) -> Element {
                     if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
                         div {
                             class: "eq-panel eq-panel--accent mt-4 reveal-item pricing-selection-shell",
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", "Selected plan" }
+                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.selected_plan") } }
                             div { class: "d-flex flex-wrap align-items-baseline justify-content-between pricing-selection-header",
                                 style: "gap: 1rem; margin-bottom: 0.6rem;",
                                 h3 { class: "eq-display eq-display--md", "{selection.tier}" }
@@ -1598,7 +1999,7 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 },
                                 if *checkout_pending.read() {
-                                    i { class: "fas fa-circle-notch fa-spin", style: "margin-right: 0.5rem;" }
+                                    Icon { name: "loader", class: "is-spinning".to_string() }
                                     { t(language, "home.checkout.starting") }
                                 } else {
                                     { t(language, "home.checkout.proceed") }
@@ -1613,7 +2014,7 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // CTA
-            section { class: "eq-section cta-section reveal-on-scroll",
+            section { class: "eq-section cta-section reveal-on-scroll eq-band eq-band--glow",
                 div { class: "container",
                     div { class: "eq-cta reveal-item",
                         p { class: "eq-kicker eq-kicker--center", { t(language, "home.cta.kicker") } }
@@ -1629,7 +2030,7 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Talk to the founder
-            section { class: "eq-section eq-section--tight reveal-on-scroll",
+            section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--quiet",
                 div { class: "container",
                     div { class: "founder-contact reveal-item",
                         p { class: "eq-kicker eq-kicker--center", { t(language, "home.founder.kicker") } }
@@ -1645,7 +2046,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 href: "https://wa.me/5548984256517",
                                 target: "_blank",
                                 rel: "noopener noreferrer",
-                                i { class: "fab fa-whatsapp" }
+                                Icon { name: "phone" }
                                 span { class: "founder-contact__label", "WhatsApp" }
                                 span { class: "founder-contact__value", "+55 (48) 98425-6517" }
                             }
@@ -1654,13 +2055,13 @@ pub fn HomePage(lang: Language) -> Element {
                                 href: "https://t.me/Kunhah127",
                                 target: "_blank",
                                 rel: "noopener noreferrer",
-                                i { class: "fab fa-telegram" }
+                                Icon { name: "send" }
                                 span { class: "founder-contact__label", "Telegram" }
                                 span { class: "founder-contact__value", "@Kunhah127" }
                             }
                             div {
                                 class: "founder-contact__link",
-                                i { class: "fab fa-discord" }
+                                Icon { name: "message" }
                                 span { class: "founder-contact__label", "Discord" }
                                 span { class: "founder-contact__value", "kunhah" }
                             }
@@ -1675,17 +2076,17 @@ pub fn HomePage(lang: Language) -> Element {
                     div { class: "row",
                         div { class: "col-lg-4 mb-4",
                             h3 { class: "mb-3", style: "color: var(--accent-green); font-weight: 700;",
-                                i { class: "fas fa-chart-line" }
+                                Icon { name: "trending-up" }
                                 span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
                             }
                             p { style: "color: rgba(255,255,255,0.6); line-height: 1.7;",
                                 { t(language, "home.footer.description") }
                             }
                             div { class: "social-links mt-4",
-                                a { href: format!("/{}/business-request", lang_path), aria_label: t(language, "home.footer.social.contact"), title: t(language, "home.footer.social.contact"), i { class: "fas fa-envelope" } }
-                                a { href: format!("/{}/affiliate", lang_path), aria_label: t(language, "home.footer.social.affiliate"), title: t(language, "home.footer.social.affiliate"), i { class: "fas fa-users" } }
-                                a { href: format!("/{}/blog", lang_path), aria_label: t(language, "home.footer.social.blog"), title: t(language, "home.footer.social.blog"), i { class: "fas fa-newspaper" } }
-                                a { href: format!("/{}/privacy", lang_path), aria_label: t(language, "home.footer.social.privacy"), title: t(language, "home.footer.social.privacy"), i { class: "fas fa-shield-alt" } }
+                                a { href: format!("/{}/business-request", lang_path), aria_label: t(language, "home.footer.social.contact"), title: t(language, "home.footer.social.contact"), Icon { name: "mail" } }
+                                a { href: format!("/{}/affiliate", lang_path), aria_label: t(language, "home.footer.social.affiliate"), title: t(language, "home.footer.social.affiliate"), Icon { name: "users" } }
+                                a { href: format!("/{}/blog", lang_path), aria_label: t(language, "home.footer.social.blog"), title: t(language, "home.footer.social.blog"), Icon { name: "newspaper" } }
+                                a { href: format!("/{}/privacy", lang_path), aria_label: t(language, "home.footer.social.privacy"), title: t(language, "home.footer.social.privacy"), Icon { name: "shield-check" } }
                             }
                         }
                         { footer_col(t(language, "home.footer.product"), vec![
@@ -1693,6 +2094,10 @@ pub fn HomePage(lang: Language) -> Element {
                             (format!("/{}/pricing", lang_path), t(language, "home.nav.pricing")),
                             (format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
                             (format!("/{}/analytics", lang_path), t(language, "home.footer.api_docs")),
+                            // Crawl entry point for the ~200 asset/exchange
+                            // landing pages, which are otherwise reachable only
+                            // from the sitemap.
+                            (format!("/{}/trade", lang_path), t(language, "home.footer.markets")),
                         ]) }
                         { footer_col(t(language, "home.footer.company"), vec![
                             ("#features".to_string(), t(language, "home.footer.about")),
@@ -1705,6 +2110,7 @@ pub fn HomePage(lang: Language) -> Element {
                             (format!("/{}/support", lang_path), t(language, "nav.support")),
                             (format!("/{}/affiliate", lang_path), t(language, "home.footer.refer")),
                             (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
+                            (format!("/{}/compare", lang_path), t(language, "home.footer.compare")),
                             (format!("/{}/privacy", lang_path), t(language, "home.footer.security")),
                         ]) }
                         { footer_col(t(language, "home.footer.legal"), vec![
@@ -1722,7 +2128,7 @@ pub fn HomePage(lang: Language) -> Element {
                         div { class: "col-md-6 text-center text-md-right",
                             p { style: "color: rgba(255,255,255,0.5); margin: 0;",
                                 { t(language, "home.footer.made_with_pre") }
-                                i { class: "fas fa-heart", style: "color: var(--accent-green);" }
+                                Icon { name: "heart" }
                                 { t(language, "home.footer.made_with_post") }
                             }
                         }
@@ -1751,6 +2157,12 @@ fn hero_stat_card(title: &'static str, value: String, subtitle: &'static str) ->
     }
 }
 
+/// The plans shown before the visitor asks for more. Free anchors the bottom,
+/// Pro is the recommendation, Advanced is the obvious step up from it — the
+/// three that answer "which one do I want?" for most people. Basic, VIP and
+/// Enterprise are real plans and stay one click away, not hidden.
+const PRIMARY_PLAN_IDS: &[&str] = &["free", "pro", "advanced"];
+
 #[derive(Clone)]
 struct PricingPlan {
     id: &'static str,
@@ -1765,7 +2177,6 @@ struct PricingPlan {
     /// it must stay equal to `annual_amount` and to the Stripe annual Price.
     annual_value: Option<f64>,
     period: &'static str,
-    yearly_hint: Option<&'static str>,
     features: Vec<&'static str>,
     cta: &'static str,
     /// Optional trial hint shown as a small text link under the main CTA (Pro only). It is an
@@ -1871,11 +2282,46 @@ fn annual_savings(plan: &PricingPlan) -> Option<(f64, f64, f64)> {
     Some((regular_total, savings, (savings / regular_total) * 100.0))
 }
 
+/// Sub-heading under the headline price, for the active billing cycle.
+///
+/// This used to read a `yearly_hint` baked onto every plan for every region —
+/// 44 literals like `"$12.48/mo billed annually"`, all written in English. A
+/// pt-BR or es visitor anywhere outside Brazil/Colombia/Chile/Peru therefore
+/// got English copy in the middle of a translated page, and every price change
+/// had to be mirrored by hand in a second place.
+///
+/// The per-month figure is just `annual_value / 12`, so it is computed here and
+/// formatted for the visitor's region, with only the wording coming from the
+/// translation table. One source of truth, and no language can leak.
+fn billing_detail_text(
+    plan: &PricingPlan,
+    billing_period: BillingCycle,
+    pricing_region: DisplayPricingRegion,
+    lang: Language,
+) -> String {
+    match billing_period {
+        BillingCycle::AnnualUpfront => match plan.annual_value {
+            Some(annual_total) => format!(
+                "{}{}",
+                format_region_amount(annual_total / 12.0, pricing_region),
+                t(lang, "home.pricing.hint.billed_annually")
+            ),
+            // Free and contact-sales plans have no yearly total to divide.
+            None => t(lang, "home.pricing.detail.annual_upfront").to_string(),
+        },
+        BillingCycle::AnnualInstallments => {
+            t(lang, "home.pricing.detail.annual_installments").to_string()
+        }
+        BillingCycle::Monthly => plan.period.to_string(),
+    }
+}
+
 fn pricing_card(
     plan: PricingPlan,
     lang_path: String,
     billing_period: BillingCycle,
     pricing_region: DisplayPricingRegion,
+    lang: Language,
     // Read-only now that the CTA links straight to /register. Still needed for the selected
     // highlight, which the reseller-offer path drives.
     selected_plan: Signal<Option<SelectedPlan>>,
@@ -1885,15 +2331,7 @@ fn pricing_card(
     let is_contact = plan.contact;
     let register_href = format!("/{}/register", lang_path);
     let (display_amount, display_suffix) = display_amount(&plan, billing_period, pricing_region);
-    let detail_text = match billing_period {
-        BillingCycle::AnnualUpfront => {
-            plan.yearly_hint
-                .or(Some("Billed once for the full discounted yearly total."))
-                .unwrap_or(plan.period)
-        }
-        BillingCycle::AnnualInstallments => "12 monthly installments with the same yearly discount. Auto-cancels after the term.",
-        BillingCycle::Monthly => plan.period,
-    };
+    let detail_text = billing_detail_text(&plan, billing_period, pricing_region, lang);
     let is_selected = selected_plan
         .read()
         .as_ref()
@@ -1920,35 +2358,36 @@ fn pricing_card(
         div { style: "width: 100%;",
             div { class: format!("{bg_class} reveal-item lift-hover"), style: format!("height: 100%; display: flex; flex-direction: column;{}", if is_selected { " box-shadow: 0 0 0 2px rgba(0,182,133,0.35);" } else { "" }),
                 if plan.featured {
-                    div { class: "pricing-badge", "POPULAR" }
+                    div { class: "pricing-badge", { t(lang, "home.pricing.badge.popular") } }
                 }
                 p { class: "pricing-tier", "{plan.tier}" }
                 h3 { class: "pricing-amount", "{display_amount}", span { style: "font-size: 1.5rem;", "{display_suffix}" } }
                 p { class: "pricing-period", "{detail_text}" }
                 if matches!(billing_period, BillingCycle::AnnualUpfront | BillingCycle::AnnualInstallments) {
                     if let Some((regular_total, savings, savings_pct)) = annual_savings(&plan) {
-                        p { style: "margin-top: -0.3rem; margin-bottom: 0.7rem; color: rgba(0,182,133,0.95); font-size: 0.88rem; font-weight: 600;",
-                            "Save "
+                        p { class: "pricing-savings",
+                            { t(lang, "home.pricing.save_prefix") }
                             {format_region_amount(savings, pricing_region)}
                             " ("
                             {format!("{savings_pct:.1}%")}
-                            ") vs "
-                            span { style: "text-decoration: line-through; opacity: 0.85;", {format!("{}/yr", format_region_amount(regular_total, pricing_region))} }
+                            ")"
+                            { t(lang, "home.pricing.save_vs") }
+                            span { class: "pricing-savings__was", {format!("{}/yr", format_region_amount(regular_total, pricing_region))} }
                         }
                     }
-                    p { style: "margin-top: 0.2rem; margin-bottom: 0.7rem; color: rgba(148,163,184,0.9); font-size: 0.88rem;",
+                    p { class: "pricing-cycle-note",
                         if matches!(billing_period, BillingCycle::AnnualUpfront) {
                             // The exact saving is on the badge above; the yearly totals are
                             // charm-rounded to ~10.1 monthly payments, so don't claim a flat 10.
-                            "Yearly upfront: one charge for the whole year."
+                            { t(lang, "home.pricing.note.annual_upfront") }
                         } else {
-                            "Yearly monthly: same discounted yearly total, split across 12 monthly installments."
+                            { t(lang, "home.pricing.note.annual_installments") }
                         }
                     }
                 }
                 ul { class: "pricing-features",
                     for feat in plan.features {
-                        li { i { class: "fas fa-check" } " {feat}" }
+                        li { Icon { name: "check" } " {feat}" }
                     }
                 }
                 // One uniform CTA per card, pinned to the bottom so buttons line up across

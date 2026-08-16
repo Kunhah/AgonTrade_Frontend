@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 use dioxus_router::Link;
 
 use crate::app::Route;
+use crate::components::business_contact::BusinessContactLink;
 use crate::data::pricing_data::{feature_matrix, pricing_tiers};
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, pricing_seo};
@@ -90,11 +91,11 @@ pub fn PricingPage(lang: Language) -> Element {
                                 }
                             }
                             if tier.contact_sales {
-                                Link {
-                                    class: "btn btn-primary-custom",
-                                    style: "margin-top: auto;",
-                                    to: Route::BusinessRequestRoute { lang: language },
-                                    { t(language, "pricing.cta.contact_sales") }
+                                BusinessContactLink {
+                                    lang: language,
+                                    class: "btn btn-primary-custom".to_string(),
+                                    style: Some("margin-top: auto;".to_string()),
+                                    label: t(language, "pricing.cta.contact_sales").to_string(),
                                 }
                             } else {
                                 Link {

@@ -385,57 +385,171 @@ pub fn copy_trading_seo(lang: Language) -> SeoContent {
     }
 }
 
-pub fn trade_seo(lang: Language, asset: &str, exchange: &str) -> SeoContent {
-    let asset_name = seo_title_case(asset);
-    let exchange_name = seo_exchange_name(exchange);
+// --- Programmatic landing pages ------------------------------------------------------------
+//
+// Titles and descriptions are built from the typed inventory in
+// `pages::seo_landing`, never from the URL slug. The slug is a coin *name*
+// (`xrp`, `bnb`), and title-casing it produced "Trade Xrp on Binance" and
+// "Trade Bnb on Kraken" in the title, description and JSON-LD of 72 live pages.
+// The ticker is the search term, so it leads; it now comes from `Asset::symbol`.
+
+// `pages::seo_landing` is excluded from mobile builds, so everything that
+// names its types has to carry the same gate. These four builders are only
+// ever called from the static-site generator, which never targets a phone.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::pages::seo_landing::{Asset, Competitor, Venue};
+
+/// Meta copy for the landing families. Body copy lives in `pages::seo_landing`;
+/// this table holds only what goes in `<title>`/`<meta description>`, which are
+/// length-constrained and worth writing separately from on-page prose.
+fn landing_meta(lang: Language, key: &'static str) -> &'static str {
+    match lang {
+        Language::EnUs => match key {
+            "asset.title" => "Trade {symbol} — Automated {asset} Trading Bots | EpochalQuant",
+            "asset.desc" => "Build, backtest and automate a {symbol} ({asset}) strategy on your own exchange account. Walk-forward validation free on every plan. Your keys, your custody.",
+            "venue.title" => "Trade on {venue} — Automated Trading Bots | EpochalQuant",
+            "venue.desc" => "Connect {venue} with a trade-only API key and run backtested, paper-tested strategies. Credentials, supported markets and order-sizing rules explained.",
+            "cross.title" => "Trade {symbol} on {venue} — Automated Strategies | EpochalQuant",
+            "cross.desc" => "Automate {pair} on your {venue} account. Backtest it, validate it out-of-sample, paper trade it, then decide. Funds stay on {venue}.",
+            "hub.title" => "Crypto Markets & Exchanges We Automate | EpochalQuant",
+            "hub.desc" => "Every asset and exchange EpochalQuant connects to, with the credentials, market types and order-sizing rules that apply to each.",
+            _ => "",
+        },
+        Language::PtBr => match key {
+            "asset.title" => "Operar {symbol} — Robôs Automatizados de {asset} | EpochalQuant",
+            "asset.desc" => "Crie, faça backtest e automatize uma estratégia de {symbol} ({asset}) na sua própria conta de corretora. Validação walk-forward gratuita em todos os planos. Suas chaves, sua custódia.",
+            "venue.title" => "Operar na {venue} — Robôs de Trading Automatizados | EpochalQuant",
+            "venue.desc" => "Conecte a {venue} com uma chave de API somente para negociação e rode estratégias testadas em backtest e modo simulado. Credenciais, mercados suportados e regras de tamanho de ordem explicados.",
+            "cross.title" => "Operar {symbol} na {venue} — Estratégias Automatizadas | EpochalQuant",
+            "cross.desc" => "Automatize {pair} na sua conta {venue}. Faça o backtest, valide fora da amostra, teste em modo simulado e então decida. Os fundos ficam na {venue}.",
+            "hub.title" => "Mercados e Corretoras que Automatizamos | EpochalQuant",
+            "hub.desc" => "Todos os ativos e corretoras aos quais a EpochalQuant se conecta, com as credenciais, tipos de mercado e regras de tamanho de ordem de cada um.",
+            _ => "",
+        },
+        Language::Es => match key {
+            "asset.title" => "Operar {symbol} — Bots Automatizados de {asset} | EpochalQuant",
+            "asset.desc" => "Crea, haz backtest y automatiza una estrategia de {symbol} ({asset}) en tu propia cuenta de exchange. Validación walk-forward gratis en todos los planes. Tus claves, tu custodia.",
+            "venue.title" => "Operar en {venue} — Bots de Trading Automatizados | EpochalQuant",
+            "venue.desc" => "Conecta {venue} con una clave de API solo para operar y ejecuta estrategias probadas en backtest y modo simulado. Credenciales, mercados soportados y reglas de tamaño de orden explicados.",
+            "cross.title" => "Operar {symbol} en {venue} — Estrategias Automatizadas | EpochalQuant",
+            "cross.desc" => "Automatiza {pair} en tu cuenta de {venue}. Haz el backtest, valídala fuera de muestra, pruébala en simulado y luego decide. Los fondos se quedan en {venue}.",
+            "hub.title" => "Mercados y Exchanges que Automatizamos | EpochalQuant",
+            "hub.desc" => "Todos los activos y exchanges a los que EpochalQuant se conecta, con las credenciales, tipos de mercado y reglas de tamaño de orden de cada uno.",
+            _ => "",
+        },
+    }
+}
+
+fn meta_fill(template: &str, subs: &[(&str, &str)]) -> String {
+    let mut out = template.to_string();
+    for (token, value) in subs {
+        out = out.replace(token, value);
+    }
+    out
+}
+
+pub fn trade_hub_seo(lang: Language) -> SeoContent {
     SeoContent {
-        title: format!("Trade {asset_name} on {exchange_name} | EpochalQuant"),
-        description: format!("Backtest, paper trade, and automate {asset_name} on {exchange_name} with EpochalQuant. Use exchange-connected bots, risk controls, and trade-only API keys."),
-        path: page_path(lang, &format!("trade/{asset}/{exchange}")),
+        title: landing_meta(lang, "hub.title").to_string(),
+        description: landing_meta(lang, "hub.desc").to_string(),
+        path: page_path(lang, "trade"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
-        alternates: alternate_locales(&format!("trade/{asset}/{exchange}")),
+        alternates: alternate_locales("trade"),
     }
 }
 
-pub fn comparison_seo(lang: Language, competitor: &str) -> SeoContent {
-    let name = if competitor == "3commas" {
-        "3Commas".to_string()
-    } else {
-        seo_title_case(competitor)
-    };
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn trade_asset_seo(lang: Language, asset: &Asset) -> SeoContent {
+    let subs = [("{symbol}", asset.symbol), ("{asset}", asset.name)];
+    let slug = format!("trade/{}", asset.slug);
     SeoContent {
-        title: format!("EpochalQuant vs {name} | Crypto Trading Platform Comparison"),
-        description: format!("Compare EpochalQuant and {name} for automated crypto trading, strategy research, exchange connections, risk controls, and custody."),
-        path: page_path(lang, &format!("compare/{competitor}")),
+        title: meta_fill(landing_meta(lang, "asset.title"), &subs),
+        description: meta_fill(landing_meta(lang, "asset.desc"), &subs),
+        path: page_path(lang, &slug),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
-        alternates: alternate_locales(&format!("compare/{competitor}")),
+        alternates: alternate_locales(&slug),
     }
 }
 
-fn seo_title_case(value: &str) -> String {
-    value
-        .split('-')
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn trade_venue_seo(lang: Language, venue: &Venue) -> SeoContent {
+    let subs = [("{venue}", venue.name)];
+    let slug = format!("trade-on/{}", venue.slug);
+    SeoContent {
+        title: meta_fill(landing_meta(lang, "venue.title"), &subs),
+        description: meta_fill(landing_meta(lang, "venue.desc"), &subs),
+        path: page_path(lang, &slug),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales(&slug),
+    }
 }
 
-fn seo_exchange_name(value: &str) -> String {
-    match value {
-        "okx" => "OKX".to_string(),
-        "mexc" => "MEXC".to_string(),
-        "gate-io" => "Gate.io".to_string(),
-        "crypto-com" => "Crypto.com".to_string(),
-        _ => seo_title_case(value),
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn trade_seo(lang: Language, asset: &Asset, venue: &Venue) -> SeoContent {
+    let pair = format!("{}/{}", asset.symbol, venue.quote);
+    let subs = [
+        ("{symbol}", asset.symbol),
+        ("{asset}", asset.name),
+        ("{venue}", venue.name),
+        ("{pair}", pair.as_str()),
+    ];
+    let slug = format!("trade/{}/{}", asset.slug, venue.slug);
+    SeoContent {
+        title: meta_fill(landing_meta(lang, "cross.title"), &subs),
+        description: meta_fill(landing_meta(lang, "cross.desc"), &subs),
+        path: page_path(lang, &slug),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales(&slug),
     }
+}
+
+/// Comparison pages are English-only: they are an argument rather than a data
+/// table, and a machine-translated argument reads worse than no page. Emitting
+/// hreflang alternates for locales we do not write would advertise three URLs
+/// carrying the same English body — duplicate content, not coverage. Canonical
+/// therefore always points at the en-us copy whatever locale is being rendered.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn comparison_seo(_lang: Language, competitor: &Competitor) -> SeoContent {
+    let name = competitor.name;
+    let slug = format!("compare/{}", competitor.slug);
+    SeoContent {
+        title: format!("EpochalQuant vs {name}: An Honest Comparison (2026)"),
+        description: format!("How EpochalQuant and {name} really differ on validation, custody, exchange coverage and price — including where {name} is the better choice."),
+        path: page_path(Language::EnUs, &slug),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: Language::EnUs.hreflang().to_string(),
+        alternates: english_only_alternates(&slug),
+    }
+}
+
+pub fn compare_hub_seo(_lang: Language) -> SeoContent {
+    SeoContent {
+        title: "EpochalQuant vs Cryptohopper, 3Commas, Bitsgap & More".to_string(),
+        description: "Honest side-by-side comparisons with the crypto trading platforms people evaluate alongside us — each one leading with what the other does better.".to_string(),
+        path: page_path(Language::EnUs, "compare"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: Language::EnUs.hreflang().to_string(),
+        alternates: english_only_alternates("compare"),
+    }
+}
+
+/// hreflang set for pages that exist in English only.
+fn english_only_alternates(slug: &str) -> Vec<SeoAlternateLocale> {
+    let clean_slug = slug.trim_matches('/');
+    vec![
+        SeoAlternateLocale {
+            hreflang: Language::EnUs.hreflang().to_string(),
+            path: page_path(Language::EnUs, clean_slug),
+        },
+        SeoAlternateLocale {
+            hreflang: "x-default".to_string(),
+            path: page_path(Language::EnUs, clean_slug),
+        },
+    ]
 }
 
 pub fn backtest_seo(lang: Language) -> SeoContent {

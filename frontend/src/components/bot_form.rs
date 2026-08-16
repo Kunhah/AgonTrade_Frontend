@@ -1721,6 +1721,10 @@ pub struct BotFormState {
     pub mf_min_volume: String,
     #[serde(default)]
     pub mf_max_volume: String,
+    /// Require the scanner's deterministic range-compression breakout before
+    /// opening a new position. Off by default.
+    #[serde(default)]
+    pub mf_require_range_compression_breakout: bool,
     /// Opt-in: also hold EXITS while outside the band. Off by default so a
     /// filter can never trap an open position.
     #[serde(default)]
@@ -1767,9 +1771,6 @@ pub struct BotFormState {
     pub fd_hold_hours: String,
     #[serde(default)]
     pub fd_z_window: String,
-    /// Order-flow divergence filter: only fade when live flow opposes the crowd.
-    #[serde(default)]
-    pub fd_ofi_divergence_filter: bool,
     /// Persistence filter: skip when funding is sustained-crowded (a trend).
     #[serde(default)]
     pub fd_persistence_filter: bool,
@@ -1941,6 +1942,7 @@ impl Default for BotFormState {
             mf_volume_lookback_bars: default_mf_volume_lookback(),
             mf_min_volume: String::new(),
             mf_max_volume: String::new(),
+            mf_require_range_compression_breakout: false,
             mf_block_exits: false,
             indicator_config: String::new(),
             bot_type: "signal".to_string(),
@@ -1961,8 +1963,7 @@ impl Default for BotFormState {
             fd_gate_quantile: "0.50".to_string(),
             fd_hold_hours: "24".to_string(),
             fd_z_window: "30".to_string(),
-            // Recommended funding-fade config: both filters on by default.
-            fd_ofi_divergence_filter: true,
+            // Recommended funding-fade config.
             fd_persistence_filter: true,
             mm_half_spread_bps: "10".to_string(),
             mm_levels: "1".to_string(),
@@ -1996,6 +1997,54 @@ impl Default for BotFormState {
             chain: String::new(),
             risk: RiskForm::default(),
         }
+    }
+}
+
+/// Plain-language rendering of the entry gates configured in the form. Keeping
+/// this beside `BotFormState` means the copy always describes the same fields
+/// that are serialized into the live bot and the backtest request.
+fn market_condition_summary(form: &BotFormState) -> String {
+    let mut conditions = Vec::new();
+
+    if form.regime_enabled {
+        let mut regimes = Vec::new();
+        if form.regime_trade_bull_trending { regimes.push("bull trend"); }
+        if form.regime_trade_bear_trending { regimes.push("bear trend"); }
+        if form.regime_trade_choppy_low_vol { regimes.push("calm range"); }
+        if form.regime_trade_choppy_high_vol { regimes.push("volatile chop"); }
+
+        if regimes.is_empty() {
+            conditions.push("no market regimes (the bot will stay in cash)".to_string());
+        } else {
+            conditions.push(format!("regime is {}", regimes.join(" or ")));
+        }
+    }
+
+    if form.mf_enabled {
+        let metric = if form.mf_volatility_metric == "atr_percent" {
+            "ATR"
+        } else {
+            "annualized volatility"
+        };
+        match (form.mf_min_volatility.trim(), form.mf_max_volatility.trim()) {
+            ("", "") => {}
+            (min, "") => conditions.push(format!("{metric} is at least {min}%")),
+            ("", max) => conditions.push(format!("{metric} is no more than {max}%")),
+            (min, max) => conditions.push(format!("{metric} is between {min}% and {max}%")),
+        }
+
+        match (form.mf_min_volume.trim(), form.mf_max_volume.trim()) {
+            ("", "") => {}
+            (min, "") => conditions.push(format!("volume is at least {min}")),
+            ("", max) => conditions.push(format!("volume is no more than {max}")),
+            (min, max) => conditions.push(format!("volume is between {min} and {max}")),
+        }
+    }
+
+    if conditions.is_empty() {
+        "No entry conditions are enabled: the bot may trade in any market condition.".to_string()
+    } else {
+        format!("Open new trades only when {}.", conditions.join(" AND "))
     }
 }
 
@@ -3386,22 +3435,6 @@ pub fn BotForm(
                                 }
                             }
                         }
-                        label { class: "form-group", style: "display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.75rem; cursor: pointer;",
-                            input {
-                                r#type: "checkbox",
-                                style: "margin-top: 0.2rem;",
-                                checked: form_state.fd_ofi_divergence_filter,
-                                onchange: move |evt| form.with_mut(|f| f.fd_ofi_divergence_filter = evt.value() == "true"),
-                            }
-                            span {
-                                strong { "Order-flow divergence filter" }
-                                br {}
-                                span { style: "opacity: 0.75; font-size: 0.8rem;",
-                                    "Only fade when live order flow is turning AGAINST the crowd (sign(ofi_z) ≠ sign(funding_z)). \
-                                     Skips the 'fade into a trend' entries that caused the strategy's 2025 loss year — in testing this cut \
-                                     that year from ~−74% to ~−9% while keeping the good years. Recommended. Requires live order-flow data per symbol." }
-                            }
-                        }
                         label { class: "form-group", style: "display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.5rem; cursor: pointer;",
                             input {
                                 r#type: "checkbox",
@@ -4117,6 +4150,82 @@ pub fn BotForm(
                         {t(language, "bot_form.market_filter.self_managed_note")}
                     }
                 }
+                // A readable, always-visible statement of the gates matters
+                // more than exposing another technical knob. It also makes it
+                // obvious what a subsequent backtest is actually testing.
+                div { style: "margin-top: 0.8rem; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(63, 207, 155, 0.28); background: rgba(63, 207, 155, 0.06);",
+                    div { style: "color: #9af0c9; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", "Your entry rule" }
+                    div { style: "margin-top: 0.28rem; color: #e2e8f0; font-size: 0.86rem; line-height: 1.5;", {market_condition_summary(&form_state)} }
+                    div { style: "margin-top: 0.32rem; color: var(--text-muted); font-size: 0.76rem; line-height: 1.45;", "This exact rule is included in the bot payload and its backtest. Protective exits remain active even when an entry condition blocks a new trade." }
+                }
+                {
+                    let mut f_bull_only = form.clone();
+                    let mut f_volatile_chop = form.clone();
+                    let mut f_calm_range = form.clone();
+                    let mut f_any_market = form.clone();
+                    rsx! {
+                        div { style: "margin-top: 0.95rem;",
+                            div { style: "color: #f8fafc; font-size: 0.88rem; font-weight: 600;", "Start with a market thesis" }
+                            div { style: "margin-top: 0.2rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.45;", "These recipes overwrite the market-condition settings below. Test a small number of variants rather than searching every possible combination." }
+                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.55rem;",
+                                button {
+                                    r#type: "button", class: "bot-form-chip",
+                                    onclick: move |_| f_bull_only.with_mut(|f| {
+                                        f.regime_enabled = true;
+                                        f.regime_trade_bull_trending = true;
+                                        f.regime_trade_bear_trending = false;
+                                        f.regime_trade_choppy_low_vol = false;
+                                        f.regime_trade_choppy_high_vol = false;
+                                        f.mf_enabled = false;
+                                    }),
+                                    "Bull trend only"
+                                }
+                                button {
+                                    r#type: "button", class: "bot-form-chip",
+                                    onclick: move |_| f_volatile_chop.with_mut(|f| {
+                                        f.regime_enabled = true;
+                                        f.regime_trade_bull_trending = false;
+                                        f.regime_trade_bear_trending = false;
+                                        f.regime_trade_choppy_low_vol = false;
+                                        f.regime_trade_choppy_high_vol = true;
+                                        f.mf_enabled = true;
+                                        f.mf_volatility_metric = "annualized_realized".into();
+                                        f.mf_min_volatility = "40".into();
+                                        f.mf_max_volatility = String::new();
+                                        f.mf_min_volume = String::new();
+                                        f.mf_max_volume = String::new();
+                                    }),
+                                    "Volatile chop only"
+                                }
+                                button {
+                                    r#type: "button", class: "bot-form-chip",
+                                    onclick: move |_| f_calm_range.with_mut(|f| {
+                                        f.regime_enabled = true;
+                                        f.regime_trade_bull_trending = false;
+                                        f.regime_trade_bear_trending = false;
+                                        f.regime_trade_choppy_low_vol = true;
+                                        f.regime_trade_choppy_high_vol = false;
+                                        f.mf_enabled = true;
+                                        f.mf_volatility_metric = "annualized_realized".into();
+                                        f.mf_min_volatility = String::new();
+                                        f.mf_max_volatility = "120".into();
+                                        f.mf_min_volume = String::new();
+                                        f.mf_max_volume = String::new();
+                                    }),
+                                    "Calm range only"
+                                }
+                                button {
+                                    r#type: "button", class: "bot-form-chip",
+                                    onclick: move |_| f_any_market.with_mut(|f| {
+                                        f.regime_enabled = false;
+                                        f.mf_enabled = false;
+                                    }),
+                                    "No condition gate"
+                                }
+                            }
+                        }
+                    }
+                }
                 {
                     let mf_enabled = form_state.mf_enabled;
                     let vol_metric = form_state.mf_volatility_metric.clone();
@@ -4131,6 +4240,7 @@ pub fn BotForm(
                     let mut f_qmin = form.clone();
                     let mut f_qmax = form.clone();
                     let mut f_block = form.clone();
+                    let mut f_setup = form.clone();
                     let mut f_p_calm = form.clone();
                     let mut f_p_active = form.clone();
                     let mut f_p_liquid = form.clone();
@@ -4339,6 +4449,20 @@ pub fn BotForm(
                                 }
 
                                 // ── Exit behaviour (the dangerous knob) ──
+                                label { style: "display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 1.1rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: form_state.mf_require_range_compression_breakout,
+                                        onchange: move |evt| f_setup.with_mut(|f| f.mf_require_range_compression_breakout = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.83rem; color: #f8fafc; line-height: 1.45;",
+                                        "Require a confirmed range-compression breakout for new entries"
+                                        br {}
+                                        span { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            "Uses completed candles only: five-bar contraction, close above the prior 20-bar high, and at least 1.2× relative volume. It never blocks exits."
+                                        }
+                                    }
+                                }
                                 label { style: "display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 1.1rem; cursor: pointer;",
                                     input {
                                         r#type: "checkbox",
@@ -6151,8 +6275,6 @@ pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDt
                 if let Some(z) = ff.get("z_window").and_then(|v| v.as_u64()) {
                     form.fd_z_window = z.to_string();
                 }
-                form.fd_ofi_divergence_filter =
-                    ff.get("ofi_divergence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
                 form.fd_persistence_filter =
                     ff.get("persistence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
             }
@@ -6328,8 +6450,6 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
         form.fd_gate_quantile = num_from(&fd, "gate_quantile");
         form.fd_hold_hours = num_from(&fd, "hold_hours");
         form.fd_z_window = num_from(&fd, "z_window");
-        form.fd_ofi_divergence_filter =
-            fd.get("ofi_divergence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
         form.fd_persistence_filter =
             fd.get("persistence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
     }
@@ -6562,6 +6682,10 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
             form.mf_min_volume = num("min_volume");
             form.mf_max_volume = num("max_volume");
             form.mf_block_exits = mf.get("block_exits").and_then(|v| v.as_bool()).unwrap_or(false);
+            form.mf_require_range_compression_breakout = mf
+                .get("require_range_compression_breakout")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
         }
         None => {
             form.mf_enabled = false;
@@ -7253,9 +7377,6 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         if let Some(v) = z_window {
             fd.insert("z_window".to_string(), serde_json::to_value(v).unwrap());
         }
-        if form.fd_ofi_divergence_filter {
-            fd.insert("ofi_divergence_filter".to_string(), Value::Bool(true));
-        }
         if form.fd_persistence_filter {
             fd.insert("persistence_filter".to_string(), Value::Bool(true));
         }
@@ -7704,6 +7825,7 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
             || max_volatility.is_some()
             || min_volume.is_some()
             || max_volume.is_some()
+            || form.mf_require_range_compression_breakout
         {
             let mut mf = serde_json::Map::new();
             mf.insert("enabled".to_string(), Value::Bool(true));
@@ -7742,6 +7864,12 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
             }
             if form.mf_block_exits {
                 mf.insert("block_exits".to_string(), Value::Bool(true));
+            }
+            if form.mf_require_range_compression_breakout {
+                mf.insert(
+                    "require_range_compression_breakout".to_string(),
+                    Value::Bool(true),
+                );
             }
             body.insert("market_filter".to_string(), Value::Object(mf));
         }
@@ -10244,5 +10372,25 @@ mod tests {
         form.mf_min_volatility = "40".into();
         apply_payload_to_form(&mut form, &serde_json::json!({ "name": "x" }));
         assert!(!form.mf_enabled);
+    }
+
+    #[test]
+    fn market_condition_summary_describes_the_live_entry_gates() {
+        let mut form = base_form();
+        form.regime_enabled = true;
+        form.regime_trade_bull_trending = true;
+        form.regime_trade_bear_trending = false;
+        form.regime_trade_choppy_low_vol = false;
+        form.regime_trade_choppy_high_vol = false;
+        form.mf_enabled = true;
+        form.mf_volatility_metric = "atr_percent".into();
+        form.mf_min_volatility = "1".into();
+        form.mf_max_volatility = "4".into();
+        form.mf_min_volume = "0.8".into();
+
+        assert_eq!(
+            market_condition_summary(&form),
+            "Open new trades only when regime is bull trend AND ATR is between 1% and 4% AND volume is at least 0.8."
+        );
     }
 }

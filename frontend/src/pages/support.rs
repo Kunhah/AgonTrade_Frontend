@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 use dioxus_router::Link;
 
 use crate::app::Route;
+use crate::components::business_contact::BusinessContactLink;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, support_seo};
 
@@ -68,8 +69,11 @@ pub fn SupportPage(lang: Language) -> Element {
                             i { class: "fa fa-envelope", style: "margin-right: 0.45rem;" }
                             "{SUPPORT_EMAIL}"
                         }
-                        Link { class: "btn btn-outline-custom", to: Route::BusinessRequestRoute { lang: language },
-                            { t(language, "support.contact.enterprise") }
+                        BusinessContactLink {
+                            lang: language,
+                            class: "btn btn-outline-custom".to_string(),
+                            style: None,
+                            label: t(language, "support.contact.enterprise").to_string(),
                         }
                     }
                 }

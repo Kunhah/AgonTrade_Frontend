@@ -11,13 +11,17 @@ use epochalquant_frontend::{
     app::{AppWithHistory, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
-    pages::seo_landing::{COMPARISONS, SEO_ASSETS, SEO_EXCHANGES},
+    pages::seo_landing::{
+        asset_faqs, comparison_faqs, cross_faqs, cross_pairs, find_asset, find_competitor,
+        find_venue, venue_faqs, Asset, Competitor, Venue, ASSETS, COMPARISONS, VENUES,
+    },
     seo::{
         affiliate_seo, analytics_seo, backtest_seo, beginner_guide_seo, blog_seo,
-        bot_json_guide_seo, broker_api_guide_seo, business_seo, comparison_seo, console_seo,
-        copy_trading_seo, dashboard_seo, download_seo, freebies_seo, home_seo, login_seo, news_seo,
-        pricing_seo, privacy_seo, profile_seo, register_seo, reset_password_seo, robots_for_path,
-        support_seo, terms_seo, trade_seo, trading_presets_seo, SeoContent,
+        bot_json_guide_seo, broker_api_guide_seo, business_seo, compare_hub_seo, comparison_seo,
+        console_seo, copy_trading_seo, dashboard_seo, download_seo, freebies_seo, home_seo,
+        login_seo, news_seo, pricing_seo, privacy_seo, profile_seo, register_seo,
+        reset_password_seo, robots_for_path, support_seo, terms_seo, trade_asset_seo, trade_hub_seo,
+        trade_seo, trade_venue_seo, trading_presets_seo, SeoContent,
     },
 };
 use serde_json::json;
@@ -326,7 +330,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_trading_presets(default_lang, "trading-presets", &out_dir)?;
     render_copy_trading(default_lang, "copy-trading", &out_dir)?;
     render_download(default_lang, "download", &out_dir)?;
-    render_seo_landing_pages(default_lang, &out_dir)?;
+    // English-only; see `comparison_seo`.
+    render_comparison_landing_pages(default_lang, &out_dir)?;
 
     for lang in available_languages() {
         let lang_path = lang.as_path();
@@ -416,6 +421,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_trading_presets(*lang, &format!("{}/trading-presets", lang_path), &out_dir)?;
         render_copy_trading(*lang, &format!("{}/copy-trading", lang_path), &out_dir)?;
         render_download(*lang, &format!("{}/download", lang_path), &out_dir)?;
+        render_trade_landing_pages(*lang, &out_dir)?;
     }
 
     write_sitemap(&out_dir, &blog_posts)?;
@@ -446,66 +452,131 @@ fn render_public_page(
     )
 }
 
-fn render_seo_landing_pages(
+/// Render one prerendered landing page: boot the router at `path`, capture the
+/// SSR body, and wrap it with the page's own metadata and JSON-LD.
+fn render_landing(
+    lang: Language,
+    path: String,
+    relative_path: &str,
+    seo: SeoContent,
+    schema: String,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    write_page(
+        out_dir,
+        relative_path,
+        &render_document(lang, &seo, &body, Some(schema)),
+    )
+}
+
+/// The trade family (hub, per-asset, per-venue, asset×venue). Localized, so it
+/// is rendered once per language.
+///
+/// This used to run only for the default language while `write_sitemap` still
+/// advertised all three locales — so `/pt-br/trade/...` and `/es/trade/...`
+/// were submitted to search engines while resolving to the SPA fallback shell
+/// with no prerendered title, description or canonical. The prerender list and
+/// the sitemap now walk the same inventory.
+fn render_trade_landing_pages(
     lang: Language,
     out_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for asset in SEO_ASSETS {
-        for exchange in SEO_EXCHANGES {
-            let relative = format!("{}/trade/{}/{}", lang.as_path(), asset, exchange);
-            render_trade_seo(lang, asset, exchange, &relative, out_dir)?;
-        }
+    let lang_path = lang.as_path();
+
+    render_landing(
+        lang,
+        format!("/{lang_path}/trade"),
+        &format!("{lang_path}/trade"),
+        trade_hub_seo(lang),
+        trade_hub_schema(lang, &trade_hub_seo(lang)),
+        out_dir,
+    )?;
+
+    for asset in ASSETS {
+        let seo = trade_asset_seo(lang, asset);
+        let schema = trade_asset_schema(lang, asset, &seo);
+        render_landing(
+            lang,
+            format!("/{lang_path}/trade/{}", asset.slug),
+            &format!("{lang_path}/trade/{}", asset.slug),
+            seo,
+            schema,
+            out_dir,
+        )?;
     }
-    for competitor in COMPARISONS {
-        let relative = format!("{}/compare/{}", lang.as_path(), competitor);
-        render_comparison_seo(lang, competitor, &relative, out_dir)?;
+
+    for venue in VENUES {
+        let seo = trade_venue_seo(lang, venue);
+        let schema = trade_venue_schema(lang, venue, &seo);
+        render_landing(
+            lang,
+            format!("/{lang_path}/trade-on/{}", venue.slug),
+            &format!("{lang_path}/trade-on/{}", venue.slug),
+            seo,
+            schema,
+            out_dir,
+        )?;
     }
+
+    for (asset_slug, venue_slug) in cross_pairs() {
+        let (Some(asset), Some(venue)) = (find_asset(asset_slug), find_venue(venue_slug)) else {
+            continue;
+        };
+        let seo = trade_seo(lang, asset, venue);
+        let schema = trade_cross_schema(lang, asset, venue, &seo);
+        render_landing(
+            lang,
+            format!("/{lang_path}/trade/{asset_slug}/{venue_slug}"),
+            &format!("{lang_path}/trade/{asset_slug}/{venue_slug}"),
+            seo,
+            schema,
+            out_dir,
+        )?;
+    }
+
     Ok(())
 }
 
-fn render_trade_seo(
+/// Comparison pages are written in English only (see `comparison_seo`), so they
+/// are prerendered once under the default locale rather than per language.
+fn render_comparison_landing_pages(
     lang: Language,
-    asset: &str,
-    exchange: &str,
-    relative_path: &str,
     out_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let path = format!("/{}/trade/{}/{}", lang.as_path(), asset, exchange);
-    let mut dom = VirtualDom::new_with_props(
-        AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path },
-    );
-    dom.rebuild_in_place();
-    let body = render_ssg(&mut dom);
-    let seo = trade_seo(lang, asset, exchange);
-    let schema = trade_landing_schema(lang, asset, exchange, &seo);
-    write_page(
-        out_dir,
-        relative_path,
-        &render_document(lang, &seo, &body, Some(schema)),
-    )
-}
+    let lang_path = lang.as_path();
 
-fn render_comparison_seo(
-    lang: Language,
-    competitor: &str,
-    relative_path: &str,
-    out_dir: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let path = format!("/{}/compare/{}", lang.as_path(), competitor);
-    let mut dom = VirtualDom::new_with_props(
-        AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path },
-    );
-    dom.rebuild_in_place();
-    let body = render_ssg(&mut dom);
-    let seo = comparison_seo(lang, competitor);
-    let schema = comparison_landing_schema(lang, competitor, &seo);
-    write_page(
+    render_landing(
+        lang,
+        format!("/{lang_path}/compare"),
+        &format!("{lang_path}/compare"),
+        compare_hub_seo(lang),
+        compare_hub_schema(lang, &compare_hub_seo(lang)),
         out_dir,
-        relative_path,
-        &render_document(lang, &seo, &body, Some(schema)),
-    )
+    )?;
+
+    for slug in COMPARISONS {
+        let Some(competitor) = find_competitor(slug) else {
+            continue;
+        };
+        let seo = comparison_seo(lang, competitor);
+        let schema = comparison_landing_schema(lang, competitor, &seo);
+        render_landing(
+            lang,
+            format!("/{lang_path}/compare/{slug}"),
+            &format!("{lang_path}/compare/{slug}"),
+            seo,
+            schema,
+            out_dir,
+        )?;
+    }
+
+    Ok(())
 }
 
 fn render_home(
@@ -1398,17 +1469,14 @@ fn write_sitemap(
                 }
                 body.push_str("</url>\n");
             }
-            for asset in SEO_ASSETS {
-                for exchange in SEO_EXCHANGES {
-                    let loc = absolute_url(
-                        &base,
-                        &format!("/{}/trade/{}/{}/", lang.as_path(), asset, exchange),
-                    );
-                    body.push_str("  <url><loc>");
-                    body.push_str(&loc);
-                    body.push_str("</loc></url>\n");
-                }
-            }
+            // Comparison pages are English-only, so only the default locale is
+            // listed. See `comparison_seo`.
+            body.push_str("  <url><loc>");
+            body.push_str(&absolute_url(
+                &base,
+                &format!("/{}/compare/", lang.as_path()),
+            ));
+            body.push_str("</loc></url>\n");
             for competitor in COMPARISONS {
                 let loc = absolute_url(
                     &base,
@@ -1418,6 +1486,32 @@ fn write_sitemap(
                 body.push_str(&loc);
                 body.push_str("</loc></url>\n");
             }
+        }
+
+        // The trade family is localized and prerendered for every language, so
+        // every locale is listed. This walks the same inventory as
+        // `render_trade_landing_pages` — the sitemap must never advertise a URL
+        // that has no prerendered file behind it, or crawlers get the SPA
+        // fallback shell instead of a page with metadata.
+        let mut trade_paths = vec![format!("/{}/trade/", lang.as_path())];
+        for asset in ASSETS {
+            trade_paths.push(format!("/{}/trade/{}/", lang.as_path(), asset.slug));
+        }
+        for venue in VENUES {
+            trade_paths.push(format!("/{}/trade-on/{}/", lang.as_path(), venue.slug));
+        }
+        for (asset_slug, venue_slug) in cross_pairs() {
+            trade_paths.push(format!(
+                "/{}/trade/{}/{}/",
+                lang.as_path(),
+                asset_slug,
+                venue_slug
+            ));
+        }
+        for path in trade_paths {
+            body.push_str("  <url><loc>");
+            body.push_str(&absolute_url(&base, &path));
+            body.push_str("</loc></url>\n");
         }
     }
 
@@ -1733,106 +1827,209 @@ fn blog_schema(lang: Language) -> String {
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
 
-fn trade_landing_schema(lang: Language, asset: &str, exchange: &str, seo: &SeoContent) -> String {
+// --- Landing-page JSON-LD ---------------------------------------------------------------
+//
+// Names come from the typed inventory (`Asset::symbol`, `Venue::name`), never
+// from the URL slug. The previous revision title-cased the slug here as well as
+// in the metadata, so the structured data told Google the page was about a
+// currency called "Xrp".
+//
+// Each family emits a `WebPage` carrying a `BreadcrumbList` and, where the page
+// really has a Q&A section on it, an `FAQPage`. The FAQ entries below are the
+// same text the page renders — required by Google's structured-data policy, and
+// the reason they are generated from the same inventory rather than retyped.
+
+/// Breadcrumbs for a landing page, given its trail of `(name, path)` steps.
+fn breadcrumb_list(trail: &[(String, String)]) -> serde_json::Value {
     let base = site_url();
-    let canonical = absolute_url(&base, &seo.path);
-    let asset_name = seo_title_case(asset);
-    let exchange_name = seo_exchange_name(exchange);
-    let schema = json!({
-        "@context": "https://schema.org",
-        "@type": "WebPage",
-        "name": seo.title,
-        "description": seo.description,
-        "url": canonical,
-        "inLanguage": lang.hreflang(),
-        "isPartOf": { "@type": "WebSite", "name": SITE_NAME, "url": absolute_url(&base, "/") },
-        "about": [
-            { "@type": "Thing", "name": format!("{asset_name} cryptocurrency") },
-            { "@type": "Thing", "name": format!("{exchange_name} crypto trading") }
-        ],
-        "mainEntity": {
-            "@type": "FAQPage",
-            "mainEntity": [
-                {
-                    "@type": "Question",
-                    "name": format!("Can I automate {asset_name} on {exchange_name}?"),
-                    "acceptedAnswer": { "@type": "Answer", "text": format!("EpochalQuant can connect to supported {exchange_name} accounts for {asset_name} strategy research, paper trading, and automation. Confirm account, market, region, and order-type availability before live execution.") }
-                },
-                {
-                    "@type": "Question",
-                    "name": format!("Is it safe to connect my {exchange_name} account?"),
-                    "acceptedAnswer": { "@type": "Answer", "text": "Use trade-only credentials, disable withdrawals, apply the smallest permissions required, and test in paper mode first. Never share a wallet seed phrase or private key." }
-                },
-                {
-                    "@type": "Question",
-                    "name": format!("What should I check before trading {asset_name}?"),
-                    "acceptedAnswer": { "@type": "Answer", "text": "Check liquidity, spread, fees, market availability, network costs where relevant, and the strategy's historical drawdown. Backtests are hypothetical and do not predict future results." }
-                }
-            ]
-        }
-    });
-    serde_json::to_string_pretty(&schema).unwrap_or_default()
+    let items: Vec<_> = trail
+        .iter()
+        .enumerate()
+        .map(|(index, (name, path))| {
+            json!({
+                "@type": "ListItem",
+                "position": index + 1,
+                "name": name,
+                "item": absolute_url(&base, path),
+            })
+        })
+        .collect();
+    json!({ "@type": "BreadcrumbList", "itemListElement": items })
 }
 
-fn comparison_landing_schema(lang: Language, competitor: &str, seo: &SeoContent) -> String {
+fn faq_entry(question: String, answer: String) -> serde_json::Value {
+    json!({
+        "@type": "Question",
+        "name": question,
+        "acceptedAnswer": { "@type": "Answer", "text": answer },
+    })
+}
+
+fn landing_page_schema(
+    lang: Language,
+    seo: &SeoContent,
+    about: Vec<serde_json::Value>,
+    trail: &[(String, String)],
+    faqs: Vec<serde_json::Value>,
+) -> String {
     let base = site_url();
-    let name = if competitor == "3commas" {
-        "3Commas".to_string()
-    } else {
-        seo_title_case(competitor)
-    };
-    let schema = json!({
+    let mut schema = json!({
         "@context": "https://schema.org",
         "@type": "WebPage",
         "name": seo.title,
         "description": seo.description,
         "url": absolute_url(&base, &seo.path),
         "inLanguage": lang.hreflang(),
-        "about": [
-            { "@type": "SoftwareApplication", "name": SITE_NAME, "applicationCategory": "FinanceApplication" },
-            { "@type": "SoftwareApplication", "name": name, "applicationCategory": "FinanceApplication" }
-        ],
-        "mainEntity": {
-            "@type": "FAQPage",
-            "mainEntity": [
-                {
-                    "@type": "Question",
-                    "name": "Which platform is better for testing strategies?",
-                    "acceptedAnswer": { "@type": "Answer", "text": "Compare reproducible backtests, paper trading, clear assumptions, and risk controls. Verify each provider's current implementation and supported markets." }
-                },
-                {
-                    "@type": "Question",
-                    "name": "How should I compare exchange connections?",
-                    "acceptedAnswer": { "@type": "Answer", "text": "Compare exchanges, regions, order types, API permissions, fees, latency expectations, and failure handling—not just the number of integrations advertised." }
-                }
-            ]
-        }
+        "isPartOf": { "@type": "WebSite", "name": SITE_NAME, "url": absolute_url(&base, "/") },
+        "breadcrumb": breadcrumb_list(trail),
     });
+    if !about.is_empty() {
+        schema["about"] = json!(about);
+    }
+    if !faqs.is_empty() {
+        schema["mainEntity"] = json!({ "@type": "FAQPage", "mainEntity": faqs });
+    }
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
 
-fn seo_title_case(value: &str) -> String {
-    value
-        .split('-')
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+fn trade_trail(lang: Language) -> (String, String) {
+    ("Trade".to_string(), format!("/{}/trade/", lang.as_path()))
 }
 
-fn seo_exchange_name(value: &str) -> String {
-    match value {
-        "okx" => "OKX".to_string(),
-        "mexc" => "MEXC".to_string(),
-        "gate-io" => "Gate.io".to_string(),
-        "crypto-com" => "Crypto.com".to_string(),
-        _ => seo_title_case(value),
-    }
+fn trade_hub_schema(lang: Language, seo: &SeoContent) -> String {
+    landing_page_schema(
+        lang,
+        seo,
+        vec![json!({ "@type": "Thing", "name": "Automated cryptocurrency trading" })],
+        &[trade_trail(lang)],
+        Vec::new(),
+    )
+}
+
+fn trade_asset_schema(lang: Language, asset: &Asset, seo: &SeoContent) -> String {
+    let symbol = asset.symbol;
+    let name = asset.name;
+    landing_page_schema(
+        lang,
+        seo,
+        vec![
+            json!({ "@type": "Thing", "name": format!("{name} ({symbol})"), "alternateName": symbol }),
+            json!({ "@type": "Thing", "name": format!("{symbol} automated trading") }),
+        ],
+        &[
+            trade_trail(lang),
+            (
+                format!("{symbol}"),
+                format!("/{}/trade/{}/", lang.as_path(), asset.slug),
+            ),
+        ],
+        asset_faqs(lang, asset)
+            .into_iter()
+            .map(|(question, answer)| faq_entry(question, answer))
+            .collect(),
+    )
+}
+
+fn trade_venue_schema(lang: Language, venue: &Venue, seo: &SeoContent) -> String {
+    let name = venue.name;
+    landing_page_schema(
+        lang,
+        seo,
+        vec![
+            json!({ "@type": "Organization", "name": name, "url": venue.docs_url }),
+            json!({ "@type": "Thing", "name": format!("{name} automated trading") }),
+        ],
+        &[
+            ("Trade".to_string(), format!("/{}/trade/", lang.as_path())),
+            (
+                name.to_string(),
+                format!("/{}/trade-on/{}/", lang.as_path(), venue.slug),
+            ),
+        ],
+        venue_faqs(lang, venue)
+            .into_iter()
+            .map(|(question, answer)| faq_entry(question, answer))
+            .collect(),
+    )
+}
+
+fn trade_cross_schema(lang: Language, asset: &Asset, venue: &Venue, seo: &SeoContent) -> String {
+    let symbol = asset.symbol;
+    let venue_name = venue.name;
+    landing_page_schema(
+        lang,
+        seo,
+        vec![
+            json!({ "@type": "Thing", "name": format!("{} ({symbol})", asset.name), "alternateName": symbol }),
+            json!({ "@type": "Organization", "name": venue_name, "url": venue.docs_url }),
+        ],
+        &[
+            trade_trail(lang),
+            (
+                symbol.to_string(),
+                format!("/{}/trade/{}/", lang.as_path(), asset.slug),
+            ),
+            (
+                format!("{symbol} on {venue_name}"),
+                format!("/{}/trade/{}/{}/", lang.as_path(), asset.slug, venue.slug),
+            ),
+        ],
+        cross_faqs(lang, asset, venue)
+            .into_iter()
+            .map(|(question, answer)| faq_entry(question, answer))
+            .collect(),
+    )
+}
+
+fn compare_hub_schema(lang: Language, seo: &SeoContent) -> String {
+    landing_page_schema(
+        lang,
+        seo,
+        vec![json!({
+            "@type": "SoftwareApplication",
+            "name": SITE_NAME,
+            "applicationCategory": "FinanceApplication",
+        })],
+        &[(
+            "Compare".to_string(),
+            format!("/{}/compare/", lang.as_path()),
+        )],
+        Vec::new(),
+    )
+}
+
+fn comparison_landing_schema(lang: Language, competitor: &Competitor, seo: &SeoContent) -> String {
+    let base = site_url();
+    let name = competitor.name;
+    landing_page_schema(
+        lang,
+        seo,
+        vec![
+            json!({
+                "@type": "SoftwareApplication",
+                "name": SITE_NAME,
+                "applicationCategory": "FinanceApplication",
+                "url": absolute_url(&base, "/"),
+            }),
+            json!({
+                "@type": "SoftwareApplication",
+                "name": name,
+                "applicationCategory": "FinanceApplication",
+                "url": competitor.url,
+            }),
+        ],
+        &[
+            ("Compare".to_string(), format!("/{}/compare/", lang.as_path())),
+            (
+                format!("vs {name}"),
+                format!("/{}/compare/{}/", lang.as_path(), competitor.slug),
+            ),
+        ],
+        comparison_faqs(competitor)
+            .into_iter()
+            .map(|(question, answer)| faq_entry(question, answer))
+            .collect(),
+    )
 }
 
 fn blog_post_schema(lang: Language, post: &epochalquant_frontend::pages::blog::BlogPost) -> String {
