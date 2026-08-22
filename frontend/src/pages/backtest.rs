@@ -228,7 +228,11 @@ pub fn BacktestPage(lang: Language) -> Element {
     let beginner_on = *beginner.read();
 
     rsx! {
-        main { style: "max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { style: "max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
             MetricsGlossaryModal { lang: language, open: glossary_open }
 
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",

@@ -420,7 +420,11 @@ pub fn ScannerPage(lang: Language) -> Element {
     let uni = universe.read();
 
     rsx! {
-        main { style: "max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { style: "max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
             div { style: "margin-bottom: 1.25rem;",
                 span { style: "display:inline-block; padding:0.25rem 0.65rem; border:1px solid rgba(96,165,250,0.45); color:#bfdbfe; border-radius:999px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.04em;",
                     "Market scanner" }

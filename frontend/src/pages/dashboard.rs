@@ -5659,6 +5659,14 @@ pub fn DashboardPage(lang: Language) -> Element {
                 }
             }
         }
+    } else if workspace_key == "markets" {
+        // Everything the platform can measure about a market that is not a bot.
+        // Hosted as one workspace tab with its own sub-tabs rather than five
+        // more tabs up here: the tab strip is already at the width a phone can
+        // hold, and these five belong together.
+        rsx! {
+            crate::components::market_workspace::MarketWorkspace {}
+        }
     } else if workspace_key == "strategies" {
         rsx! {
             div {
@@ -9168,7 +9176,11 @@ pub fn DashboardPage(lang: Language) -> Element {
         if !*auth_checked.read() && username.read().trim().is_empty() {
             return rsx! {
                 div { class: "dashboard-page",
-                    main { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
+                    // The `main` landmark is owned by AppShell (app.rs), which renders it once
+                    // around the router Outlet and uses it as the skip-link target. A second
+                    // `main` here would nest the element (invalid HTML) and give the document
+                    // two `main` landmarks. This keeps the layout, drops the duplicate role.
+                    div { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
                         div { class: "container", style: "text-align: center;",
                             div { style: "color: var(--text-light); font-weight: 700; font-size: 1.1rem;", { t(language, "dashboard.session.checking") } }
                             div { style: "color: var(--text-muted); margin-top: 0.5rem;", { t(language, "dashboard.session.requires_login") } }
@@ -9181,7 +9193,11 @@ pub fn DashboardPage(lang: Language) -> Element {
         if *auth_checked.read() && username.read().trim().is_empty() {
             return rsx! {
                 div { class: "dashboard-page",
-                    main { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
+                    // The `main` landmark is owned by AppShell (app.rs), which renders it once
+                    // around the router Outlet and uses it as the skip-link target. A second
+                    // `main` here would nest the element (invalid HTML) and give the document
+                    // two `main` landmarks. This keeps the layout, drops the duplicate role.
+                    div { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
                         div { class: "container", style: "text-align: center;",
                             div { style: "color: var(--text-light); font-weight: 700; font-size: 1.1rem;", { t(language, "dashboard.redirecting") } }
                             div { style: "color: var(--text-muted); margin-top: 0.5rem;", { t(language, "dashboard.redirecting_helper") } }
@@ -9544,6 +9560,15 @@ pub fn DashboardPage(lang: Language) -> Element {
                             onclick: move |_| active_workspace.set("build".to_string()),
                             i { class: "fas fa-hammer", style: "margin-right: 0.45rem; opacity: 0.85;" }
                             { t(language, "dashboard.workspace.builder") }
+                        }
+                        button {
+                            r#type: "button",
+                            role: "tab",
+                            "aria-selected": workspace_key == "markets",
+                            class: if workspace_key == "markets" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("markets".to_string()),
+                            i { class: "fas fa-chart-area", style: "margin-right: 0.45rem; opacity: 0.85;" }
+                            "Markets"
                         }
                         // Strategies workspace tab temporarily hidden (panel code still present).
                         // button {

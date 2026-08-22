@@ -232,6 +232,15 @@ enum TokenUse {
     Refresh,
 }
 
+/// Subscription tiers, numbered to match the canonical scheme in the bot
+/// backend (`EpochalQuant_Bot/src/security/auth.rs::UserTier`) and the tier
+/// integers the payment writers persist to `users.tier`
+/// (`stripe_payment::get_tier_price`, `crypto_payment::tier_number_from_key`).
+///
+/// This enum is serialized into the `tier` JWT claim that the bot backend
+/// validates and gates entitlements on, so the two MUST agree: a mismatch here
+/// silently grants or revokes paid features. Fund is 5 and Enterprise is 6 —
+/// do not renumber to close a gap, or existing `users.tier` rows change meaning.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 enum UserTier {
     Free,
@@ -239,17 +248,20 @@ enum UserTier {
     Pro,
     Advanced,
     VIP,
+    Fund,
     Enterprise,
 }
 
 impl UserTier {
     fn from_i32(tier: i32) -> Self {
         match tier {
+            0 => UserTier::Free,
             1 => UserTier::Basic,
             2 => UserTier::Pro,
             3 => UserTier::Advanced,
             4 => UserTier::VIP,
-            5 => UserTier::Enterprise,
+            5 => UserTier::Fund,
+            6 => UserTier::Enterprise,
             _ => UserTier::Free,
         }
     }
@@ -261,6 +273,7 @@ impl UserTier {
             "pro" => UserTier::Pro,
             "advanced" => UserTier::Advanced,
             "vip" => UserTier::VIP,
+            "fund" => UserTier::Fund,
             "enterprise" => UserTier::Enterprise,
             _ => UserTier::Free,
         }
@@ -273,8 +286,41 @@ impl UserTier {
             UserTier::Pro => 2,
             UserTier::Advanced => 3,
             UserTier::VIP => 4,
-            UserTier::Enterprise => 5,
+            UserTier::Fund => 5,
+            UserTier::Enterprise => 6,
         }
+    }
+}
+
+#[cfg(test)]
+mod tier_tests {
+    use super::UserTier;
+
+    /// The tier integers persisted by the payment writers must survive a
+    /// round trip through the JWT-claim enum unchanged. Before this was
+    /// enforced, `users.tier = 5` (Fund) minted an `Enterprise` claim and
+    /// `tier = 6` (Enterprise) fell through to `Free`, locking paying
+    /// Enterprise customers out of the bot backend entirely.
+    #[test]
+    fn tier_ints_round_trip() {
+        for tier in 0..=6 {
+            assert_eq!(UserTier::from_i32(tier).as_i32(), tier, "tier {tier} did not round trip");
+        }
+    }
+
+    #[test]
+    fn fund_and_enterprise_are_distinct_and_canonical() {
+        assert_eq!(UserTier::from_i32(5).as_i32(), 5);
+        assert_eq!(UserTier::from_i32(6).as_i32(), 6);
+        assert_eq!(UserTier::from_str("fund").as_i32(), 5);
+        assert_eq!(UserTier::from_str("enterprise").as_i32(), 6);
+    }
+
+    #[test]
+    fn unknown_tiers_fall_back_to_free_not_a_paid_tier() {
+        assert_eq!(UserTier::from_i32(7).as_i32(), 0);
+        assert_eq!(UserTier::from_i32(-1).as_i32(), 0);
+        assert_eq!(UserTier::from_str("nonsense").as_i32(), 0);
     }
 }
 

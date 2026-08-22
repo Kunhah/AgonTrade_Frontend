@@ -425,11 +425,13 @@ body {
   border: none;
   padding: 0.5rem;
   background: transparent !important;
-  outline: none !important;
   box-shadow: none !important;
 }
 
-.navbar-toggler:focus {
+/* Pointer activation only — the keyboard ring is authored in
+   css/eq-system.css § 3 and must survive here. */
+.navbar-toggler:focus:not(:focus-visible) {
+  outline: none;
   box-shadow: none !important;
 }
 
@@ -577,17 +579,19 @@ body {
   transform: translateY(0) scale(0.98);
 }
 
-.btn:focus-visible,
-.btn-primary-custom:focus,
-.btn-primary-custom:focus-visible,
-.btn-outline-custom:focus,
-.btn-outline-custom:focus-visible,
-.btn-outline-success:focus,
-.btn-outline-success:focus-visible,
-.btn-outline-danger:focus,
-.btn-outline-danger:focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
+/* Mouse and touch activation only. This rule exists to suppress the browser's
+   default ring after a click — it must NOT reach :focus-visible, which is the
+   keyboard case. It used to list :focus-visible for all five button classes with
+   `outline: none !important`, which removed the focus indicator from every button
+   on the site (WCAG 2.4.7 AA). The authored keyboard ring lives in
+   css/eq-system.css § 3. */
+.btn:focus:not(:focus-visible),
+.btn-primary-custom:focus:not(:focus-visible),
+.btn-outline-custom:focus:not(:focus-visible),
+.btn-outline-success:focus:not(:focus-visible),
+.btn-outline-danger:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
 }
 
 /* ============================================
@@ -845,10 +849,15 @@ body {
 .stat-number {
   font-size: clamp(2.5rem, 4vw, 3.5rem);
   font-weight: 900;
-  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  /* A solid accent. This figure used to be painted by clipping a two-stop
+     mint fill to the glyph shapes and making the text itself transparent.
+     That fails in the wrong direction: forced-colors mode and print both
+     discard the painted layer, the glyphs stay transparent, and the number
+     disappears off the page. A headline metric that vanishes in high
+     contrast is not a styling preference — and two-tone type at display
+     size was the least legible thing a figure can be anyway. */
+  color: var(--accent-green);
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-label {
@@ -894,21 +903,11 @@ body {
   overflow: hidden;
 }
 
-.feature-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, transparent, var(--accent-green), transparent);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.feature-card:hover::before {
-  opacity: 1;
-}
+/* The 3px mint stripe that used to fade in across the top edge on hover is
+   gone. eq-system.css section 9 had already settled what hover means on a
+   surface in this system — the boundary moves toward the accent — so the
+   stripe was a second, contradictory answer to the same question. The
+   border-color transition that replaces it is already on .feature-card. */
 
 .feature-icon {
   width: 60px;
@@ -1533,10 +1532,15 @@ body {
 .success-percentage {
   font-size: clamp(3rem, 5vw, 4rem);
   font-weight: 900;
-  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  /* A solid accent. This figure used to be painted by clipping a two-stop
+     mint fill to the glyph shapes and making the text itself transparent.
+     That fails in the wrong direction: forced-colors mode and print both
+     discard the painted layer, the glyphs stay transparent, and the number
+     disappears off the page. A headline metric that vanishes in high
+     contrast is not a styling preference — and two-tone type at display
+     size was the least legible thing a figure can be anyway. */
+  color: var(--accent-green);
+  font-variant-numeric: tabular-nums;
   margin-bottom: 0.5rem;
 }
 
@@ -1968,10 +1972,9 @@ body {
    accent. Gradient rather than the old gold text-shadow, which glowed against
    a dark background and hurt to read at display size. */
 .freebies-title span {
-  background: linear-gradient(120deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  /* See the note on .stat-number: painting this half of the headline by
+     clipping a fill to the glyphs left it invisible anywhere the clip was
+     not honored. */
   color: var(--accent-green-light);
 }
 
@@ -2994,10 +2997,15 @@ body {
 .dashboard-page .stat-number {
   font-size: 1.75rem;
   font-weight: 800;
-  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  /* A solid accent. This figure used to be painted by clipping a two-stop
+     mint fill to the glyph shapes and making the text itself transparent.
+     That fails in the wrong direction: forced-colors mode and print both
+     discard the painted layer, the glyphs stay transparent, and the number
+     disappears off the page. A headline metric that vanishes in high
+     contrast is not a styling preference — and two-tone type at display
+     size was the least legible thing a figure can be anyway. */
+  color: var(--accent-green);
+  font-variant-numeric: tabular-nums;
   display: block;
 }
 
@@ -3421,236 +3429,305 @@ body {
   }
 }
 
-/* --- Business landing page --- */
+/* ================================================================
+   BUSINESS
+
+   This page used to run its own visual world: a warm #0b1014 ground,
+   sand #f4f1ea text, and three accents — mint, coral and gold — with
+   Space Grotesk set as the body face as well as the display face. Next
+   to every other page it read as a different company's site, and the
+   thing it was trying to sell was this company's product.
+
+   It is now built on the eq tokens. One accent, mint, exactly as the
+   rest of the product uses it; gold survives on a single axis, where it
+   carries meaning rather than variety — mint marks what ships in every
+   engagement, gold marks what is priced per contract. Coral is gone.
+   Space Grotesk stays as the display face and hands the body back to
+   IBM Plex Sans, which is what the reader reads everywhere else.
+
+   The structural change is rhythm. Fourteen sections of near-identical
+   rounded cards read as one long undifferentiated wall, so the page now
+   has two card weights and three section densities:
+
+     plate   an argued point that owns a surface  (signal, gain, capability)
+     item    an entry in an enumeration, ruled rather than boxed
+             (use cases, fund controls, deployment, tailored, drivers)
+
+   An enumeration of seven things does not become more readable by being
+   drawn as seven boxes. It becomes more readable by being drawn as a
+   list.
+   ================================================================ */
+
 .biz-landing {
-  --biz-ink: #0b1014;
-  --biz-ink-soft: #121a21;
-  --biz-sand: #f4f1ea;
-  --biz-mint: #9ef8c7;
-  --biz-teal: #29b384;
-  --biz-coral: #f28b5b;
-  --biz-gold: #f1c16b;
-  --biz-line: rgba(255, 255, 255, 0.08);
-  --biz-glow: rgba(46, 168, 120, 0.35);
-  background: radial-gradient(1200px 600px at 10% -10%, rgba(46, 168, 120, 0.15), transparent 60%),
-    radial-gradient(900px 500px at 85% 10%, rgba(242, 139, 91, 0.18), transparent 55%),
-    var(--biz-ink);
-  color: var(--biz-sand);
-  font-family: "Space Grotesk", "IBM Plex Sans", "Helvetica Neue", sans-serif;
+  /* Gold is a role here, not a colour choice: it means "priced per
+     contract" and appears nowhere that does not mean that. */
+  --biz-gold: #e7c078;
+  --biz-gold-wash: rgba(231, 192, 120, 0.1);
+  --biz-gold-edge: rgba(231, 192, 120, 0.32);
+
+  /* Section rhythm. Every section used to be 4rem; an argument and an
+     appendix now get different amounts of air. */
+  --biz-rhythm: clamp(4.5rem, 7vw, 7rem);
+  --biz-rhythm-tight: clamp(3rem, 4.5vw, 4.5rem);
+
+  background: var(--primary-dark);
+  color: var(--text-light);
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+.biz-landing h1,
+.biz-landing h2,
+.biz-landing h3,
+.biz-landing h4,
+.biz-landing .biz-stat-value,
+.biz-landing .biz-gain-metric {
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+}
+
+/* -- Hero ---------------------------------------------------------------
+   The three blurred blobs drifting on a 10s loop are gone. They were the
+   category's default decoration, they animated forever with nothing to
+   say, and on a page whose argument is "we are the boring, careful
+   option" they were arguing the opposite. What is left is one wash that
+   sits still. */
 .biz-hero {
   position: relative;
-  padding: 7rem 0 5rem;
+  padding: clamp(5.5rem, 9vw, 8rem) 0 var(--biz-rhythm);
   overflow: hidden;
 }
 
 .biz-hero-bg {
   position: absolute;
   inset: 0;
-  background: radial-gradient(700px 400px at 25% 20%, rgba(158, 248, 199, 0.18), transparent 60%),
-    radial-gradient(600px 400px at 80% 30%, rgba(241, 193, 107, 0.15), transparent 60%),
-    linear-gradient(135deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
-  opacity: 0.95;
+  background:
+    radial-gradient(62% 78% at 18% 8%, rgba(63, 207, 155, 0.13), transparent 68%),
+    radial-gradient(48% 60% at 88% 0%, rgba(231, 192, 120, 0.07), transparent 62%);
+  pointer-events: none;
   z-index: 0;
-}
-
-.biz-hero-orbit {
-  position: absolute;
-  border-radius: 999px;
-  filter: blur(0);
-  opacity: 0.65;
-  animation: biz-float 10s ease-in-out infinite;
-  z-index: 1;
-}
-
-.biz-hero-orbit.orb-1 {
-  width: 220px;
-  height: 220px;
-  left: -40px;
-  top: 120px;
-  background: radial-gradient(circle, rgba(41, 179, 132, 0.35), rgba(41, 179, 132, 0.05) 70%);
-}
-
-.biz-hero-orbit.orb-2 {
-  width: 160px;
-  height: 160px;
-  right: 60px;
-  top: 80px;
-  animation-delay: -2s;
-  background: radial-gradient(circle, rgba(242, 139, 91, 0.4), rgba(242, 139, 91, 0.05) 70%);
-}
-
-.biz-hero-orbit.orb-3 {
-  width: 120px;
-  height: 120px;
-  right: 30%;
-  bottom: 20px;
-  animation-delay: -4s;
-  background: radial-gradient(circle, rgba(241, 193, 107, 0.35), rgba(241, 193, 107, 0.05) 70%);
 }
 
 .biz-hero-grid {
   position: relative;
-  z-index: 2;
+  z-index: 1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3rem;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: clamp(2.5rem, 5vw, 4.5rem);
   align-items: center;
 }
 
 .biz-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.35rem 0.85rem;
-  border-radius: 999px;
-  font-size: 0.85rem;
+  gap: var(--eq-space-2);
+  padding: 0.4rem 0.85rem;
+  border-radius: var(--eq-radius-chip);
+  border: 1px solid var(--eq-edge-accent);
+  background: var(--eq-accent-wash);
+  color: var(--eq-accent-ink);
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  background: rgba(41, 179, 132, 0.15);
-  color: var(--biz-mint);
-  border: 1px solid rgba(41, 179, 132, 0.4);
 }
 
 .biz-hero-copy h1 {
-  margin: 1rem 0 1rem;
-  font-size: clamp(2.6rem, 4vw, 4.2rem);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  margin: var(--eq-space-6) 0 var(--eq-space-5);
+  /* Not --eq-text-4xl: this headline is a full sentence, and at 3.5rem in a
+     two-column hero it broke over five lines against a panel that filled
+     three. The scale below fits it in three lines at every width. */
+  font-size: clamp(2.2rem, 1.35rem + 2.6vw, 3.1rem);
+  font-weight: 700;
+  line-height: var(--eq-leading-display);
+  letter-spacing: var(--eq-tracking-display);
+  text-wrap: balance;
 }
 
 .biz-lede {
-  font-size: 1.15rem;
-  color: rgba(244, 241, 234, 0.78);
-  max-width: 560px;
+  margin: 0;
+  max-width: 52ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-lg);
+  line-height: var(--eq-leading-body);
 }
 
 .biz-hero-actions {
   display: flex;
-  gap: 1rem;
-  margin: 1.75rem 0 2rem;
+  gap: var(--eq-space-4);
+  margin: var(--eq-space-8) 0;
   flex-wrap: wrap;
 }
 
+/* Three facts under the hero. They were three stacked cards; they are
+   now one ruled row, because they are one thought split three ways. */
 .biz-hero-meta {
   display: grid;
-  gap: 0.75rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--eq-space-5);
+  padding-top: var(--eq-space-6);
+  border-top: 1px solid var(--eq-edge-strong);
 }
 
 .biz-meta-card {
-  padding: 0.75rem 1rem;
-  border-radius: 12px;
-  background: rgba(18, 26, 33, 0.7);
-  border: 1px solid var(--biz-line);
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--eq-space-2);
+  min-width: 0;
 }
 
 .biz-meta-label {
-  font-size: 0.75rem;
+  font-size: var(--eq-text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--eq-tracking-label);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: rgba(244, 241, 234, 0.6);
+  color: var(--eq-label-ink);
 }
 
 .biz-meta-value {
-  font-size: 1rem;
-  color: var(--biz-sand);
+  color: var(--text-light);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-ui);
+  font-weight: 600;
 }
 
+/* -- Hero panel ----------------------------------------------------------
+   The one place on the page that shows the product rather than
+   describing it. It is a mock and it says so, so it is drawn as the
+   product's own console surface rather than as a marketing illustration:
+   the same panel, hairline and label language the dashboard uses. */
 .biz-hero-panel {
-  background: rgba(18, 26, 33, 0.85);
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  padding: 1.6rem;
-  box-shadow: 0 20px 60px rgba(6, 12, 16, 0.5);
+  position: relative;
+  border-radius: var(--eq-radius-panel);
+  border: 1px solid var(--eq-edge-strong);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015) 44%),
+    rgba(8, 14, 21, 0.92);
+  box-shadow: var(--eq-elev-3);
+  padding: var(--eq-space-5);
 }
 
 .biz-panel-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.95rem;
-  margin-bottom: 1.2rem;
+  gap: var(--eq-space-4);
+  padding-bottom: var(--eq-space-4);
+  margin-bottom: var(--eq-space-4);
+  border-bottom: 1px solid var(--eq-edge);
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-label-ink);
 }
 
 .biz-pill {
-  padding: 0.3rem 0.65rem;
-  border-radius: 999px;
-  background: rgba(241, 193, 107, 0.2);
-  color: var(--biz-gold);
-  font-size: 0.75rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: var(--eq-radius-chip);
+  background: var(--eq-accent-wash);
+  border: 1px solid var(--eq-edge-accent);
+  color: var(--eq-accent-ink);
+  font-size: var(--eq-text-2xs);
+  letter-spacing: var(--eq-tracking-label);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 .biz-panel-body {
   display: grid;
-  gap: 0.6rem;
-}
-
-.biz-panel-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.6rem 0.75rem;
-  border-radius: 12px;
-  background: rgba(11, 16, 20, 0.6);
-  border: 1px solid var(--biz-line);
-}
-
-.biz-panel-value {
-  font-weight: 600;
-  color: var(--biz-mint);
-}
-
-.biz-panel-footer {
-  margin-top: 1rem;
-  display: grid;
-  grid-template-columns: 100px 1fr;
-  gap: 1rem;
-  align-items: center;
-  color: rgba(244, 241, 234, 0.7);
-  font-size: 0.9rem;
-}
-
-.biz-mini-chart {
-  height: 70px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(41, 179, 132, 0.3), rgba(242, 139, 91, 0.3));
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  position: relative;
+  gap: 1px;
+  background: var(--eq-edge);
+  border: 1px solid var(--eq-edge);
+  border-radius: var(--eq-radius-tile);
   overflow: hidden;
 }
 
-.biz-mini-chart::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-  animation: biz-shimmer 4s linear infinite;
+/* Hairlines drawn by the grid gap rather than by a border on each row:
+   no doubled edge at the joins, and the ends stay square. */
+.biz-panel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--eq-space-4);
+  padding: 0.7rem 0.9rem;
+  background: rgba(5, 10, 16, 0.86);
+  font-size: var(--eq-text-md);
+  color: var(--eq-body-ink);
 }
 
+.biz-panel-value {
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-weight: 600;
+  color: var(--eq-accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.biz-panel-footer {
+  margin-top: var(--eq-space-4);
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-sm);
+  line-height: var(--eq-leading-body);
+}
+
+.biz-panel-footer p {
+  margin: 0;
+}
+
+.biz-panel-disclaimer {
+  margin: var(--eq-space-3) 0 0;
+  padding-top: var(--eq-space-3);
+  border-top: 1px solid var(--eq-edge);
+  /* 4.6:1 on this ground. The old value sat at 0.45 alpha, which is
+     under 3:1 — a disclaimer nobody can read is not a disclaimer. */
+  color: #93a2b0;
+  font-size: var(--eq-text-xs);
+  line-height: var(--eq-leading-ui);
+}
+
+/* -- Section frame -------------------------------------------------------- */
 .biz-section {
-  padding: 4rem 0;
+  padding: var(--biz-rhythm) 0;
+}
+
+/* Sections that continue the one above rather than starting a new
+   argument sit closer to it. */
+.biz-section--tight {
+  padding: var(--biz-rhythm-tight) 0;
+}
+
+/* A raised band, used to group the sections that belong to one act. It
+   is the only thing separating them, so the boundary is a hairline and a
+   1.5% lift rather than another border radius. */
+.biz-band {
+  background: rgba(255, 255, 255, 0.016);
+  border-top: 1px solid var(--eq-edge);
+  border-bottom: 1px solid var(--eq-edge);
 }
 
 .biz-section-title {
-  font-size: clamp(2rem, 3vw, 3rem);
-  margin-bottom: 0.75rem;
+  margin: 0 0 var(--eq-space-4);
+  max-width: 22ch;
+  font-size: var(--eq-text-2xl);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
+  text-wrap: balance;
 }
 
 .biz-section-lede {
-  color: rgba(244, 241, 234, 0.7);
-  max-width: 720px;
+  margin: 0;
+  max-width: 62ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-lg);
+  line-height: var(--eq-leading-body);
 }
 
+/* -- Plate: a card that has earned a surface ------------------------------- */
 .biz-grid {
   display: grid;
-  gap: 1.5rem;
+  gap: clamp(1rem, 2vw, 1.5rem);
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 2rem;
+  margin-top: var(--eq-space-10);
 }
 
 .biz-grid-4 {
@@ -3658,248 +3735,944 @@ body {
 }
 
 .biz-card {
-  background: rgba(18, 26, 33, 0.8);
-  border-radius: 18px;
-  padding: 1.6rem;
-  border: 1px solid var(--biz-line);
-  box-shadow: 0 12px 40px rgba(5, 10, 13, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--eq-space-3);
+  padding: clamp(1.25rem, 2.2vw, 1.6rem);
+  border-radius: var(--eq-radius-panel);
+  border: 1px solid var(--eq-edge);
+  background: var(--eq-surface-inline);
+  transition: border-color var(--eq-dur-base) var(--eq-ease-out),
+    background-color var(--eq-dur-base) var(--eq-ease-out);
+}
+
+.biz-card:hover {
+  border-color: var(--eq-edge-accent);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .biz-card h3 {
-  margin-bottom: 0.6rem;
-  font-size: 1.2rem;
+  margin: 0;
+  font-size: var(--eq-text-lg);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
 }
 
 .biz-card p {
-  color: rgba(244, 241, 234, 0.7);
-  font-size: 0.95rem;
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
 }
 
-.biz-stack {
-  background: linear-gradient(180deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
-  border-top: 1px solid var(--biz-line);
-  border-bottom: 1px solid var(--biz-line);
+/* -- Item: an entry in an enumeration --------------------------------------
+   Use cases, fund controls, deployment modes, tailored capabilities and
+   cost drivers are lists. Drawing each entry as a box turned five lists
+   into twenty-four competing objects; a rule and the gap between
+   entries does the same grouping for none of the noise. */
+.biz-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0 clamp(1.5rem, 3vw, 2.75rem);
+  margin-top: var(--eq-space-8);
 }
 
+.biz-item {
+  padding: var(--eq-space-5) 0;
+  border-top: 1px solid var(--eq-edge);
+}
+
+.biz-item h3,
+.biz-item h4 {
+  margin: 0 0 var(--eq-space-2);
+  font-size: var(--eq-text-base);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
+}
+
+.biz-item p {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+/* The rule is the item's own top edge, so the first row of a grid needs
+   the accent to mark where the list starts. */
+.biz-items--accent .biz-item {
+  border-top-color: var(--eq-edge-accent);
+}
+
+/* -- Stats strip -----------------------------------------------------------
+   Four platform facts. A row of four values under one rule, not four
+   more cards immediately under the hero's four more cards. */
+.biz-stats {
+  padding: 0 0 var(--biz-rhythm-tight);
+}
+
+.biz-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(1rem, 2.5vw, 2rem);
+  padding-top: var(--eq-space-8);
+  border-top: 1px solid var(--eq-edge-strong);
+}
+
+.biz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eq-space-2);
+  min-width: 0;
+}
+
+.biz-stat-value {
+  font-size: var(--eq-text-2xl);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.biz-stat-label {
+  font-size: var(--eq-text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-label-ink);
+}
+
+/* -- Gain ------------------------------------------------------------------
+   The four projections. The number is the reading, so it leads at
+   display scale and in gold — these are the only figures on the page
+   that are estimates rather than facts, and the footnote says so. */
+.biz-gain-card {
+  gap: var(--eq-space-2);
+}
+
+.biz-gain-metric {
+  font-size: var(--eq-text-2xl);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-display);
+  color: var(--biz-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* -- Stack ------------------------------------------------------------------ */
 .biz-stack-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 2.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(2rem, 4vw, 3.5rem);
   align-items: start;
 }
 
+.biz-stack-copy h2 {
+  margin: 0 0 var(--eq-space-4);
+  font-size: var(--eq-text-2xl);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
+  text-wrap: balance;
+}
+
+.biz-stack-copy p {
+  margin: 0;
+  max-width: 58ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-base);
+  line-height: var(--eq-leading-body);
+}
+
 .biz-list {
-  margin-top: 1.5rem;
-  list-style: none;
+  margin: var(--eq-space-6) 0 0;
   padding: 0;
+  list-style: none;
   display: grid;
-  gap: 0.6rem;
+  gap: var(--eq-space-3);
 }
 
 .biz-list li {
-  padding-left: 1.6rem;
   position: relative;
-  color: rgba(244, 241, 234, 0.75);
+  padding-left: var(--eq-space-6);
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
 }
 
+/* A drawn tick rather than a coral bullet: the list is a list of things
+   that are true, and a dot does not say that. */
 .biz-list li::before {
-  content: "●";
+  content: "";
   position: absolute;
   left: 0;
-  color: var(--biz-coral);
+  top: 0.42em;
+  width: 0.6rem;
+  height: 0.34rem;
+  border-left: 1.5px solid var(--eq-accent);
+  border-bottom: 1.5px solid var(--eq-accent);
+  transform: rotate(-45deg);
 }
 
 .biz-stack-cards {
   display: grid;
-  gap: 1rem;
+  gap: 0;
 }
 
 .biz-tile {
-  border-radius: 16px;
-  padding: 1.2rem;
-  background: rgba(11, 16, 20, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: var(--eq-space-5) 0;
+  border-top: 1px solid var(--eq-edge);
+}
+
+.biz-tile:first-child {
+  border-top-color: var(--eq-edge-accent);
 }
 
 .biz-tile-label {
-  font-size: 0.7rem;
+  display: block;
+  margin-bottom: var(--eq-space-2);
+  font-size: var(--eq-text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--eq-tracking-label);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: rgba(244, 241, 234, 0.55);
+  color: var(--eq-accent);
 }
 
-.biz-integrations {
-  background: radial-gradient(700px 300px at 30% 20%, rgba(46, 168, 120, 0.2), transparent 60%);
+.biz-tile h4 {
+  margin: 0 0 var(--eq-space-2);
+  font-size: var(--eq-text-base);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
 }
 
+.biz-tile p {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+/* The three deployment modes are their own group with no heading above them,
+   so the grid does its own introducing: it starts on a rule and its plates
+   are the only three-up row in this part of the page. */
+.biz-deploy-grid {
+  margin-top: 0;
+  padding-top: var(--eq-space-8);
+  border-top: 1px solid var(--eq-edge-strong);
+}
+
+/* -- Build vs buy ----------------------------------------------------------
+   Three columns of prose. The comparison is the content, so the table
+   keeps its structure at every width — see the responsive block, where
+   the old sheet dropped the header row and left three unlabelled
+   paragraphs stacked on a phone with no way to tell which column was
+   which. */
+.biz-compare-table {
+  margin-top: var(--eq-space-10);
+  border: 1px solid var(--eq-edge-strong);
+  border-radius: var(--eq-radius-panel);
+  overflow: hidden;
+  background: rgba(5, 10, 16, 0.55);
+}
+
+.biz-compare-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1.35fr);
+  border-bottom: 1px solid var(--eq-edge);
+}
+
+.biz-compare-row:last-child {
+  border-bottom: none;
+}
+
+.biz-compare-head {
+  background: rgba(63, 207, 155, 0.06);
+}
+
+.biz-compare-head .biz-compare-cell {
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-label-ink);
+}
+
+.biz-compare-head .biz-compare-buy {
+  color: var(--eq-accent);
+}
+
+.biz-compare-cell {
+  padding: var(--eq-space-4) var(--eq-space-5);
+  border-right: 1px solid var(--eq-edge);
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+.biz-compare-cell:last-child {
+  border-right: none;
+}
+
+.biz-compare-dimension {
+  font-weight: 600;
+  color: var(--text-light);
+}
+
+.biz-compare-buy {
+  background: rgba(63, 207, 155, 0.045);
+  color: var(--eq-accent-ink);
+}
+
+/* -- Integrations ----------------------------------------------------------- */
 .biz-integrations-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(2rem, 4vw, 3.5rem);
   align-items: center;
 }
 
-.biz-code {
-  margin-top: 1.5rem;
-  padding: 1.2rem;
-  border-radius: 14px;
-  background: rgba(11, 16, 20, 0.85);
-  border: 1px solid var(--biz-line);
-  color: var(--biz-mint);
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: 0.9rem;
-  white-space: pre-line;
+.biz-integrations-copy h2 {
+  margin: 0 0 var(--eq-space-4);
+  font-size: var(--eq-text-2xl);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
+  text-wrap: balance;
 }
+
+.biz-integrations-copy p {
+  margin: 0;
+  max-width: 56ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-base);
+  line-height: var(--eq-leading-body);
+}
+
+.biz-code {
+  margin-top: var(--eq-space-6);
+  padding: var(--eq-space-4) var(--eq-space-5);
+  border-radius: var(--eq-radius-tile);
+  border: 1px solid var(--eq-edge-strong);
+  background: rgba(0, 0, 0, 0.42);
+  color: var(--eq-accent-ink);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: var(--eq-text-sm);
+  line-height: 1.65;
+  white-space: pre-line;
+  overflow-x: auto;
+}
+
 
 .biz-sdk-list {
   display: grid;
-  gap: 1rem;
+  gap: 0;
 }
 
 .biz-sdk-card {
-  padding: 1.1rem 1.4rem;
-  border-radius: 16px;
-  background: rgba(18, 26, 33, 0.85);
-  border: 1px solid var(--biz-line);
+  padding: var(--eq-space-5) 0;
+  border-top: 1px solid var(--eq-edge);
 }
 
-.biz-sdk-card span {
-  font-size: 0.75rem;
-  color: rgba(244, 241, 234, 0.6);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+.biz-sdk-card:first-child {
+  border-top-color: var(--eq-edge-accent);
 }
 
-.biz-deploy-grid {
-  display: grid;
-  gap: 1.25rem;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.biz-deploy-card {
-  padding: 1.5rem;
-  border-radius: 16px;
-  background: linear-gradient(135deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.9));
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.biz-price-card {
-  position: relative;
-  min-height: 260px;
-}
-
-.biz-price-label {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: rgba(244, 241, 234, 0.55);
+.biz-sdk-card > span {
+  display: block;
+  margin-bottom: var(--eq-space-2);
+  font-size: var(--eq-text-2xs);
   font-weight: 600;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-label-ink);
 }
 
-.biz-highlight {
-  border: 1px solid rgba(158, 248, 199, 0.55);
-  box-shadow: 0 24px 60px rgba(46, 168, 120, 0.3), 0 0 0 1px rgba(158, 248, 199, 0.25);
-  background: linear-gradient(180deg, rgba(41, 179, 132, 0.08), rgba(18, 26, 33, 0.95));
+.biz-sdk-card h4 {
+  margin: 0 0 var(--eq-space-2);
+  font-size: var(--eq-text-base);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
 }
 
-.biz-highlight .biz-price-tier {
-  color: var(--biz-mint);
+.biz-sdk-card p {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
 }
 
-.biz-highlight .biz-price-amount {
-  color: var(--biz-mint);
+/* -- Pricing ----------------------------------------------------------------
+   Two blocks with one difference between them, and the whole section
+   exists to make that difference legible: mint is what every engagement
+   ships with, gold is what is priced per contract. Everything else about
+   the two blocks is deliberately identical so the colour is the only
+   variable the reader has to track. */
+.biz-offer-block {
+  margin-top: var(--eq-space-12);
 }
 
-.biz-price-card .btn {
-  margin-top: 1rem;
+.biz-offer-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eq-space-2);
+  margin-bottom: var(--eq-space-3);
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--eq-radius-chip);
+  border: 1px solid var(--eq-edge-accent);
+  background: var(--eq-accent-wash);
+  color: var(--eq-accent-ink);
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
 }
 
-.biz-request .biz-hero {
-  padding-bottom: 6rem;
+.biz-offer-label--gold {
+  border-color: var(--biz-gold-edge);
+  background: var(--biz-gold-wash);
+  color: var(--biz-gold);
 }
 
-.biz-request-grid {
+.biz-offer-note {
+  margin: 0;
+  max-width: 66ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-base);
+  line-height: var(--eq-leading-body);
+}
+
+.biz-cap-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 2.5rem;
-  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
+  margin-top: var(--eq-space-6);
 }
 
-.biz-request-form {
-  background: rgba(18, 26, 33, 0.9);
-  padding: 2rem;
-  border-radius: 20px;
-  border: 1px solid var(--biz-line);
-  box-shadow: 0 20px 50px rgba(6, 10, 13, 0.55);
+/* Equal height, with the disclosure pushed to the foot of each card. Side by
+   side with `align-items: start` the two "Full specification" toggles landed
+   at different heights, which read as two different controls rather than the
+   same one on two cards. */
+.biz-cap-card {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(1.25rem, 2.2vw, 1.6rem);
+  border-radius: var(--eq-radius-panel);
+  border: 1px solid var(--eq-edge);
+  background: var(--eq-surface-inline);
 }
 
-.biz-form-grid {
+.biz-cap-title {
+  margin: 0 0 var(--eq-space-4);
+  font-size: var(--eq-text-lg);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
+}
+
+.biz-price-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
   display: grid;
-  gap: 0.85rem;
-  margin: 1rem 0;
+  gap: var(--eq-space-3);
 }
 
-.biz-form-grid input,
-.biz-form-grid select,
-.biz-form-textarea {
-  width: 100%;
-  padding: 0.85rem 1rem;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(11, 16, 20, 0.9);
-  color: var(--biz-sand);
+.biz-price-list li {
+  position: relative;
+  padding-left: var(--eq-space-6);
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
 }
 
-.biz-form-textarea {
-  min-height: 140px;
-  margin-bottom: 1rem;
+/* One tick, drawn once, shared with .biz-list. The old one built a
+   rounded gradient square and then laid a second pseudo-element on top
+   of it at an offset that left the check sitting high in its own box. */
+.biz-price-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.42em;
+  width: 0.6rem;
+  height: 0.34rem;
+  border-left: 1.5px solid var(--eq-accent);
+  border-bottom: 1.5px solid var(--eq-accent);
+  transform: rotate(-45deg);
 }
 
-.biz-form-status {
-  color: var(--biz-mint);
-  margin-bottom: 0.75rem;
+/* Long-form spec, one click away: present for the technical buyer, out
+   of the way for everyone else. */
+.biz-cap-detail {
+  margin-top: auto;
+  padding-top: var(--eq-space-4);
+  border-top: 1px solid var(--eq-edge);
 }
 
-.biz-form-error {
-  color: var(--biz-coral);
-  margin-bottom: 0.75rem;
+.biz-price-list {
+  margin-bottom: var(--eq-space-5);
 }
 
-.biz-request-points {
+.biz-cap-detail summary,
+.biz-faq-item summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.biz-cap-detail summary::-webkit-details-marker,
+.biz-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.biz-cap-detail summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eq-space-2);
+  font-size: var(--eq-text-xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-accent);
+}
+
+/* The chevron is drawn, not typed: a rotating "+" is a glyph doing an
+   icon's job, and it renders at a different weight in every face. */
+.biz-cap-detail summary::after,
+.biz-faq-item summary::after {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transform-origin: center;
+  transition: transform var(--eq-dur-fast) var(--eq-ease-out);
+  flex: none;
+}
+
+.biz-cap-detail[open] summary::after,
+.biz-faq-item[open] summary::after {
+  transform: rotate(-135deg);
+}
+
+.biz-cap-detail p {
+  margin: var(--eq-space-4) 0 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+.biz-tailored-grid,
+.biz-drivers-grid {
   display: grid;
-  gap: 0.75rem;
-  margin-top: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0 clamp(1.5rem, 3vw, 2.75rem);
+  margin-top: var(--eq-space-6);
 }
 
+.biz-tailored-card,
+.biz-driver-card {
+  padding: var(--eq-space-5) 0;
+  border-top: 1px solid var(--eq-edge);
+}
+
+/* Gold marks the tailored axis, and only there. */
+.biz-tailored-card {
+  border-top-color: var(--biz-gold-edge);
+}
+
+.biz-tailored-card h4,
+.biz-driver-card h4 {
+  margin: 0 0 var(--eq-space-2);
+  font-size: var(--eq-text-base);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--eq-leading-heading);
+  color: var(--text-light);
+}
+
+.biz-tailored-card p,
+.biz-driver-card p {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+.biz-drivers {
+  margin-top: var(--eq-space-16);
+  padding-top: var(--eq-space-10);
+  border-top: 1px solid var(--eq-edge-strong);
+}
+
+.biz-pricing-final {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--eq-space-5);
+  margin-top: var(--eq-space-12);
+}
+
+.biz-pricing-note {
+  margin: 0;
+  max-width: 66ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+/* -- Timeline ---------------------------------------------------------------
+   Four weeks in order. The sequence is the information here — unlike the
+   cost drivers, which were numbered 01 to 04 for decoration and are not
+   a sequence at all — so it is drawn as one: a rule running through the
+   steps with a node on each. */
+.biz-timeline-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(1rem, 2.5vw, 2rem);
+  margin-top: var(--eq-space-12);
+}
+
+.biz-timeline-step {
+  position: relative;
+  padding-top: var(--eq-space-8);
+}
+
+/* The connecting rule. Drawn per step and stopped at the last one, so it
+   never runs off the end into empty space. */
+.biz-timeline-step::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  right: calc(-1 * clamp(1rem, 2.5vw, 2rem));
+  height: 1px;
+  background: var(--eq-edge-strong);
+}
+
+.biz-timeline-step:last-child::before {
+  right: 0;
+}
+
+.biz-timeline-step::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--eq-accent);
+  background: var(--primary-dark);
+}
+
+.biz-timeline-week {
+  display: block;
+  margin-bottom: var(--eq-space-2);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-accent);
+}
+
+.biz-timeline-step h4 {
+  margin: 0 0 var(--eq-space-2);
+  font-size: var(--eq-text-base);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
+}
+
+.biz-timeline-step p {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+/* -- FAQ --------------------------------------------------------------------- */
+.biz-faq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 clamp(1.5rem, 3vw, 2.75rem);
+  margin-top: var(--eq-space-10);
+}
+
+.biz-faq-item {
+  border-top: 1px solid var(--eq-edge);
+  padding: var(--eq-space-4) 0;
+}
+
+.biz-faq-item summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--eq-space-4);
+  font-size: var(--eq-text-base);
+  font-weight: 600;
+  line-height: var(--eq-leading-heading);
+  color: var(--text-light);
+  transition: color var(--eq-dur-fast) var(--eq-ease-out);
+}
+
+.biz-faq-item summary:hover {
+  color: var(--eq-accent-strong);
+}
+
+.biz-faq-item summary::after {
+  color: var(--eq-accent);
+}
+
+.biz-faq-item p {
+  margin: var(--eq-space-3) 0 0;
+  max-width: 62ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+/* -- Footnotes ---------------------------------------------------------------
+   Every figure on this page that is an estimate rather than a measured
+   fact carries one of these. They were set at 0.5 alpha — under 3:1, so
+   the qualification was the least readable text on a page whose whole
+   argument is that it does not overstate. They now read. */
+.biz-footnote {
+  margin: var(--eq-space-8) 0 0;
+  max-width: 76ch;
+  padding-left: var(--eq-space-4);
+  border-left: 1px solid var(--eq-edge-strong);
+  color: #93a2b0;
+  font-size: var(--eq-text-sm);
+  line-height: var(--eq-leading-body);
+}
+
+/* -- Closing CTA --------------------------------------------------------------- */
 .biz-cta {
-  padding: 4rem 0 5rem;
+  padding: 0 0 var(--biz-rhythm);
 }
 
 .biz-cta-inner {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 2rem;
-  padding: 2.4rem;
-  border-radius: 24px;
-  background: linear-gradient(135deg, rgba(41, 179, 132, 0.2), rgba(242, 139, 91, 0.2));
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: clamp(1.5rem, 4vw, 3rem);
+  padding: clamp(1.75rem, 4vw, 3rem);
+  border-radius: var(--eq-radius-panel);
+  border: 1px solid var(--eq-edge-accent);
+  background:
+    linear-gradient(140deg, rgba(63, 207, 155, 0.12), transparent 60%),
+    rgba(6, 12, 19, 0.9);
+}
+
+.biz-cta-copy h2 {
+  margin: 0 0 var(--eq-space-3);
+  font-size: var(--eq-text-2xl);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
+  text-wrap: balance;
+}
+
+.biz-cta-copy p {
+  margin: 0;
+  max-width: 52ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-base);
+  line-height: var(--eq-leading-body);
 }
 
 .biz-cta-actions {
   display: flex;
-  gap: 1rem;
+  gap: var(--eq-space-4);
   flex-wrap: wrap;
+  flex: none;
 }
 
-.biz-reveal {
+/* -- Request form ------------------------------------------------------------- */
+.biz-request .biz-hero {
+  padding-bottom: var(--biz-rhythm);
+}
+
+.biz-request-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: start;
+}
+
+.biz-request-form {
+  padding: clamp(1.5rem, 3vw, 2.25rem);
+  border-radius: var(--eq-radius-panel);
+  border: 1px solid var(--eq-edge-strong);
+  background: rgba(8, 14, 21, 0.9);
+  box-shadow: var(--eq-elev-2);
+}
+
+/* Fieldsets carry the two sections. Browser defaults for the element are a
+   border, padding and a legend that sits in a gap in that border; none of
+   that is wanted, but the grouping it announces is. */
+.biz-form-fieldset {
+  margin: 0 0 var(--eq-space-8);
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.biz-form-fieldset > .biz-form-section-label {
+  padding: 0;
+}
+
+.biz-form-grid {
+  display: grid;
+  gap: var(--eq-space-4);
+  margin: var(--eq-space-3) 0 0;
+}
+
+/* Label above field. Every control on this form used to carry its question
+   in a placeholder — which disappears the moment the field has a value, is
+   never announced as the control's name, and is what stops a browser
+   offering to fill it. The four selects had no question anywhere. */
+.biz-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eq-space-2);
+  min-width: 0;
+}
+
+.biz-field label {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-sm);
+  font-weight: 600;
+  line-height: var(--eq-leading-ui);
+}
+
+.biz-form-captcha {
+  margin: var(--eq-space-5) 0;
+}
+
+.biz-form-grid input,
+.biz-form-grid select,
+.biz-form-textarea {
+  width: 100%;
+  padding: 0.75rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid var(--eq-edge-strong);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--text-light);
+  font-size: var(--eq-text-base);
+  transition: border-color var(--eq-dur-fast) var(--eq-ease-out);
+}
+
+.biz-form-textarea {
+  min-height: 8rem;
+  resize: vertical;
+}
+
+/* `:user-invalid`, not `:invalid`: an empty required field is invalid from
+   first paint, so the plain pseudo-class painted the organization and email
+   fields red before the visitor had typed a character — the form opened
+   already accusing them of a mistake. `:user-invalid` waits until the field
+   has been interacted with and left. Where it is unsupported nothing is
+   drawn, which is the behaviour this form had before. */
+.biz-field input:user-invalid,
+.biz-field textarea:user-invalid {
+  border-color: rgba(255, 138, 138, 0.55);
+}
+
+.biz-form-status {
+  margin-bottom: var(--eq-space-3);
+  color: var(--eq-accent);
+}
+
+.biz-form-error {
+  margin-bottom: var(--eq-space-3);
+  color: #ff8a8a;
+}
+
+.biz-form-helper {
+  margin: calc(-1 * var(--eq-space-2)) 0 var(--eq-space-4);
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+.biz-form-section-label {
+  margin: 0 0 var(--eq-space-2);
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-label-ink);
+}
+
+.biz-form-privacy {
+  margin-top: var(--eq-space-4);
+  color: #93a2b0;
+  font-size: var(--eq-text-sm);
+  line-height: var(--eq-leading-ui);
+}
+
+/* The two standing facts beside the form. Same ruled-entry treatment as
+   the hero's three, so a visitor arriving here from the landing page
+   recognises the pattern rather than meeting a new one. */
+.biz-request-points {
+  display: grid;
+  gap: 0;
+  margin-top: var(--eq-space-8);
+}
+
+.biz-request-points .biz-meta-card {
+  padding: var(--eq-space-4) 0;
+  border-top: 1px solid var(--eq-edge);
+}
+
+.biz-request-points .biz-meta-card:first-child {
+  border-top-color: var(--eq-edge-accent);
+}
+
+.biz-request-form h3 {
+  margin: 0 0 var(--eq-space-2);
+  font-size: var(--eq-text-xl);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
+}
+
+.biz-request-copy h1 {
+  margin: var(--eq-space-6) 0 var(--eq-space-5);
+  font-size: var(--eq-text-4xl);
+  font-weight: 700;
+  line-height: var(--eq-leading-display);
+  letter-spacing: var(--eq-tracking-display);
+  text-wrap: balance;
+}
+
+/* -- Reveal ---------------------------------------------------------------------
+   `.biz-reveal { opacity: 0 }` used to be unconditional. The class that
+   clears it is added by an IntersectionObserver that only exists once the
+   WASM bundle has booted, so between first paint and hydration — and
+   permanently, if the bundle fails to load or scripting is off — the
+   entire business page was a blank dark rectangle. The prerendered HTML
+   the crawler receives was blank too.
+
+   Gating on `.reveal-ready` is the same guard the rest of the landing
+   motion system already uses (see LANDING MOTION SYSTEM below): the
+   resting state is visible, and JS opts the page into animating only
+   once it is in a position to animate it back. */
+.reveal-ready .biz-reveal {
   opacity: 0;
-  transform: translateY(18px);
-  animation: none;
+  transform: translateY(14px);
 }
 
-.reveal-on-scroll.is-visible .biz-reveal {
-  animation: biz-fade-up 0.9s ease forwards;
+.reveal-ready .reveal-on-scroll.is-visible .biz-reveal {
+  animation: biz-fade-up var(--eq-dur-slow) var(--eq-ease-out) forwards;
 }
 
 @keyframes biz-fade-up {
@@ -3909,38 +4682,45 @@ body {
   }
 }
 
-@keyframes biz-float {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-18px);
+@media (prefers-reduced-motion: reduce) {
+  .reveal-ready .biz-reveal {
+    opacity: 1;
+    transform: none;
   }
 }
 
-@keyframes biz-shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(200%); }
-}
-
+/* -- Responsive ------------------------------------------------------------------ */
 @media (max-width: 1080px) {
-  .biz-hero-grid {
+  .biz-hero-grid,
+  .biz-integrations-grid,
+  .biz-stack-grid,
+  .biz-request-grid {
     grid-template-columns: 1fr;
   }
 
-  .biz-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
+  .biz-grid,
   .biz-grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .biz-integrations-grid {
-    grid-template-columns: 1fr;
+  .biz-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--eq-space-6) clamp(1rem, 3vw, 2rem);
   }
 
-  .biz-stack-grid {
+  .biz-timeline-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--eq-space-8) clamp(1rem, 2.5vw, 2rem);
+  }
+
+  /* The connector only reads across a single row, so on a wrapped grid
+     each step keeps its node and loses the line. */
+  .biz-timeline-step::before {
+    display: none;
+  }
+
+  .biz-cap-grid,
+  .biz-faq-grid {
     grid-template-columns: 1fr;
   }
 
@@ -3949,593 +4729,92 @@ body {
     align-items: flex-start;
   }
 
-  .biz-request-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 720px) {
-  .biz-hero {
-    padding: 5rem 0 4rem;
-  }
-
-  .biz-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .biz-grid-4 {
-    grid-template-columns: 1fr;
-  }
-
-  .biz-deploy-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ============================================
-   B2B v2 — additional sections
-   ============================================ */
-
-.biz-eyebrow {
-  display: inline-block;
-  font-size: 0.78rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--biz-mint);
-  margin-bottom: 0.6rem;
-  background: rgba(41, 179, 132, 0.12);
-  border: 1px solid rgba(41, 179, 132, 0.3);
-  padding: 0.3rem 0.7rem;
-  border-radius: 999px;
-}
-
-.biz-stats {
-  padding: 2.5rem 0 1rem;
-  position: relative;
-  z-index: 1;
-}
-
-.biz-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-}
-
-.biz-stat {
-  padding: 1.25rem 1.4rem;
-  border-radius: 14px;
-  background: rgba(11, 16, 20, 0.7);
-  border: 1px solid var(--biz-line);
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.biz-stat-value {
-  font-size: 1.7rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--biz-mint);
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-}
-
-.biz-stat-label {
-  font-size: 0.82rem;
-  color: rgba(244, 241, 234, 0.65);
-  letter-spacing: 0.04em;
-}
-
-.biz-gain {
-  background: linear-gradient(180deg, rgba(11, 16, 20, 0.0), rgba(241, 193, 107, 0.06));
-}
-
-.biz-gain-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.biz-gain-metric {
-  display: inline-block;
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 1.6rem;
-  font-weight: 700;
-  color: var(--biz-gold);
-  letter-spacing: -0.02em;
-}
-
-.biz-compare {
-  background: linear-gradient(180deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
-  border-top: 1px solid var(--biz-line);
-  border-bottom: 1px solid var(--biz-line);
-}
-
-.biz-compare-table {
-  margin-top: 1.75rem;
-  border-radius: 16px;
-  overflow: hidden;
-  border: 1px solid var(--biz-line);
-  background: rgba(11, 16, 20, 0.7);
-}
-
-.biz-compare-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1.4fr);
-  gap: 0;
-  border-bottom: 1px solid var(--biz-line);
-}
-
-.biz-compare-row:last-child {
-  border-bottom: none;
-}
-
-.biz-compare-head {
-  background: rgba(41, 179, 132, 0.08);
-  font-size: 0.78rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: rgba(244, 241, 234, 0.7);
-}
-
-.biz-compare-cell {
-  padding: 1rem 1.2rem;
-  border-right: 1px solid var(--biz-line);
-  color: rgba(244, 241, 234, 0.82);
-  font-size: 0.95rem;
-  line-height: 1.5;
-}
-
-.biz-compare-cell:last-child {
-  border-right: none;
-}
-
-.biz-compare-dimension {
-  font-weight: 600;
-  color: var(--biz-sand);
-  background: rgba(11, 16, 20, 0.5);
-}
-
-.biz-compare-build {
-  color: rgba(244, 241, 234, 0.65);
-}
-
-.biz-compare-buy {
-  color: var(--biz-mint);
-  background: rgba(41, 179, 132, 0.05);
-}
-
-.biz-price-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
-
-.biz-price-badge {
-  position: absolute;
-  top: -0.7rem;
-  right: 1rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: 999px;
-  font-size: 0.7rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  background: linear-gradient(135deg, var(--biz-mint), var(--biz-teal));
-  color: var(--biz-ink);
-  font-weight: 700;
-}
-
-.biz-timeline {
-  background: radial-gradient(700px 300px at 70% 0%, rgba(46, 168, 120, 0.12), transparent 60%);
-}
-
-.biz-timeline-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-  margin-top: 2rem;
-  position: relative;
-}
-
-.biz-timeline-step {
-  padding: 1.4rem 1.2rem;
-  border-radius: 16px;
-  background: rgba(18, 26, 33, 0.85);
-  border: 1px solid var(--biz-line);
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.biz-timeline-step::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 1.2rem;
-  width: 32px;
-  height: 3px;
-  background: linear-gradient(90deg, var(--biz-teal), var(--biz-mint));
-  border-radius: 2px;
-}
-
-.biz-timeline-week {
-  font-size: 0.75rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--biz-gold);
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-}
-
-.biz-timeline-step h4 {
-  margin: 0;
-  font-size: 1.05rem;
-}
-
-.biz-timeline-step p {
-  color: rgba(244, 241, 234, 0.7);
-  font-size: 0.9rem;
-  line-height: 1.5;
-  margin: 0;
-}
-
-.biz-faq {
-  background: linear-gradient(180deg, rgba(11, 16, 20, 0.0), rgba(18, 26, 33, 0.7));
-}
-
-.biz-faq-grid {
-  display: grid;
-  gap: 0.85rem;
-  margin-top: 2rem;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.biz-faq-item {
-  background: rgba(18, 26, 33, 0.7);
-  border: 1px solid var(--biz-line);
-  border-radius: 14px;
-  padding: 1rem 1.25rem;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-.biz-faq-item[open] {
-  border-color: rgba(158, 248, 199, 0.4);
-  background: rgba(18, 26, 33, 0.92);
-}
-
-.biz-faq-item summary {
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 1rem;
-  color: var(--biz-sand);
-  list-style: none;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
-
-.biz-faq-item summary::-webkit-details-marker {
-  display: none;
-}
-
-.biz-faq-item summary::after {
-  content: "+";
-  font-size: 1.4rem;
-  color: var(--biz-mint);
-  line-height: 1;
-  transition: transform 0.2s ease;
-}
-
-.biz-faq-item[open] summary::after {
-  transform: rotate(45deg);
-}
-
-.biz-faq-item p {
-  margin: 0.7rem 0 0;
-  color: rgba(244, 241, 234, 0.7);
-  font-size: 0.92rem;
-  line-height: 1.55;
-}
-
-/* ============================================
-   Pricing — single Business offering
-   ============================================ */
-
-.biz-eyebrow-gold {
-  color: var(--biz-gold);
-  background: rgba(241, 193, 107, 0.12);
-  border-color: rgba(241, 193, 107, 0.32);
-}
-
-.biz-offer-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
-  gap: 2rem;
-  margin-top: 2rem;
-  align-items: start;
-}
-
-.biz-offer-included {
-  position: sticky;
-  top: 5rem;
-  padding: 1.8rem 1.6rem;
-  border-radius: 20px;
-  background:
-    linear-gradient(180deg, rgba(41, 179, 132, 0.1), rgba(18, 26, 33, 0.92));
-  border: 1px solid rgba(41, 179, 132, 0.3);
-  box-shadow: 0 24px 60px rgba(46, 168, 120, 0.18);
-}
-
-.biz-offer-tailored {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.biz-offer-note {
-  color: rgba(244, 241, 234, 0.65);
-  font-size: 0.92rem;
-  line-height: 1.55;
-  max-width: 680px;
-  margin: 0;
-}
-
-/* The "included" check-list */
-.biz-price-list {
-  list-style: none;
-  padding: 0;
-  margin: 0.6rem 0 0;
-  display: grid;
-  gap: 0.7rem;
-}
-
-.biz-price-list li {
-  position: relative;
-  padding-left: 1.9rem;
-  font-size: 0.93rem;
-  line-height: 1.5;
-  color: rgba(244, 241, 234, 0.85);
-}
-
-.biz-price-list li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0.3rem;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--biz-teal), var(--biz-mint));
-  border: 1px solid rgba(158, 248, 199, 0.55);
-  box-shadow: 0 0 0 1px rgba(11, 16, 20, 0.4) inset;
-}
-
-.biz-price-list li::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 0.55rem;
-  width: 8px;
-  height: 4px;
-  border-left: 2px solid var(--biz-ink);
-  border-bottom: 2px solid var(--biz-ink);
-  transform: rotate(-45deg);
-}
-
-.biz-included-list li {
-  color: rgba(244, 241, 234, 0.9);
-}
-
-/* Tailored capability cards */
-.biz-tailored-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
-}
-
-.biz-tailored-card {
-  position: relative;
-  padding: 1.1rem 1.2rem;
-  border-radius: 14px;
-  background: rgba(18, 26, 33, 0.85);
-  border: 1px solid var(--biz-line);
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  transition: border-color 0.2s ease, transform 0.2s ease;
-}
-
-.biz-tailored-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(158, 248, 199, 0.3);
-}
-
-.biz-tailored-card h4 {
-  margin: 0;
-  font-size: 1rem;
-  color: var(--biz-sand);
-  line-height: 1.3;
-}
-
-.biz-tailored-card p {
-  margin: 0;
-  color: rgba(244, 241, 234, 0.68);
-  font-size: 0.88rem;
-  line-height: 1.5;
-}
-
-.biz-tailored-roadmap {
-  background: rgba(11, 16, 20, 0.7);
-  border-style: dashed;
-}
-
-.biz-tailored-roadmap h4 {
-  color: rgba(244, 241, 234, 0.78);
-}
-
-.biz-tag {
-  align-self: flex-start;
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  font-weight: 700;
-  padding: 0.22rem 0.55rem;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.biz-tag-on {
-  background: rgba(41, 179, 132, 0.18);
-  color: var(--biz-mint);
-  border: 1px solid rgba(41, 179, 132, 0.4);
-}
-
-.biz-tag-off {
-  background: rgba(241, 193, 107, 0.12);
-  color: var(--biz-gold);
-  border: 1px solid rgba(241, 193, 107, 0.4);
-}
-
-/* Cost drivers row */
-.biz-drivers {
-  margin-top: 3rem;
-}
-
-.biz-drivers-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-  margin-top: 1rem;
-}
-
-.biz-driver-card {
-  padding: 1.3rem 1.2rem;
-  border-radius: 16px;
-  background: rgba(11, 16, 20, 0.7);
-  border: 1px solid var(--biz-line);
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  position: relative;
-}
-
-.biz-driver-step {
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.78rem;
-  letter-spacing: 0.15em;
-  color: var(--biz-coral);
-  font-weight: 700;
-}
-
-.biz-driver-card h4 {
-  margin: 0;
-  font-size: 1.05rem;
-  color: var(--biz-sand);
-}
-
-.biz-driver-card p {
-  margin: 0;
-  font-size: 0.9rem;
-  color: rgba(244, 241, 234, 0.7);
-  line-height: 1.5;
-}
-
-/* Final CTA + footnote */
-.biz-pricing-final {
-  margin-top: 2.5rem;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1.25rem;
-}
-
-.biz-pricing-note {
-  font-size: 0.88rem;
-  color: rgba(244, 241, 234, 0.6);
-  font-style: italic;
-  max-width: 720px;
-  margin: 0;
-}
-
-.biz-form-helper {
-  color: rgba(244, 241, 234, 0.65);
-  font-size: 0.9rem;
-  margin: -0.4rem 0 1rem;
-}
-
-.biz-form-section-label {
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(244, 241, 234, 0.55);
-  margin: 1rem 0 0.4rem;
-}
-
-.biz-form-privacy {
-  font-size: 0.8rem;
-  color: rgba(244, 241, 234, 0.5);
-  margin-top: 0.85rem;
-}
-
-@media (max-width: 1080px) {
-  .biz-stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .biz-timeline-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .biz-faq-grid {
-    grid-template-columns: 1fr;
+  /* Build vs buy on a narrow screen. Each row becomes its own block and
+     every cell states which column it came from — the old sheet hid the
+     header row here and left three unlabelled paragraphs stacked, so on
+     a phone the entire comparison was unreadable: you could not tell
+     which paragraph described building it yourself and which described
+     buying it. */
+  .biz-compare-table {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
   }
 
   .biz-compare-row {
     grid-template-columns: 1fr;
+    margin-bottom: var(--eq-space-4);
+    border: 1px solid var(--eq-edge-strong);
+    border-radius: var(--eq-radius-tile);
+    overflow: hidden;
+    background: rgba(5, 10, 16, 0.55);
   }
 
   .biz-compare-cell {
     border-right: none;
-    border-bottom: 1px solid var(--biz-line);
+    border-bottom: 1px solid var(--eq-edge);
   }
 
   .biz-compare-cell:last-child {
     border-bottom: none;
   }
 
+  .biz-compare-cell[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--eq-space-2);
+    font-size: var(--eq-text-2xs);
+    font-weight: 700;
+    letter-spacing: var(--eq-tracking-label);
+    text-transform: uppercase;
+    color: var(--eq-label-ink);
+  }
+
+  .biz-compare-buy[data-label]::before {
+    color: var(--eq-accent);
+  }
+
+  /* The dimension is the block's heading now, so it does not need to
+     repeat its own column name. */
+  .biz-compare-dimension {
+    background: rgba(63, 207, 155, 0.06);
+    font-size: var(--eq-text-base);
+  }
+
   .biz-compare-head {
     display: none;
-  }
-
-  .biz-offer-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .biz-offer-included {
-    position: static;
-  }
-
-  .biz-tailored-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .biz-drivers-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 720px) {
-  .biz-stats-grid {
-    grid-template-columns: 1fr;
+  .biz-hero-grid {
+    gap: var(--eq-space-10);
   }
 
+  .biz-hero-meta {
+    grid-template-columns: 1fr;
+    gap: var(--eq-space-4);
+  }
+
+  .biz-grid,
+  .biz-grid-4,
+  .biz-stats-grid,
   .biz-timeline-grid {
     grid-template-columns: 1fr;
   }
 
-  .biz-drivers-grid {
-    grid-template-columns: 1fr;
+  .biz-stats-grid {
+    gap: var(--eq-space-5);
+  }
+
+  .biz-cta-actions {
+    width: 100%;
+  }
+
+  .biz-cta-actions .btn {
+    flex: 1 1 12rem;
+    text-align: center;
   }
 }
 
@@ -4782,45 +5061,12 @@ img {
   transform: translateY(-2px);
 }
 
-.blog-content h2,
-.blog-content h3 {
-  color: var(--text-light);
-  margin: 1.75rem 0 0.75rem;
-}
-
-.blog-content p {
-  margin-bottom: 1rem;
-}
-
-.blog-content a {
-  color: var(--accent-green);
-  text-decoration: underline;
-  text-decoration-color: rgba(0, 200, 150, 0.3);
-  text-underline-offset: 3px;
-  transition: text-decoration-color var(--transition-fast);
-}
-
-.blog-content a:hover {
-  text-decoration-color: var(--accent-green);
-}
-
-.blog-content code {
-  background: rgba(0, 200, 150, 0.08);
-  padding: 0.15rem 0.4rem;
-  border-radius: 5px;
-  font-size: 0.9em;
-  color: var(--accent-green-light);
-}
-
-.blog-content blockquote {
-  border-left: 3px solid var(--accent-green);
-  padding: 0.75rem 1.25rem;
-  margin: 1.25rem 0;
-  background: rgba(0, 200, 150, 0.04);
-  border-radius: 0 10px 10px 0;
-  color: var(--text-muted);
-  font-style: italic;
-}
+/* The `.blog-content` prose rules that used to sit here are gone. The class is
+   only ever applied together with `.eq-blog-article` (see blog.rs), and the BLOG
+   block further down styles every element they styled — from the eq tokens, and
+   with a 1px quote rule rather than the 3px mint bar this pair carried. Keeping
+   both meant two answers for every prose element and a cascade race between
+   them, which is exactly the duplication the BLOG block was written to end. */
 
 .stat-card {
   transition: all var(--transition-smooth);
@@ -8796,603 +9042,867 @@ div.founder-contact__link:hover::before {
 /* ================================================================
    BLOG
 
-   The blog markup shipped with ~48 `eq-blog-*` class names and not one
-   matching rule anywhere in the stylesheets — the page was rendering as
-   unstyled HTML on the dark body. This is that missing stylesheet,
-   built on the same tokens as the rest of the site so the blog reads as
-   part of the product rather than a different website.
+   This replaces two stylesheets, not one. The blog shipped with a full
+   `eq-blog-*` sheet inlined in a `<style>` tag inside blog.rs, and a
+   second, later, token-based sheet here — written under the impression
+   that the page had no styles at all. Both defined the same ~48 class
+   names. The inline one rendered last and therefore won every conflict,
+   so the token-based sheet below it was dead code, and the page ran on
+   `--glass-border` (1.20:1 — invisible) while the rest of the product
+   had already moved to `--eq-edge-*`.
+
+   The inline sheet is gone. This is now the blog's only stylesheet, and
+   it is built on the eq tokens, so the blog inherits system fixes with
+   every other page instead of drifting away from them again.
+
+   The page is Read mode: the visitor is here to understand something.
+   Structure serves comprehension first — one measure for prose, one
+   scale step between the lead story and the archive, and no panel
+   around anything the reader has to read a thousand words of.
    ================================================================ */
-.blog-content {
-  padding: 7rem 0 4rem;
+
+/* -- Page shell -------------------------------------------------------
+   The shell is the ground; `.container` inside it owns the measure. The
+   old rule put a second max-width on the shell as well, which clamped
+   the page twice and left the gradient stopping short of the viewport
+   edge on wide screens. */
+.eq-blog-shell {
+  position: relative;
+  overflow: hidden;
+  padding: 6.5rem 0 5rem;
 }
 
-/* -- Hero ------------------------------------------------------------ */
-.eq-blog-hero {
-  max-width: 780px;
-  margin: 0 0 2.5rem;
-}
-
-.eq-blog-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--eq-kicker-ink);
-}
-
-.eq-blog-kicker::before {
+/* One quiet wash at the top of the page rather than the two overlapping
+   radial blooms and the horizontal hairline sweep the inline sheet drew.
+   Ambient decoration earns one gesture, not three. */
+.eq-blog-shell::before {
   content: "";
-  width: 26px;
+  position: absolute;
+  inset: 0 0 auto;
+  height: 32rem;
+  background: radial-gradient(70% 100% at 50% 0%, rgba(63, 207, 155, 0.1), transparent 70%);
+  pointer-events: none;
+}
+
+.eq-blog-container {
+  position: relative;
+  z-index: 1;
+}
+
+/* Visually hidden but present for assistive technology. Used by the
+   newsletter field's label. */
+.eq-sr-only {
+  position: absolute;
+  width: 1px;
   height: 1px;
-  background: var(--eq-accent-edge);
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* -- Masthead ---------------------------------------------------------
+   Title and standing notes, split by a rule rather than boxed in two
+   glass panels. Nothing here is a card, so the lead article below is the
+   first object on the page and reads as one. */
+.eq-blog-masthead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: start;
+  padding-bottom: var(--eq-space-12);
+  margin-bottom: var(--eq-space-12);
+  border-bottom: 1px solid var(--eq-edge-strong);
 }
 
 .eq-blog-title {
-  margin: 0 0 1rem;
+  margin: 0 0 var(--eq-space-5);
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: clamp(2.1rem, 4.4vw, 3.2rem);
+  font-size: var(--eq-text-4xl);
   font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 1.03;
+  line-height: var(--eq-leading-display);
+  letter-spacing: var(--eq-tracking-display);
   color: var(--text-light);
   text-wrap: balance;
 }
 
 .eq-blog-copy {
+  margin: 0;
+  max-width: 46ch;
   color: var(--eq-body-ink);
-  font-size: clamp(1rem, 1.3vw, 1.08rem);
-  line-height: 1.7;
-  max-width: 62ch;
+  font-size: var(--eq-text-lg);
+  line-height: var(--eq-leading-body);
 }
 
-.eq-blog-pill-row {
+/* Topics: what the archive covers. A list, because that is what it is —
+   the bullets are suppressed, the semantics are not. */
+.eq-blog-topics {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1.5rem;
+  gap: var(--eq-space-2);
+  margin: var(--eq-space-8) 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.eq-blog-pill {
+.eq-blog-topic {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.42rem 0.8rem;
+  gap: var(--eq-space-2);
+  padding: 0.45rem 0.85rem;
   border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-hairline);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(206, 220, 229, 0.9);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-/* -- Shared panel surface -------------------------------------------- */
-.eq-blog-panel {
-  padding: clamp(1.3rem, 2.6vw, 1.9rem);
-  border-radius: var(--eq-radius-panel);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.058), rgba(255, 255, 255, 0.02) 42%),
-    rgba(10, 16, 23, 0.86);
-  border: 1px solid rgba(211, 223, 236, 0.13);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 14px 30px -16px rgba(0, 0, 0, 0.85);
-}
-
-/* -- Metric strip ---------------------------------------------------- */
-.eq-blog-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 2rem;
-}
-
-.eq-blog-metric {
-  padding: 0.95rem 1.05rem;
-  border-radius: var(--eq-radius-tile);
+  border: 1px solid var(--eq-edge);
   background: var(--eq-surface-inline);
-  border: 1px solid var(--eq-hairline);
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-sm);
+  font-weight: 600;
+  line-height: var(--eq-leading-ui);
 }
 
-.eq-blog-metric-value {
+.eq-blog-topic svg,
+.eq-blog-topic i {
+  color: var(--eq-accent);
+  flex: none;
+}
+
+/* The desk column. Two standing notes and the archive's counts. */
+.eq-blog-desk {
+  display: grid;
+  gap: var(--eq-space-6);
+  padding-left: clamp(1.5rem, 3vw, 2.5rem);
+  border-left: 1px solid var(--eq-edge);
+}
+
+.eq-blog-desk-note + .eq-blog-desk-note {
+  padding-top: var(--eq-space-6);
+  border-top: 1px solid var(--eq-edge);
+}
+
+.eq-blog-desk-title {
+  margin: 0 0 var(--eq-space-2);
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: 1.5rem;
+  font-size: var(--eq-text-base);
   font-weight: 700;
-  letter-spacing: -0.03em;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
+  color: var(--text-light);
+}
+
+.eq-blog-desk-copy {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+/* Counts read as metadata, not as a scoreboard: the number leads, the
+   name of the number sits under it at label size. */
+.eq-blog-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--eq-space-4);
+  align-items: start;
+  margin: 0;
+  padding-top: var(--eq-space-6);
+  border-top: 1px solid var(--eq-edge);
+}
+
+/* Flex, because `order` on the value only works if the pair is a flex or
+   grid container — as a plain block the label rendered first and a label
+   that wrapped to two lines pushed its own value out of line with the
+   others. */
+.eq-blog-count {
+  display: flex;
+  flex-direction: column;
+}
+
+.eq-blog-count dd {
+  order: -1;
+  margin: 0 0 0.1rem;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: var(--eq-text-xl);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
   color: var(--text-light);
   font-variant-numeric: tabular-nums;
 }
 
-.eq-blog-metric-label {
-  margin-top: 0.2rem;
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--eq-label-ink);
-}
-
-/* -- Featured post: rail | body | visual ------------------------------ */
-.eq-blog-feature {
-  display: grid;
-  grid-template-columns: minmax(160px, 0.7fr) minmax(0, 1.6fr) minmax(0, 1.2fr);
-  gap: 1.75rem;
-  align-items: start;
-  margin-bottom: 3rem;
-}
-
-@media (max-width: 1080px) {
-  .eq-blog-feature { grid-template-columns: 1fr; gap: 1.25rem; }
-}
-
-.eq-blog-feature-rail {
-  display: grid;
-  gap: 1rem;
-  padding-right: 1.25rem;
-  border-right: 1px solid var(--eq-hairline);
-}
-
-@media (max-width: 1080px) {
-  .eq-blog-feature-rail {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    padding-right: 0;
-    padding-bottom: 1.1rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--eq-hairline);
-  }
-}
-
-.eq-blog-feature-rail-label {
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--eq-label-ink);
-  margin-bottom: 0.28rem;
-}
-
-.eq-blog-feature-rail-value {
-  color: var(--text-light);
-  font-size: 0.92rem;
-  line-height: 1.45;
-}
-
-.eq-blog-feature-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin-bottom: 0.85rem;
-  padding: 0.32rem 0.72rem;
-  border-radius: var(--eq-radius-chip);
-  background: var(--eq-accent-wash);
-  border: 1px solid var(--eq-accent-edge);
-  color: var(--eq-accent-ink);
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.eq-blog-feature-title {
-  margin: 0 0 0.75rem;
-  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: clamp(1.5rem, 2.6vw, 2.05rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.12;
-  color: var(--text-light);
-}
-
-.eq-blog-feature-copy {
+.eq-blog-count dt {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: 1rem;
-  line-height: 1.65;
+  font-size: var(--eq-text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
+  color: var(--eq-label-ink);
 }
 
-.eq-blog-feature-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.9rem;
-  margin-top: 1rem;
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.74rem;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-}
-
-.eq-blog-feature-visual {
-  border-radius: var(--eq-radius-tile);
+/* -- Cover art --------------------------------------------------------
+   The well every post gets: a real image where one exists, otherwise the
+   motif the post draws for itself (see `mod cover` in blog.rs). The box
+   is 16:9 either way, so a mixed grid still lines up row to row. */
+.eq-blog-cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
-  border: 1px solid var(--eq-hairline);
-  background: var(--eq-surface-inline);
-  min-height: 180px;
+  border-radius: var(--eq-radius-tile);
+  border: 1px solid var(--eq-edge);
+  background: linear-gradient(168deg, rgba(63, 207, 155, 0.07), rgba(5, 10, 16, 0.9) 62%);
 }
 
-.eq-blog-feature-visual img {
+.eq-blog-cover img,
+.eq-blog-cover svg {
   display: block;
   width: 100%;
   height: 100%;
-  min-height: 180px;
   object-fit: cover;
 }
 
-/* -- Section heading -------------------------------------------------- */
-.eq-blog-section-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-  padding-bottom: 1rem;
-  margin-bottom: 1.5rem;
-  border-bottom: 1px solid var(--eq-hairline);
+/* The drawn covers are line work, so they carry a faint plotting grid
+   underneath — the paper the series is drawn on rather than a texture. */
+.eq-blog-cover--drawn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(211, 223, 236, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(211, 223, 236, 0.05) 1px, transparent 1px);
+  background-size: 11.11% 16.66%;
+  pointer-events: none;
 }
 
-.eq-blog-section-kicker {
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--accent-green);
-  margin-bottom: 0.3rem;
+.eq-blog-cover-area { fill: rgba(63, 207, 155, 0.16); }
+
+.eq-blog-cover-line {
+  fill: none;
+  stroke: var(--eq-accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* The stroke is drawn in a viewBox that is scaled non-uniformly to the
+     card, so without this the line thins on one axis. */
+  vector-effect: non-scaling-stroke;
+}
+
+.eq-blog-cover-mark {
+  fill: var(--eq-accent-strong);
+  stroke: #05131c;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.eq-blog-cover-bar { fill: var(--eq-accent); }
+
+.eq-blog-cover-cell { fill: var(--eq-accent); }
+
+.eq-blog-cover-fit {
+  fill: none;
+  stroke: var(--eq-accent-strong);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+  opacity: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+
+.eq-blog-cover-rule {
+  stroke: rgba(211, 223, 236, 0.28);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+/* -- Lead story -------------------------------------------------------
+   Twice the cover area and a display-size title, which is what marks it
+   as the lead. A "FEATURED" badge over the heading did the same job with
+   a word, and the word had to be read before the hierarchy landed. */
+.eq-blog-lead {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: clamp(1.75rem, 4vw, 3rem);
+  align-items: center;
+  margin-bottom: var(--eq-space-20);
+}
+
+/* Size, not shape, is what separates the lead's cover from a card's: the
+   motifs are drawn in a 16:9 box, and stretching that box to another ratio
+   turns the end-of-series marker into an ellipse. */
+
+.eq-blog-lead-title {
+  margin: var(--eq-space-4) 0 var(--eq-space-4);
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: var(--eq-text-3xl);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-display);
+  color: var(--text-light);
+  text-wrap: balance;
+}
+
+.eq-blog-lead-copy {
+  margin: 0 0 var(--eq-space-4);
+  max-width: 54ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-lg);
+  line-height: var(--eq-leading-body);
+}
+
+.eq-blog-lead-note {
+  margin: 0 0 var(--eq-space-5);
+  max-width: 54ch;
+  color: var(--eq-label-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+/* -- Titles that stretch over their card ------------------------------
+   The whole card is the click target, but only the title is a link. The
+   overlay is the anchor's own ::after, so there is exactly one link in
+   the accessibility tree and it is named by the post's title. */
+.eq-blog-cover-link {
+  color: inherit;
+  text-decoration: none;
+  background-image: linear-gradient(var(--eq-accent), var(--eq-accent));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0 1.5px;
+  transition: background-size var(--eq-dur-base) var(--eq-ease-out),
+    color var(--eq-dur-fast) var(--eq-ease-out);
+}
+
+.eq-blog-cover-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 1;
+}
+
+.eq-blog-cover-link:hover,
+.eq-blog-cover-link:focus-visible {
+  color: var(--eq-accent-strong);
+  text-decoration: none;
+}
+
+.eq-blog-cover-link:hover {
+  background-size: 100% 1.5px;
+}
+
+/* The ring belongs to the card the link covers, not to the title alone —
+   otherwise a keyboard user sees a ring around three words while the
+   thing that will activate is the whole card. */
+.eq-blog-post-card:focus-within,
+.eq-blog-lead:focus-within {
+  outline: var(--eq-focus-width) solid var(--eq-focus-color);
+  outline-offset: 4px;
+  border-radius: var(--eq-radius-panel);
+}
+
+.eq-blog-cover-link:focus-visible {
+  outline: none !important;
+}
+
+/* -- Section heading --------------------------------------------------- */
+.eq-blog-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--eq-space-8);
+  flex-wrap: wrap;
+  padding-bottom: var(--eq-space-4);
+  margin-bottom: var(--eq-space-8);
+  border-bottom: 1px solid var(--eq-edge-strong);
 }
 
 .eq-blog-section-title {
+  margin: 0;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: clamp(1.35rem, 2.2vw, 1.8rem);
+  font-size: var(--eq-text-2xl);
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--eq-leading-heading);
   color: var(--text-light);
 }
 
 .eq-blog-section-copy {
   margin: 0;
-  max-width: 46ch;
+  max-width: 48ch;
   color: var(--eq-body-ink);
-  font-size: 0.92rem;
-  line-height: 1.6;
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
 }
 
-/* -- Post grid -------------------------------------------------------- */
+/* -- Post grid ---------------------------------------------------------
+   The card is a hairline and a ground, not a glass panel with an inset
+   highlight and a 30px shadow. Twelve of those in a grid read as twelve
+   objects competing; these read as an index. */
 .eq-blog-post-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: clamp(1.25rem, 2.4vw, 1.75rem);
 }
 
 .eq-blog-post-card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  gap: var(--eq-space-4);
+  padding: var(--eq-space-4);
   border-radius: var(--eq-radius-panel);
-  overflow: hidden;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.058), rgba(255, 255, 255, 0.02) 42%),
-    rgba(10, 16, 23, 0.86);
-  border: 1px solid rgba(211, 223, 236, 0.13);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 14px 30px -16px rgba(0, 0, 0, 0.85);
-  transition: transform var(--transition-smooth), border-color var(--transition-smooth),
-    box-shadow var(--transition-smooth);
+  border: 1px solid var(--eq-edge);
+  background: var(--eq-surface-inline);
+  transition: border-color var(--eq-dur-base) var(--eq-ease-out),
+    background-color var(--eq-dur-base) var(--eq-ease-out),
+    transform var(--eq-dur-base) var(--eq-ease-out),
+    box-shadow var(--eq-dur-base) var(--eq-ease-out);
 }
 
 .eq-blog-post-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(141, 227, 187, 0.42);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 22px 44px -18px rgba(0, 0, 0, 0.9),
-    0 0 34px -8px rgba(63, 207, 155, 0.26);
+  transform: translateY(-3px);
+  border-color: var(--eq-edge-accent);
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: var(--eq-elev-2);
 }
 
-/* Fixed aspect box so a grid of posts stays aligned whether or not each
-   post has an image, and so a missing image cannot collapse the card. */
-.eq-blog-post-visual {
-  aspect-ratio: 16 / 9;
-  background:
-    linear-gradient(140deg, rgba(63, 207, 155, 0.1), transparent 60%),
-    var(--eq-surface-inline);
-  border-bottom: 1px solid var(--eq-hairline);
-  overflow: hidden;
+.eq-blog-post-card:hover .eq-blog-cover {
+  border-color: var(--eq-edge-accent);
 }
 
-.eq-blog-post-visual img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform var(--transition-smooth);
-}
-
-.eq-blog-post-card:hover .eq-blog-post-visual img {
-  transform: scale(1.04);
-}
-
-.eq-blog-post-meta {
+.eq-blog-post-text {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  padding: 1rem 1.15rem 0;
+  flex-direction: column;
+  gap: var(--eq-space-3);
+  flex: 1;
 }
 
 .eq-blog-post-title {
-  margin: 0.7rem 0 0.5rem;
-  padding: 0 1.15rem;
+  margin: 0;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: 1.08rem;
+  font-size: var(--eq-text-lg);
   font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
+  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--eq-tracking-heading);
   color: var(--text-light);
+  text-wrap: balance;
 }
 
 .eq-blog-post-copy {
   margin: 0;
-  padding: 0 1.15rem;
   color: var(--eq-body-ink);
-  font-size: 0.9rem;
-  line-height: 1.55;
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
 }
 
 .eq-blog-post-footer {
+  padding-top: var(--eq-space-3);
+  border-top: 1px solid var(--eq-edge);
+}
+
+/* -- Metadata rows ------------------------------------------------------
+   Dates, read times and bylines. Monospace here is measurement, not
+   costume: these are the values a reader compares between entries. */
+.eq-blog-meta {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
   flex-wrap: wrap;
-  margin-top: auto;
-  padding: 1.1rem 1.15rem 1.15rem;
-}
-
-.eq-blog-post-date,
-.eq-blog-post-read {
+  align-items: center;
+  gap: var(--eq-space-4);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
+  font-size: var(--eq-text-xs);
+  letter-spacing: 0.04em;
+  color: var(--eq-label-ink);
+  font-variant-numeric: tabular-nums;
 }
 
-.eq-blog-post-read {
-  color: var(--accent-green);
+.eq-blog-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eq-space-2);
 }
 
-/* -- Tags -------------------------------------------------------------- */
+/* A separating dot between items, drawn rather than typed, so the copy
+   never has to carry a bullet character that a translator might drop. */
+.eq-blog-meta-item + .eq-blog-meta-item::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+  margin-right: var(--eq-space-2);
+}
+
+.eq-blog-meta-item--accent {
+  color: var(--eq-accent);
+}
+
+/* -- Tags ---------------------------------------------------------------- */
 .eq-blog-tag-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: var(--eq-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .eq-blog-tag {
   padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid var(--eq-hairline);
-  background: rgba(255, 255, 255, 0.03);
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.64rem;
+  border-radius: var(--eq-radius-chip);
+  border: 1px solid var(--eq-edge-accent);
+  background: var(--eq-accent-wash);
+  font-size: var(--eq-text-2xs);
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--eq-tracking-label);
   text-transform: uppercase;
-  color: rgba(190, 206, 216, 0.85);
+  color: var(--eq-accent-ink);
 }
 
-/* -- Inline link with trailing arrow ---------------------------------- */
-.eq-blog-link {
+/* -- Empty and missing states -------------------------------------------- */
+.eq-blog-empty,
+.eq-blog-missing {
+  padding: var(--eq-space-16) 0 var(--eq-space-20);
+  max-width: var(--eq-measure);
+}
+
+.eq-blog-missing .btn {
+  margin-top: var(--eq-space-6);
+}
+
+/* -- Article ------------------------------------------------------------
+   A reading surface, not a card. The measure is what does the work: at
+   full container width the eye loses the line return, which is the one
+   thing a 2,000-word research note cannot afford. */
+.eq-blog-shell--read .eq-blog-container {
+  max-width: 60rem;
+}
+
+.eq-blog-read-head {
+  padding-bottom: var(--eq-space-8);
+  margin-bottom: var(--eq-space-8);
+  border-bottom: 1px solid var(--eq-edge-strong);
+}
+
+.eq-blog-back {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  color: var(--accent-green);
+  gap: var(--eq-space-2);
+  margin-bottom: var(--eq-space-8);
+  color: var(--eq-label-ink);
+  font-size: var(--eq-text-md);
   font-weight: 600;
-  font-size: 0.9rem;
   text-decoration: none;
-  transition: color var(--transition-fast), gap var(--transition-fast);
+  transition: color var(--eq-dur-fast) var(--eq-ease-out);
 }
 
-.eq-blog-link:hover {
-  color: var(--accent-green-light);
-  gap: 0.7rem;
+.eq-blog-back:hover {
+  color: var(--eq-accent);
   text-decoration: none;
 }
 
-/* -- Newsletter -------------------------------------------------------- */
-.eq-blog-newsletter {
-  margin-top: 3rem;
-  border-color: var(--eq-accent-edge);
-  background:
-    linear-gradient(160deg, rgba(8, 15, 22, 0.95), rgba(5, 10, 16, 0.95)),
-    radial-gradient(circle at 88% 12%, rgba(63, 207, 155, 0.16), transparent 46%);
+.eq-blog-read-head .eq-blog-tag-row {
+  margin-bottom: var(--eq-space-5);
 }
 
-.eq-blog-newsletter-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr);
-  gap: 1.75rem;
-  align-items: center;
-}
-
-@media (max-width: 860px) {
-  .eq-blog-newsletter-grid { grid-template-columns: 1fr; gap: 1.25rem; }
-}
-
-.eq-blog-newsletter-copy {
-  margin: 0.6rem 0 0;
-  color: var(--eq-body-ink);
-  line-height: 1.65;
-}
-
-.eq-blog-newsletter-form {
-  display: flex;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-
-.eq-blog-input {
-  flex: 1 1 200px;
-  min-width: 0;
-  padding: 0.72rem 0.9rem;
-  border-radius: 10px;
-  border: 1px solid var(--eq-hairline);
-  background: rgba(0, 0, 0, 0.3);
+.eq-blog-read-title {
+  margin: 0 0 var(--eq-space-5);
+  max-width: 22ch;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: var(--eq-text-4xl);
+  font-weight: 700;
+  line-height: var(--eq-leading-display);
+  letter-spacing: var(--eq-tracking-display);
   color: var(--text-light);
-  font-size: 0.94rem;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  text-wrap: balance;
 }
 
-.eq-blog-input::placeholder { color: rgba(138, 152, 168, 0.65); }
-
-.eq-blog-input:focus {
-  outline: none;
-  border-color: var(--accent-green);
-  box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.16);
-}
-
-/* -- Article view ------------------------------------------------------ */
-.eq-blog-article {
-  max-width: 74ch;
-  margin: 0 auto;
+/* The standfirst is the excerpt promoted to a role: it is the sentence
+   that decides whether the reader continues, so it is set larger and
+   lighter than the body it introduces. */
+.eq-blog-read-standfirst {
+  margin: 0 0 var(--eq-space-6);
+  max-width: 58ch;
   color: var(--eq-body-ink);
-  font-size: 1.02rem;
-  line-height: 1.75;
+  font-size: var(--eq-text-xl);
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+.eq-blog-read-media {
+  max-width: var(--eq-measure);
+  margin-bottom: var(--eq-space-12);
+}
+
+
+
+/* Prose. `.blog-content` and `.eq-blog-article` are both on the body
+   element; the measure cap in eq-system.css targets the paragraphs. */
+.eq-blog-article {
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-base);
+  line-height: var(--eq-leading-body);
+}
+
+.eq-blog-article > * {
+  max-width: var(--eq-measure);
 }
 
 .eq-blog-article h2,
 .eq-blog-article h3 {
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--eq-leading-heading);
   color: var(--text-light);
-  margin: 2.2rem 0 0.75rem;
+  text-wrap: balance;
 }
 
-.eq-blog-article h2 { font-size: 1.6rem; }
-.eq-blog-article h3 { font-size: 1.25rem; }
+/* More space above a heading than below it: the gap belongs to the
+   section starting, not to the paragraph that follows the heading. */
+.eq-blog-article h2 {
+  font-size: var(--eq-text-2xl);
+  margin: var(--eq-space-12) 0 var(--eq-space-4);
+}
 
-.eq-blog-article p { margin: 0 0 1.15rem; }
+.eq-blog-article h3 {
+  font-size: var(--eq-text-xl);
+  margin: var(--eq-space-10) 0 var(--eq-space-3);
+}
+
+.eq-blog-article h2:first-child,
+.eq-blog-article h3:first-child {
+  margin-top: 0;
+}
+
+.eq-blog-article p {
+  margin: 0 0 var(--eq-space-5);
+}
 
 .eq-blog-article a {
-  color: var(--accent-green);
+  color: var(--eq-accent);
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(63, 207, 155, 0.4);
+  transition: text-decoration-color var(--eq-dur-fast) var(--eq-ease-out);
+}
+
+.eq-blog-article a:hover {
+  text-decoration-color: var(--eq-accent);
 }
 
 .eq-blog-article ul,
-.eq-blog-article ol { margin: 0 0 1.15rem 1.2rem; }
+.eq-blog-article ol {
+  margin: 0 0 var(--eq-space-5);
+  padding-left: var(--eq-space-6);
+}
 
-.eq-blog-article li { margin-bottom: 0.45rem; }
+.eq-blog-article li {
+  margin-bottom: var(--eq-space-2);
+  padding-left: var(--eq-space-1);
+}
 
 .eq-blog-article img {
   max-width: 100%;
   height: auto;
   border-radius: var(--eq-radius-tile);
-  border: 1px solid var(--eq-hairline);
-  margin: 1.5rem 0;
+  border: 1px solid var(--eq-edge);
+  margin: var(--eq-space-8) 0;
 }
 
+/* A pull quote reads as a change of voice, so it changes size and colour
+   rather than acquiring a coloured bar and a tinted box. */
 .eq-blog-article blockquote {
-  margin: 1.5rem 0;
-  padding: 0.85rem 1.2rem;
-  border-left: 2px solid var(--accent-green);
-  background: var(--eq-surface-inline);
-  border-radius: 0 var(--eq-radius-tile) var(--eq-radius-tile) 0;
+  margin: var(--eq-space-10) 0;
+  padding: 0 0 0 var(--eq-space-6);
+  border-left: 1px solid var(--eq-edge-accent);
   color: var(--text-light);
+  font-size: var(--eq-text-lg);
+  line-height: 1.55;
+  font-style: normal;
 }
 
+.eq-blog-article blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+/* Inline code takes the system treatment (eq-system.css section 17); only the
+   face is a blog decision. */
 .eq-blog-article code {
-  padding: 0.12rem 0.4rem;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.06);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.88em;
-  color: #cbf5e1;
 }
 
 .eq-blog-article pre {
-  padding: 1rem 1.15rem;
+  max-width: 100%;
+  margin: 0 0 var(--eq-space-6);
+  padding: var(--eq-space-4) var(--eq-space-5);
   border-radius: var(--eq-radius-tile);
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--eq-edge);
   background: rgba(0, 0, 0, 0.42);
   overflow-x: auto;
-  margin: 0 0 1.3rem;
 }
 
-.eq-blog-article pre code { background: none; padding: 0; }
-
-.eq-blog-article-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 2rem;
-  padding-bottom: 1.1rem;
-  border-bottom: 1px solid var(--eq-hairline);
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.74rem;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
+.eq-blog-article table {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 var(--eq-space-6);
+  border-collapse: collapse;
+  font-size: var(--eq-text-md);
 }
 
-/* -- Two-column index layout ------------------------------------------ */
-.eq-blog-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(240px, 0.42fr);
-  gap: 2rem;
-  align-items: start;
+.eq-blog-article th,
+.eq-blog-article td {
+  padding: var(--eq-space-3) var(--eq-space-4);
+  border-bottom: 1px solid var(--eq-edge);
+  text-align: left;
 }
 
-@media (max-width: 980px) {
-  .eq-blog-grid { grid-template-columns: 1fr; }
-}
-
-.eq-blog-side-label {
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--eq-label-ink);
-  margin-bottom: 0.3rem;
-}
-
-.eq-blog-side-title {
-  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: 1.05rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+.eq-blog-article th {
   color: var(--text-light);
-  margin-bottom: 0.4rem;
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  text-transform: uppercase;
 }
 
-.eq-blog-side-copy {
+/* -- Related ------------------------------------------------------------- */
+.eq-blog-related {
+  padding-top: var(--eq-space-16);
+  margin-top: var(--eq-space-16);
+  border-top: 1px solid var(--eq-edge-strong);
+}
+
+.eq-blog-related .eq-blog-section-title {
+  margin-bottom: var(--eq-space-8);
+}
+
+.eq-blog-related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--eq-space-5);
+}
+
+/* -- Newsletter -----------------------------------------------------------
+   The one accented surface on the page, which is what makes it read as
+   the ask. If every block were tinted this would be another card. */
+.eq-blog-newsletter {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(min(100%, 22rem), 0.85fr);
+  gap: clamp(1.5rem, 3vw, 2.5rem);
+  align-items: center;
+  margin-top: var(--eq-space-20);
+  padding: clamp(1.75rem, 3.5vw, 2.75rem);
+  border-radius: var(--eq-radius-panel);
+  border: 1px solid var(--eq-edge-accent);
+  background:
+    linear-gradient(150deg, rgba(63, 207, 155, 0.1), transparent 58%),
+    rgba(6, 12, 19, 0.9);
+}
+
+.eq-blog-newsletter-title {
+  margin: 0 0 var(--eq-space-3);
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: var(--eq-text-2xl);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--eq-leading-heading);
+  color: var(--text-light);
+}
+
+.eq-blog-newsletter-copy {
+  margin: 0;
+  max-width: 52ch;
+  color: var(--eq-body-ink);
+  font-size: var(--eq-text-md);
+  line-height: var(--eq-leading-body);
+}
+
+.eq-blog-newsletter-form {
+  display: flex;
+  gap: var(--eq-space-3);
+  flex-wrap: wrap;
+}
+
+.eq-blog-input {
+  flex: 1 1 15rem;
+  min-width: 0;
+  padding: 0.8rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--eq-edge-strong);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-light);
+  font-size: var(--eq-text-base);
+  transition: border-color var(--eq-dur-fast) var(--eq-ease-out);
+}
+
+.eq-blog-newsletter-submit {
+  white-space: nowrap;
+}
+
+/* Reserved, so the arrival of a status message does not shift the button
+   out from under the pointer that just clicked it. */
+.eq-blog-newsletter-status {
+  min-height: 1.4rem;
+  margin-top: var(--eq-space-3);
+}
+
+.eq-blog-newsletter-message {
   margin: 0;
   color: var(--eq-body-ink);
-  font-size: 0.9rem;
-  line-height: 1.55;
+  font-size: var(--eq-text-sm);
+  line-height: var(--eq-leading-ui);
 }
 
-/* Remaining blog containers: the feature body column, each rail entry,
-   and the page shell wrapper. */
-.eq-blog-shell {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 0 1rem;
+/* -- Responsive ------------------------------------------------------------ */
+@media (max-width: 1080px) {
+  .eq-blog-masthead {
+    grid-template-columns: 1fr;
+    gap: var(--eq-space-10);
+  }
+
+  .eq-blog-desk {
+    padding-left: 0;
+    padding-top: var(--eq-space-8);
+    border-left: 0;
+    border-top: 1px solid var(--eq-edge);
+  }
+
+  .eq-blog-lead {
+    grid-template-columns: 1fr;
+  }
 }
 
-.eq-blog-feature-body {
-  min-width: 0;
+@media (max-width: 860px) {
+  .eq-blog-newsletter {
+    grid-template-columns: 1fr;
+  }
 }
 
-.eq-blog-feature-rail-item {
-  min-width: 0;
+@media (max-width: 720px) {
+  .eq-blog-shell {
+    padding: 5rem 0 4rem;
+  }
+
+  .eq-blog-masthead {
+    padding-bottom: var(--eq-space-8);
+    margin-bottom: var(--eq-space-10);
+  }
+
+  .eq-blog-lead {
+    margin-bottom: var(--eq-space-12);
+  }
+
+  /* The section heading and its note stop competing for one row and
+     become a heading with a note under it. */
+  .eq-blog-section-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--eq-space-3);
+  }
+}
+
+/* The lift is the only thing worth suppressing here; the underline draw
+   and the colour change stay, because they are the hover state. */
+@media (prefers-reduced-motion: reduce) {
+  .eq-blog-post-card:hover {
+    transform: none;
+  }
 }

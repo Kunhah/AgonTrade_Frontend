@@ -27,6 +27,7 @@ pub mod crypto_checkout;
 pub mod marketplace;
 pub mod backtest;
 pub mod scanner;
+pub mod markets;
 pub mod automation;
 
 // Web/desktop-only: marketing & content pages.

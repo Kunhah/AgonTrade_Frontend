@@ -178,6 +178,13 @@ fn icon_body(name: &'static str) -> Option<Element> {
             line { x1: "4", y1: "12", x2: "19", y2: "12" }
             polyline { points: "13 6 19 12 13 18" }
         },
+        // The mirror of arrow-right, same stroke and same terminals — a "back"
+        // link asked for this name and got the set's silent-miss fallback,
+        // which is to say nothing at all.
+        "arrow-left" => rsx! {
+            line { x1: "20", y1: "12", x2: "5", y2: "12" }
+            polyline { points: "11 6 5 12 11 18" }
+        },
 
         // -- Security / controls ------------------------------------------
         "shield" => rsx! {

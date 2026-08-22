@@ -177,6 +177,67 @@ pub async fn rest_upload_csv(
     Ok(bytes)
 }
 
+/// Raw binary upload with an explicit content type.
+///
+/// The chart reader takes raw image bytes with `Content-Type: image/jpeg` and
+/// its hints in the query string — deliberately not multipart, so no filename
+/// or form metadata reaches the server to be careful about. `rest_request_bytes`
+/// hardcodes a JSON content type and takes a `String`, neither of which works
+/// for an image, hence a separate helper rather than a parameterised one.
+#[cfg(target_arch = "wasm32")]
+pub async fn rest_upload_binary(
+    url: &str,
+    bytes: Vec<u8>,
+    content_type: &str,
+) -> Result<Vec<u8>, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    set_credentials(&mut opts);
+    let payload = Uint8Array::from(bytes.as_slice());
+    opts.set_body(&payload);
+    let headers = Headers::new().map_err(|_| "Failed to build headers")?;
+    headers
+        .set("Content-Type", content_type)
+        .map_err(|_| "Failed to set content-type header")?;
+    set_csrf_header(&headers);
+    opts.set_headers(&headers);
+    let request =
+        Request::new_with_str_and_init(url, &opts).map_err(|_| "Failed to build request")?;
+    let window = web_sys::window().ok_or("No window")?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|_| "Request failed")?;
+    let response: Response = response_value
+        .dyn_into()
+        .map_err(|_| "Failed to read response")?;
+    let status = response.status();
+    let buffer = JsFuture::from(
+        response
+            .array_buffer()
+            .map_err(|_| "Failed to read response body")?,
+    )
+    .await
+    .map_err(|_| "Failed to read response body")?;
+    let bytes = Uint8Array::new(&buffer).to_vec();
+    if status >= 400 {
+        let detail = String::from_utf8(bytes).unwrap_or_default();
+        if detail.is_empty() {
+            return Err(format!("HTTP {status}"));
+        }
+        return Err(detail);
+    }
+    Ok(bytes)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn rest_upload_binary(
+    _url: &str,
+    _bytes: Vec<u8>,
+    _content_type: &str,
+) -> Result<Vec<u8>, String> {
+    Err("REST requests are only supported in web builds.".into())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn rest_upload_csv(
     _url: &str,

@@ -1,0 +1,840 @@
+/* =====================================================================
+   eq-fx.css — the reactive layer
+   ---------------------------------------------------------------------
+   Loads AFTER eq-system.css. eq-system.css is the foundation and the
+   correction layer for everything beneath it; this sheet is additive on
+   top of that foundation and owns exactly one thing: surfaces that
+   respond to the pointer, and the two marketing pages that earn the
+   most from it.
+
+   Every rule here is keyed on a custom property that only `eq-fx.js`
+   ever sets (`--eq-sk`, `--eq-rx`, `--eq-mx`, `--eq-rail`) or on an
+   attribute only it ever stamps (`data-eq-spot`, `data-eq-shader`).
+   That is deliberate: if the script fails to load, is blocked, or is
+   still downloading, every one of these effects resolves to its
+   fallback — 0 opacity, 0 degrees, 0 pixels — and the page is exactly
+   the page it was before. Nothing here is load-bearing.
+
+   Contents
+     1  Shader mounts
+     2  Pointer sheen
+     3  Reactive edge
+     4  Tilt
+     5  Magnetic controls
+     6  Scroll-linked rail
+     7  Odometers
+     8  Business / Enterprise components
+     9  Landing components
+    10  Motion policy
+   ===================================================================== */
+
+:root {
+  --eq-fx-mint: 141, 227, 187;
+  --eq-fx-accent: 63, 207, 155;
+  --eq-fx-gold: 231, 192, 120;
+  /* One easing for every pointer-driven fade, so a card, a button and a
+     table row all feel like the same material. */
+  --eq-fx-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* =====================================================================
+   1. Shader mounts
+   ---------------------------------------------------------------------
+   The canvas is appended by the runtime into an element the app rendered
+   empty. It is never focusable, never hit-tested, and never carries
+   meaning — it is aria-hidden at the DOM level and inert here.
+   ===================================================================== */
+
+.eq-fx-mount {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* Contain paint so a full-bleed canvas behind a tall section cannot
+     force the rest of the page into a repaint when it animates. Layout
+     and paint only — `size` containment would be wrong here even though
+     the mount is inset-sized, because it would also apply if a caller
+     ever mounted the shader on a content-sized element. */
+  contain: layout paint;
+}
+
+.eq-fx-canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  /* The fragment shader already outputs near-zero alpha for the dark
+     parts of the field, so it composites additively without a blend
+     mode — which keeps these elements out of the stacking-context
+     complications `mix-blend-mode` would introduce inside sections that
+     already layer gradients. */
+  opacity: 0;
+  transition: opacity 900ms var(--eq-fx-ease);
+}
+
+[data-eq-shader-state="live"] .eq-fx-canvas,
+[data-eq-shader-state="live"] > .eq-fx-canvas {
+  opacity: 1;
+}
+
+/* -- Reticle ---------------------------------------------------------------
+   A crosshair over the shader field, built out of DOM rather than drawn
+   in the fragment shader so its lines land on the device pixel grid at
+   full resolution. Positioned by a single `transform` the runtime writes
+   once per frame; `opacity` carries the fade. Nothing here reflows.
+
+   The variant per preset is deliberate. Over the flow field it is a
+   compact sight. Over the business page's depth ladder it extends into a
+   full-width horizontal line — which is exactly the crosshair every
+   price chart in the product already draws, pointing at a level in the
+   book. */
+.eq-fx-reticle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  color: rgba(var(--eq-fx-mint), 0.55);
+  will-change: transform, opacity;
+}
+
+.eq-fx-reticle__ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 62px;
+  height: 62px;
+  margin: -31px 0 0 -31px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.5;
+}
+
+.eq-fx-reticle__ring::after {
+  content: "";
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--eq-fx-mint), 0.5), transparent 70%);
+}
+
+.eq-fx-reticle__h,
+.eq-fx-reticle__v {
+  position: absolute;
+  background: currentColor;
+  opacity: 0.34;
+}
+
+/* The gap in the middle is what keeps the crosshair from reading as a
+   plus sign sitting on the page: the eye completes the line through the
+   ring, which is how a sight is drawn. */
+.eq-fx-reticle__h {
+  top: 0;
+  left: -104px;
+  width: 208px;
+  height: 1px;
+  margin-top: -0.5px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 34%, transparent 44%, transparent 56%, #000 66%, #000 82%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 34%, transparent 44%, transparent 56%, #000 66%, #000 82%, transparent);
+}
+
+.eq-fx-reticle__v {
+  left: 0;
+  top: -70px;
+  height: 140px;
+  width: 1px;
+  margin-left: -0.5px;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 20%, #000 36%, transparent 46%, transparent 54%, #000 64%, #000 80%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 20%, #000 36%, transparent 46%, transparent 54%, #000 64%, #000 80%, transparent);
+}
+
+/* Over the order-book ladder the horizontal arm becomes a price line and
+   the ring drops to a tick, because on a depth chart the level is the
+   reading and the point is not. */
+[data-eq-shader="depth"] .eq-fx-reticle {
+  color: rgba(var(--eq-fx-mint), 0.5);
+}
+
+[data-eq-shader="depth"] .eq-fx-reticle__h {
+  left: -50vw;
+  width: 100vw;
+  opacity: 0.24;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+}
+
+[data-eq-shader="depth"] .eq-fx-reticle__ring {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  opacity: 0.7;
+}
+
+[data-eq-shader="depth"] .eq-fx-reticle__ring::after {
+  inset: 9px;
+}
+
+/* Over closing copy there is nothing to sight at, so the aurora sections
+   get the glow and none of the apparatus. */
+[data-eq-shader="aurora"] .eq-fx-reticle__h,
+[data-eq-shader="aurora"] .eq-fx-reticle__v,
+[data-eq-shader="aurora"] .eq-fx-reticle__ring {
+  border-color: transparent;
+  background: none;
+}
+
+[data-eq-shader="aurora"] .eq-fx-reticle__ring::after {
+  inset: -34px;
+  background: radial-gradient(circle, rgba(var(--eq-fx-mint), 0.16), transparent 70%);
+}
+
+/* Sections adopted by the runtime's selector fallback rather than by an
+   explicit mount in the markup. */
+.eq-fx-host {
+  position: relative;
+  overflow: hidden;
+}
+
+.eq-fx-host > .eq-fx-canvas {
+  z-index: 0;
+}
+
+.eq-fx-host > .container {
+  position: relative;
+  z-index: 1;
+}
+
+/* No WebGL — a stale driver, a locked-down browser, a headless render.
+   The section gets a richer static wash instead of a blank one, so the
+   fallback is a design rather than an absence. */
+[data-eq-shader-state="unavailable"] {
+  background-image:
+    radial-gradient(58% 70% at 22% 12%, rgba(var(--eq-fx-accent), 0.14), transparent 66%),
+    radial-gradient(46% 58% at 84% 4%, rgba(var(--eq-fx-gold), 0.09), transparent 60%),
+    radial-gradient(70% 60% at 60% 100%, rgba(var(--eq-fx-mint), 0.06), transparent 70%);
+}
+
+/* =====================================================================
+   2. Pointer sheen
+   ---------------------------------------------------------------------
+   A soft light that tracks the cursor across a surface. `--eq-sk` is the
+   presence term (0 away, 1 over) and is spring-smoothed by the runtime,
+   so the light does not snap on at the boundary of the card.
+   ===================================================================== */
+
+[data-eq-spot] {
+  position: relative;
+}
+
+[data-eq-spot]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--eq-sk, 0);
+  background:
+    radial-gradient(
+      68% 130% at var(--eq-sx, 50%) var(--eq-sy, 50%),
+      rgba(var(--eq-fx-mint), 0.125),
+      rgba(var(--eq-fx-mint), 0.038) 44%,
+      transparent 78%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--eq-fx-mint), 0.20),
+    inset 0 0 30px -10px rgba(var(--eq-fx-accent), 0.42);
+  transition: opacity 260ms var(--eq-fx-ease);
+}
+
+/* The sheen paints behind the content, never over it. Anything the
+   reader is meant to read has to sit above the light. */
+[data-eq-spot] > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Two of these surfaces are not cards: the hero's three facts and the
+   stats band are bare label/value stacks with no chrome of their own.
+   They keep the light and lose the ring, because a one-pixel rectangle
+   around them draws a box where the design deliberately has none. */
+.biz-stat[data-eq-spot]::after,
+.biz-meta-card[data-eq-spot]::after {
+  box-shadow: none;
+}
+
+/* =====================================================================
+   3. Reactive edge
+   ---------------------------------------------------------------------
+   A one-pixel gradient ring whose bright point sits under the cursor, so
+   the card's own border lights up where you are touching it. Drawn with
+   the mask-composite ring trick rather than a border-image, because it
+   has to inherit an arbitrary `border-radius` from whatever card it is
+   attached to.
+
+   The selector list is explicit rather than `[data-eq-spot]` on purpose:
+   these are the classes whose `::before` is verifiably unused in
+   landing.css. `.biz-timeline-step` and `.market-mover-card` already own
+   theirs and are deliberately absent.
+   ===================================================================== */
+
+.biz-card[data-eq-spot]::before,
+.biz-tile[data-eq-spot]::before,
+.biz-item[data-eq-spot]::before,
+.biz-cap-card[data-eq-spot]::before,
+.biz-tailored-card[data-eq-spot]::before,
+.biz-driver-card[data-eq-spot]::before,
+.biz-sdk-card[data-eq-spot]::before,
+.biz-faq-item[data-eq-spot]::before,
+.feature-card[data-eq-spot]::before,
+.pricing-card[data-eq-spot]::before,
+.engine-gate[data-eq-spot]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--eq-sk, 0);
+  background:
+    radial-gradient(
+      48% 110% at var(--eq-sx, 50%) var(--eq-sy, 50%),
+      rgba(var(--eq-fx-mint), 0.92),
+      rgba(var(--eq-fx-gold), 0.34) 46%,
+      transparent 78%
+    );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 260ms var(--eq-fx-ease);
+}
+
+/* =====================================================================
+   4. Tilt
+   ---------------------------------------------------------------------
+   Reserved for the two hero instruments. `--eq-rx` / `--eq-ry` are
+   capped at five degrees by the runtime; past that the type on the panel
+   shears and the depth stops being free.
+   ===================================================================== */
+
+[data-eq-tilt] {
+  position: relative;
+  transform-style: preserve-3d;
+}
+
+/* The class is added on pointer enter and removed once the spring has
+   settled back to zero, and the transform is `!important`.
+
+   Both halves of that are load-bearing. `.biz-hero-panel` carries
+   `.biz-reveal`, whose reveal is a CSS *animation* with `forwards` — and
+   an animation's computed transform beats a normal declaration, so the
+   plain rule was being silently discarded (measured: `--eq-rx` set to
+   1.4deg, computed transform still the identity matrix). `!important`
+   wins that contest. But applying it unconditionally would also override
+   the reveal's own `translateY`, so the element would never slide in.
+   Scoping the important rule to the hovered state — which can only
+   happen long after the reveal has finished — keeps both. */
+[data-eq-tilt].eq-tilt-on {
+  transform:
+    perspective(1400px)
+    rotateX(var(--eq-rx, 0deg))
+    rotateY(var(--eq-ry, 0deg))
+    translateZ(0) !important;
+  will-change: transform;
+}
+
+/* Lift and a directional shadow, so the object reads as leaving the page
+   rather than as a flat rectangle being skewed. */
+[data-eq-tilt]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: calc(var(--eq-tk, 0) * 0.9);
+  background:
+    linear-gradient(
+      calc(180deg + var(--eq-ry, 0deg) * 12),
+      rgba(var(--eq-fx-mint), 0.10),
+      transparent 55%
+    );
+  transition: opacity 300ms var(--eq-fx-ease);
+}
+
+/* =====================================================================
+   5. Magnetic controls
+   ---------------------------------------------------------------------
+   The button leans a few pixels toward the cursor before it arrives.
+   Translation only — never scale, which would move the hit target out
+   from under a pointer that is already on its way.
+   ===================================================================== */
+
+[data-eq-magnet] {
+  transform: translate3d(var(--eq-mx, 0px), var(--eq-my, 0px), 0);
+}
+
+/* The lean has to *compose* with the lift the button already had.
+   `.btn-primary-custom:hover` and `.btn-outline-custom:hover` both set
+   `transform: translateY(-2px)`, at a specificity the bare attribute
+   selector loses to — so without these the magnet measured correctly in
+   its custom properties and did nothing on screen. Folding the -2px into
+   the same translate keeps the original hover and adds the lean, instead
+   of one silently deleting the other. */
+.btn[data-eq-magnet]:hover,
+.btn[data-eq-magnet]:focus-visible {
+  transform: translate3d(var(--eq-mx, 0px), calc(var(--eq-my, 0px) - 2px), 0);
+}
+
+.btn[data-eq-magnet]:active {
+  transform: translate3d(var(--eq-mx, 0px), var(--eq-my, 0px), 0) scale(0.98);
+}
+
+/* The lean must not fight the focus ring: outline is drawn on the
+   element's own box, which moves with it, so the ring stays attached.
+   The transform is added to whatever transition the button already had
+   — eq-system.css already narrowed `transition-property` on `.btn` away
+   from `all`, and `transform` is in that list. */
+
+/* =====================================================================
+   6. Scroll-linked rail
+   ---------------------------------------------------------------------
+   `--eq-rail` runs 0 → 1 across the reading of the block it is set on.
+   ===================================================================== */
+
+.biz-timeline-grid[data-eq-rail] {
+  position: relative;
+}
+
+/* The lit portion of the connector, laid over the static rule the
+   timeline already draws. */
+.biz-timeline-grid[data-eq-rail]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  z-index: 1;
+  width: calc(var(--eq-rail, 0) * 100%);
+  height: 1px;
+  background: linear-gradient(90deg, var(--eq-accent), var(--biz-gold, #e7c078));
+  box-shadow: 0 0 12px rgba(var(--eq-fx-accent), 0.55);
+  pointer-events: none;
+}
+
+/* Each node fills as the rail reaches it. The thresholds are the four
+   quarter points, widened slightly so a node is lit a moment before the
+   line technically arrives — otherwise the dot always looks late. */
+.biz-timeline-grid[data-eq-rail] .biz-timeline-step:nth-child(1) { --eq-node: clamp(0, calc((var(--eq-rail, 0) - 0.02) * 14), 1); }
+.biz-timeline-grid[data-eq-rail] .biz-timeline-step:nth-child(2) { --eq-node: clamp(0, calc((var(--eq-rail, 0) - 0.24) * 14), 1); }
+.biz-timeline-grid[data-eq-rail] .biz-timeline-step:nth-child(3) { --eq-node: clamp(0, calc((var(--eq-rail, 0) - 0.49) * 14), 1); }
+.biz-timeline-grid[data-eq-rail] .biz-timeline-step:nth-child(4) { --eq-node: clamp(0, calc((var(--eq-rail, 0) - 0.74) * 14), 1); }
+
+.biz-timeline-grid[data-eq-rail] .biz-timeline-step::after {
+  z-index: 2;
+  background: color-mix(in srgb, var(--eq-accent) calc(var(--eq-node, 0) * 100%), var(--primary-dark));
+  box-shadow: 0 0 calc(var(--eq-node, 0) * 15px) rgba(var(--eq-fx-accent), 0.6);
+}
+
+.biz-timeline-grid[data-eq-rail] .biz-timeline-week {
+  opacity: calc(0.5 + var(--eq-node, 0) * 0.5);
+  transition: opacity 320ms var(--eq-fx-ease);
+}
+
+/* =====================================================================
+   7. Odometers
+   ---------------------------------------------------------------------
+   The runtime rewrites the numeric run inside these elements while they
+   count. Tabular figures keep the box from reflowing on every frame,
+   which is what makes a counting number feel like a readout rather than
+   a wobble.
+   ===================================================================== */
+
+[data-eq-odometer] {
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
+
+/* =====================================================================
+   8. Business / Enterprise components
+   ===================================================================== */
+
+/* -- Section index ---------------------------------------------------------
+   The landing page numbers its argument (`eq-index`, 01 → 07). The
+   business page made the same argument in the same order and did not,
+   so a reader could not tell how far through it they were. The counter
+   is CSS-side: no copy to translate, no markup to keep in sync, and it
+   renumbers itself if a section is ever added or dropped. */
+.biz-landing {
+  counter-reset: biz-section;
+}
+
+.biz-section {
+  position: relative;
+}
+
+/* `:has(h2)` is the test because the index numbers the page's *argument*
+   — the sections that stand up and make a claim. The deployment options
+   block has no heading; it is an appendix, and giving it a number would
+   promote it to a step in a sequence it is not part of. Putting the
+   increment on the same selector as the number is what keeps the run
+   contiguous: an earlier version incremented per section and displayed
+   on a subset, which produced 01 02 03 __ 05 — worse than not numbering.
+
+   Two of these containers are laid out as a grid (`biz-deploy-grid`,
+   `biz-integrations-grid`), and generated content in a grid container
+   would normally become a grid *item* and push empty cells into the
+   layout. An out-of-flow box is not a grid item, though, and both boxes
+   below are `position: absolute` — verified in the browser: the deploy
+   grid still resolves to exactly three tracks with three items in them.
+
+   If `:has()` is unsupported the whole block drops and the page simply
+   has no section numbers, which is the pre-existing design. */
+.biz-section > .container:has(h2) {
+  position: relative;
+  counter-increment: biz-section;
+}
+
+.biz-section > .container:has(h2)::before {
+  content: counter(biz-section, decimal-leading-zero);
+  position: absolute;
+  top: -1.9em;
+  left: 0;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: var(--eq-text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label);
+  color: rgba(var(--eq-fx-mint), 0.42);
+}
+
+/* A hairline running from the index into the section, borrowing the
+   home page's `eq-index__rule` idea without importing its markup. */
+.biz-section > .container:has(h2)::after {
+  content: "";
+  position: absolute;
+  top: calc(-1.9em + 0.45em);
+  left: 2.6em;
+  width: clamp(2rem, 6vw, 5rem);
+  height: 1px;
+  background: linear-gradient(90deg, rgba(var(--eq-fx-mint), 0.34), transparent);
+}
+
+/* -- Hero risk console -----------------------------------------------------
+   The four rows in the hero panel are the product's risk envelope. They
+   were four label/value pairs; a gauge behind each value turns the panel
+   into the instrument the copy says it is. `data-eq-gauge` is a plain
+   decimal in the markup and carries no meaning a reader depends on —
+   the number beside it is still the fact. */
+.biz-panel-row[data-eq-gauge] {
+  position: relative;
+  overflow: hidden;
+}
+
+/* Track. */
+.biz-panel-row[data-eq-gauge]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+/* Fill. Painted after the track in tree order, which is what puts it on
+   top — the row has an opaque background, so a negative z-index would
+   bury both. */
+.biz-panel-row[data-eq-gauge]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: calc(var(--eq-gauge, 0) * 100%);
+  background: linear-gradient(90deg, rgba(var(--eq-fx-accent), 0.75), rgba(var(--eq-fx-gold), 0.55));
+  border-radius: 2px;
+  transform-origin: left center;
+  animation: eq-gauge-in 900ms var(--eq-fx-ease) both;
+}
+
+@keyframes eq-gauge-in {
+  from { transform: scaleX(0); opacity: 0; }
+  to   { transform: scaleX(1); opacity: 1; }
+}
+
+/* -- Stats band ------------------------------------------------------------
+   Four numbers on one line read as a wall. Giving each a column rule and
+   letting the value light on approach makes it a readout. */
+/* The column rule. `.biz-stats-grid` already draws a hairline across the
+   top of the band; a rule down the left of each figure turns four
+   numbers sharing a line into four readings, each in its own channel. */
+.biz-stat {
+  position: relative;
+  padding-left: var(--eq-space-5, 1.25rem);
+  border-left: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  transition: border-color 280ms var(--eq-fx-ease);
+}
+
+.biz-stat:hover {
+  border-left-color: rgba(var(--eq-fx-accent), 0.55);
+}
+
+/* The hero's three facts are the same kind of object as a stat, so they
+   are drawn the same way rather than inventing a second treatment. */
+.biz-meta-card {
+  position: relative;
+  /* Tighter than the stats band's channel: these three sit in a narrower
+     grid and a full 1rem of indent pushed "Per-tenant envelope keys" onto
+     a second line. */
+  padding-left: var(--eq-space-3, 0.75rem);
+  border-left: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  transition: border-color 280ms var(--eq-fx-ease);
+}
+
+.biz-meta-card:hover {
+  border-left-color: rgba(var(--eq-fx-accent), 0.55);
+}
+
+.biz-stat[data-eq-spot]::before {
+  /* A square ring, not a rounded one: the stat has no card around it. */
+  border-radius: 0;
+}
+
+.biz-stat > .biz-stat-value {
+  transition: color 320ms var(--eq-fx-ease), text-shadow 320ms var(--eq-fx-ease);
+}
+
+.biz-stat:hover > .biz-stat-value {
+  color: var(--eq-accent-strong, #8de3bb);
+  text-shadow: 0 0 22px rgba(var(--eq-fx-accent), 0.35);
+}
+
+/* -- Build vs buy ----------------------------------------------------------
+   The table's whole job is to make one column look like the answer. It
+   was three columns of equal weight, so it did not. The "buy" column now
+   sits on a surface and the "build" column recedes; hovering a row
+   raises the comparison being read. */
+.biz-compare-row[data-eq-spot] {
+  transition: background-color 240ms var(--eq-fx-ease);
+}
+
+.biz-compare-row[data-eq-spot]:hover {
+  background-color: rgba(var(--eq-fx-mint), 0.035);
+}
+
+.biz-compare-table .biz-compare-buy {
+  position: relative;
+}
+
+.biz-compare-row:not(.biz-compare-head) .biz-compare-build {
+  color: var(--eq-muted-ink, rgba(200, 216, 226, 0.62));
+}
+
+.biz-compare-row:not(.biz-compare-head) .biz-compare-buy {
+  background: linear-gradient(180deg, rgba(var(--eq-fx-accent), 0.055), rgba(var(--eq-fx-accent), 0.02));
+  box-shadow: inset 1px 0 0 rgba(var(--eq-fx-accent), 0.22);
+}
+
+.biz-compare-head .biz-compare-buy {
+  color: var(--eq-accent-strong, #8de3bb);
+}
+
+/* -- Integration code block ------------------------------------------------
+   Window chrome, so the snippet reads as a thing you run rather than a
+   quotation. Drawn entirely in CSS — no extra markup, nothing to
+   translate, and it disappears cleanly on a narrow screen. */
+.biz-code {
+  position: relative;
+  padding-top: calc(var(--eq-space-4) + 1.75rem);
+}
+
+.biz-code::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1.75rem;
+  border-bottom: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  background: rgba(255, 255, 255, 0.028);
+  border-radius: var(--eq-radius-tile, 10px) var(--eq-radius-tile, 10px) 0 0;
+}
+
+.biz-code::after {
+  content: "";
+  position: absolute;
+  top: 0.72rem;
+  left: 0.85rem;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(var(--eq-fx-accent), 0.75);
+  box-shadow:
+    12px 0 0 rgba(var(--eq-fx-gold), 0.55),
+    24px 0 0 rgba(255, 255, 255, 0.18);
+}
+
+/* -- Capability and tailored cards ----------------------------------------
+   These were flat blocks in a grid. A leading rule that fills on hover
+   gives the grid a reading order and gives the pointer something to
+   answer to. */
+.biz-cap-card,
+.biz-tailored-card,
+.biz-driver-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.biz-cap-card > .biz-cap-title,
+.biz-tailored-card > h4,
+.biz-driver-card > h4 {
+  position: relative;
+}
+
+/* -- Closing call to action ------------------------------------------------ */
+.biz-cta {
+  position: relative;
+  overflow: hidden;
+}
+
+.biz-cta > .container {
+  position: relative;
+  z-index: 1;
+}
+
+/* =====================================================================
+   9. Landing components
+   ===================================================================== */
+
+/* The hero already layers a gradient and an animated lattice in
+   `.gradient-bg::before`. The shader mount sits between that and the
+   content, so all three read as one field. */
+.hero-section {
+  isolation: isolate;
+}
+
+.hero-section > .container {
+  position: relative;
+  z-index: 1;
+}
+
+.cta-section {
+  position: relative;
+  overflow: hidden;
+}
+
+.cta-section > .container {
+  position: relative;
+  z-index: 1;
+}
+
+/* The hero instrument gets the tilt, so its bezel needs a shadow that
+   deepens with the lean rather than a static one. */
+.hero-terminal[data-eq-tilt] {
+  transition: box-shadow 320ms var(--eq-fx-ease);
+}
+
+.hero-terminal[data-eq-tilt]:hover {
+  box-shadow:
+    0 34px 70px -30px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(var(--eq-fx-mint), 0.16);
+}
+
+.biz-hero-panel[data-eq-tilt] {
+  transition: box-shadow 320ms var(--eq-fx-ease);
+}
+
+.biz-hero-panel[data-eq-tilt]:hover {
+  box-shadow:
+    0 30px 64px -28px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(var(--eq-fx-mint), 0.16);
+}
+
+/* Trust chips light individually rather than as a row. */
+.trust-chip[data-eq-spot]::after {
+  box-shadow: inset 0 0 0 1px rgba(var(--eq-fx-mint), 0.26);
+}
+
+/* =====================================================================
+   10. Motion policy
+   ---------------------------------------------------------------------
+   The reduced-motion contract for this layer: the art stays, the motion
+   stops. The shader renders exactly one frame and the loop parks; tilt
+   and magnetism resolve to zero in the runtime, and are pinned to zero
+   here as well so a stale custom property left over from before the
+   preference changed cannot keep an element skewed.
+   ===================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-eq-tilt],
+  [data-eq-tilt].eq-tilt-on {
+    transform: none !important;
+  }
+
+  [data-eq-magnet] {
+    transform: none !important;
+  }
+
+  .eq-fx-canvas {
+    transition: none;
+    opacity: 1;
+  }
+
+  /* The runtime already holds the reticle at zero opacity under reduced
+     motion; pinning it here means a preference change mid-session cannot
+     leave one parked on screen. */
+  .eq-fx-reticle {
+    display: none;
+  }
+
+  [data-eq-spot]::after,
+  [data-eq-spot]::before {
+    transition: none;
+  }
+
+  .biz-panel-row[data-eq-gauge]::after {
+    animation: none;
+  }
+}
+
+/* Coarse pointers get the shader and the rail — both of which are
+   driven by scroll or by the runtime's idle autopilot — and none of the
+   hover choreography, which has nothing to respond to on a touchscreen
+   and only costs a paint. */
+@media (hover: none), (pointer: coarse) {
+  .eq-fx-reticle {
+    display: none;
+  }
+
+  [data-eq-tilt],
+  [data-eq-tilt].eq-tilt-on {
+    transform: none !important;
+  }
+
+  [data-eq-magnet] {
+    transform: none;
+  }
+}
+
+/* Below the business page's three-column breakpoint the timeline stacks,
+   so a horizontal rail across the top of it would be pointing at
+   nothing. */
+@media (max-width: 900px) {
+  .biz-timeline-grid[data-eq-rail]::after {
+    display: none;
+  }
+
+  .biz-section > .container:has(h2)::after {
+    display: none;
+  }
+}

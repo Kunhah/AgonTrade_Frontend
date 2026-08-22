@@ -883,7 +883,11 @@ pub fn BotJsonGuidePage(lang: Language) -> Element {
         // Page-scoped CSS for things inline styles can't express well.
         style { {PAGE_CSS} }
 
-        main { class: "bjg-shell",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { class: "bjg-shell",
             // ---------- Hero ----------
             header { class: "bjg-hero",
                 div { class: "bjg-eyebrow", { bot_json_guide_text(language, "hero.eyebrow") } }

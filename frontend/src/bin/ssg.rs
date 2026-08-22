@@ -17,7 +17,8 @@ use epochalquant_frontend::{
     },
     seo::{
         affiliate_seo, analytics_seo, backtest_seo, beginner_guide_seo, blog_seo,
-        bot_json_guide_seo, broker_api_guide_seo, business_seo, compare_hub_seo, comparison_seo,
+        bot_json_guide_seo, broker_api_guide_seo, business_request_seo, business_seo,
+        compare_hub_seo, comparison_seo,
         console_seo, copy_trading_seo, dashboard_seo, download_seo, freebies_seo, home_seo,
         login_seo, news_seo, pricing_seo, privacy_seo, profile_seo, register_seo,
         reset_password_seo, robots_for_path, support_seo, terms_seo, trade_asset_seo, trade_hub_seo,
@@ -271,11 +272,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         freebies_seo(default_lang),
         &out_dir,
     )?;
-    render_public_page(
+    render_landing(
         default_lang,
-        "business",
+        format!("/{}/business", default_lang.as_path()),
         "business",
         business_seo(default_lang),
+        business_schema(default_lang),
+        &out_dir,
+    )?;
+    // The page that captures the enterprise lead. It was the one public route
+    // missing from this list, so `/business/request` returned nothing to a
+    // crawler and nothing to a visitor whose WASM bundle had not booted — on
+    // the form the Business page's every call to action points at.
+    render_public_page(
+        default_lang,
+        "business/request",
+        "business/request",
+        business_request_seo(default_lang),
         &out_dir,
     )?;
     render_public_page(
@@ -366,11 +379,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             freebies_seo(*lang),
             &out_dir,
         )?;
-        render_public_page(
+        render_landing(
             *lang,
-            "business",
+            format!("/{lang_path}/business"),
             &format!("{}/business", lang_path),
             business_seo(*lang),
+            business_schema(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "business/request",
+            &format!("{}/business/request", lang_path),
+            business_request_seo(*lang),
             &out_dir,
         )?;
         render_public_page(
@@ -975,6 +996,15 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
         frontend_asset_version()
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
+    // Motion + shader layer. `defer` because it is decoration: it must not
+    // compete with the WASM download for the critical path, and it explicitly
+    // waits for DOMContentLoaded before touching the DOM. Same-origin, so
+    // `script-src 'self'` covers it with no CSP change.
+    let _ = writeln!(
+        &mut doc,
+        "    <script defer src=\"/static/eq-fx.js?v={}\"></script>",
+        frontend_asset_version()
+    );
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
     let _ = writeln!(
         &mut doc,
@@ -997,7 +1027,7 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     );
     let _ = writeln!(
         &mut doc,
-        "    <meta name=\"theme-color\" content=\"#00b685\">"
+        "    <meta name=\"theme-color\" content=\"#3fcf9b\">"
     );
     let _ = writeln!(
         &mut doc,
@@ -1186,6 +1216,14 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
         "style.css",
         "responsive.css",
         "landing.css",
+        // Foundation + correction layer. It is the only sheet allowed to
+        // correct the ones above it (focus ring, legibility floor,
+        // reduced-motion policy). See the header comment in css/eq-system.css.
+        "eq-system.css",
+        // Reactive layer, on top of the foundation. Every rule in it is keyed
+        // on a custom property or attribute that only /static/eq-fx.js sets, so
+        // if that script never runs this sheet contributes nothing visible.
+        "eq-fx.css",
     ] {
         let _ = writeln!(
             &mut doc,
@@ -1424,6 +1462,7 @@ fn write_sitemap(
         "freebies",
         "affiliate",
         "business",
+        "business/request",
         "pricing",
         "support",
         "privacy",
@@ -1578,6 +1617,12 @@ fn write_rss_feed(
             &mut items,
             "      <author>EpochalQuant Research Team</author>"
         );
+        // Every item carried a title, a link and no date, so a reader had
+        // nothing to sort on and fell back to fetch order. The dates were
+        // empty until now, which is why nobody noticed.
+        if let Some(pub_date) = rfc822_date(&post.date) {
+            let _ = writeln!(&mut items, "      <pubDate>{pub_date}</pubDate>");
+        }
         for tag in &post.tags {
             let _ = writeln!(
                 &mut items,
@@ -1981,6 +2026,37 @@ fn trade_cross_schema(lang: Language, asset: &Asset, venue: &Venue, seo: &SeoCon
     )
 }
 
+/// The Business page answers the questions every enterprise buyer asks
+/// before signing. Baking them into the prerendered HTML as a `FAQPage` is what
+/// makes them eligible for search and assistant answers — the runtime block the
+/// page injects on client-side navigation only ever reaches a browser.
+fn business_schema(lang: Language) -> String {
+    let seo = business_seo(lang);
+    let faqs = epochalquant_frontend::pages::business::FAQ_KEYS
+        .iter()
+        .map(|(question, answer)| {
+            faq_entry(
+                t(lang, question).to_string(),
+                t(lang, answer).to_string(),
+            )
+        })
+        .collect();
+    landing_page_schema(
+        lang,
+        &seo,
+        vec![json!({
+            "@type": "SoftwareApplication",
+            "name": SITE_NAME,
+            "applicationCategory": "FinanceApplication",
+        })],
+        &[(
+            "Business".to_string(),
+            format!("/{}/business", lang.as_path()),
+        )],
+        faqs,
+    )
+}
+
 fn compare_hub_schema(lang: Language, seo: &SeoContent) -> String {
     landing_page_schema(
         lang,
@@ -2105,6 +2181,55 @@ fn blog_post_schema(lang: Language, post: &epochalquant_frontend::pages::blog::B
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
 
+/// `2026-08-07` to `Thu, 07 Aug 2026 00:00:00 GMT`.
+///
+/// RSS 2.0 specifies RFC 822 dates, so the ISO form the rest of the pipeline
+/// uses cannot be emitted as-is. The day name is required by the format and
+/// has to be computed; Zeller's congruence gives it exactly for any Gregorian
+/// date, which is cheaper than taking on a date-time dependency for one field.
+/// Returns `None` for anything that is not a plain ISO date, so a post without
+/// one simply omits the element rather than emitting a malformed feed.
+fn rfc822_date(value: &str) -> Option<String> {
+    if !is_iso_date(value) {
+        return None;
+    }
+    let year: i32 = value.get(0..4)?.parse().ok()?;
+    let month: u32 = value.get(5..7)?.parse().ok()?;
+    let day: u32 = value.get(8..10)?.parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+
+    // Zeller counts January and February as months 13 and 14 of the prior year.
+    let (zeller_month, zeller_year) = if month < 3 {
+        (month + 12, year - 1)
+    } else {
+        (month, year)
+    };
+    let century = zeller_year.div_euclid(100);
+    let year_of_century = zeller_year.rem_euclid(100);
+    let h = (day as i32
+        + (13 * (zeller_month as i32 + 1)) / 5
+        + year_of_century
+        + year_of_century / 4
+        + century / 4
+        + 5 * century)
+        .rem_euclid(7);
+    // Zeller's h: 0 = Saturday, 1 = Sunday, ... 6 = Friday.
+    const DAYS: [&str; 7] = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+
+    Some(format!(
+        "{}, {:02} {} {} 00:00:00 GMT",
+        DAYS[h as usize],
+        day,
+        MONTHS[(month - 1) as usize],
+        year
+    ))
+}
+
 fn is_iso_date(value: &str) -> bool {
     value.len() == 10
         && value.as_bytes().get(4) == Some(&b'-')
@@ -2123,4 +2248,43 @@ fn escape_attr(value: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rfc822_date;
+
+    #[test]
+    fn converts_iso_dates_to_rfc822() {
+        // The catalogue's own publication date, and a spread of cases that
+        // exercise the January/February rollback and the century rules.
+        assert_eq!(
+            rfc822_date("2026-08-07").as_deref(),
+            Some("Fri, 07 Aug 2026 00:00:00 GMT")
+        );
+        assert_eq!(
+            rfc822_date("2026-01-01").as_deref(),
+            Some("Thu, 01 Jan 2026 00:00:00 GMT")
+        );
+        assert_eq!(
+            rfc822_date("2024-02-29").as_deref(),
+            Some("Thu, 29 Feb 2024 00:00:00 GMT")
+        );
+        assert_eq!(
+            rfc822_date("2000-02-29").as_deref(),
+            Some("Tue, 29 Feb 2000 00:00:00 GMT")
+        );
+        assert_eq!(
+            rfc822_date("1999-12-31").as_deref(),
+            Some("Fri, 31 Dec 1999 00:00:00 GMT")
+        );
+    }
+
+    #[test]
+    fn rejects_anything_that_is_not_a_plain_iso_date() {
+        assert_eq!(rfc822_date(""), None);
+        assert_eq!(rfc822_date("Recent"), None);
+        assert_eq!(rfc822_date("2026-08-07T09:30:00Z"), None);
+        assert_eq!(rfc822_date("2026-13-01"), None);
+    }
 }

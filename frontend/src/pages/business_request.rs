@@ -69,7 +69,10 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
             sending,
             captcha_token
         ];
-        move |_| {
+        move |event: FormEvent| {
+            // The controls now live in a real `form`, so Enter submits — call
+            // off the browser's own navigation before doing anything else.
+            event.prevent_default();
             let email = contact_email.read().trim().to_string();
             let org = org_name.read().trim().to_string();
             if email.is_empty() || org.is_empty() {
@@ -132,7 +135,11 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
     };
 
     rsx! {
-        main { class: "biz-landing biz-request",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { class: "biz-landing biz-request",
             section { class: "biz-hero",
                 div { class: "biz-hero-bg" }
                 div { class: "container biz-request-grid",
@@ -156,111 +163,204 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                     div { class: "biz-request-form biz-reveal", style: "animation-delay: 120ms;",
                         h3 { { t(language, "business.request.form.title") } }
                         p { class: "biz-form-helper", { t(language, "business.request.form.helper") } }
-                        if let Some(msg) = status.read().clone() {
-                            p { class: "biz-form-status", "{msg}" }
-                        }
-                        if let Some(msg) = error.read().clone() {
-                            p { class: "biz-form-error", "{msg}" }
-                        }
-                        div { class: "biz-form-section-label", { t(language, "business.request.form.section.contact") } }
-                        div { class: "biz-form-grid",
-                            input {
-                                r#type: "text",
-                                placeholder: t(language, "business.request.form.org").to_string(),
-                                value: "{org_name.read()}",
-                                oninput: move |evt| org_name.set(evt.value()),
+
+                        // The outcome of a submit is the one thing on this page
+                        // a screen-reader user cannot see happen, so it is
+                        // announced rather than only drawn.
+                        div { role: "status", aria_live: "polite",
+                            if let Some(msg) = status.read().clone() {
+                                p { class: "biz-form-status", "{msg}" }
                             }
-                            input {
-                                r#type: "text",
-                                placeholder: t(language, "business.request.form.website").to_string(),
-                                value: "{website.read()}",
-                                oninput: move |evt| website.set(evt.value()),
-                            }
-                            input {
-                                r#type: "text",
-                                placeholder: t(language, "business.request.form.contact_name").to_string(),
-                                value: "{contact_name.read()}",
-                                oninput: move |evt| contact_name.set(evt.value()),
-                            }
-                            input {
-                                r#type: "email",
-                                placeholder: t(language, "business.request.form.contact_email").to_string(),
-                                value: "{contact_email.read()}",
-                                oninput: move |evt| contact_email.set(evt.value()),
-                            }
-                            input {
-                                r#type: "text",
-                                placeholder: t(language, "business.request.form.contact_role").to_string(),
-                                value: "{contact_role.read()}",
-                                oninput: move |evt| contact_role.set(evt.value()),
+                            if let Some(msg) = error.read().clone() {
+                                p { class: "biz-form-error", "{msg}" }
                             }
                         }
-                        div { class: "biz-form-section-label", { t(language, "business.request.form.section.fit") } }
-                        div { class: "biz-form-grid",
-                            select {
-                                value: "{use_case.read()}",
-                                onchange: move |evt| use_case.set(evt.value()),
-                                option { value: "fund", { t(language, "business.request.form.use_case.fund") } }
-                                option { value: "white_label", { t(language, "business.request.form.use_case.white_label") } }
-                                option { value: "broker_fintech", { t(language, "business.request.form.use_case.broker_fintech") } }
-                                option { value: "signal_provider", { t(language, "business.request.form.use_case.signal_provider") } }
-                                option { value: "internal_desk", { t(language, "business.request.form.use_case.internal_desk") } }
-                                option { value: "other", { t(language, "business.request.form.use_case.other") } }
+
+                        // Every control used to carry its question in a
+                        // placeholder — and the four selects carried it
+                        // nowhere at all, so a visitor met four dropdowns
+                        // showing "Crypto fund", "SaaS", "Launching in < 1
+                        // month" and "< 100 end users" with nothing saying
+                        // what was being asked. Placeholders also vanish the
+                        // moment a field has a value, are never announced as
+                        // an accessible name, and defeat autofill. On the
+                        // page that captures the enterprise lead, that is the
+                        // most expensive place in the product to get wrong.
+                        form { class: "biz-form", onsubmit: submit,
+                            fieldset { class: "biz-form-fieldset",
+                                legend { class: "biz-form-section-label",
+                                    { t(language, "business.request.form.section.contact") }
+                                }
+                                div { class: "biz-form-grid",
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-org", { t(language, "business.request.form.org") } }
+                                        input {
+                                            id: "biz-org",
+                                            name: "organization",
+                                            r#type: "text",
+                                            autocomplete: "organization",
+                                            required: true,
+                                            value: "{org_name.read()}",
+                                            oninput: move |evt| org_name.set(evt.value()),
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-website", { t(language, "business.request.form.website") } }
+                                        input {
+                                            id: "biz-website",
+                                            name: "url",
+                                            r#type: "url",
+                                            autocomplete: "url",
+                                            placeholder: "https://",
+                                            value: "{website.read()}",
+                                            oninput: move |evt| website.set(evt.value()),
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-name", { t(language, "business.request.form.contact_name") } }
+                                        input {
+                                            id: "biz-name",
+                                            name: "name",
+                                            r#type: "text",
+                                            autocomplete: "name",
+                                            value: "{contact_name.read()}",
+                                            oninput: move |evt| contact_name.set(evt.value()),
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-email", { t(language, "business.request.form.contact_email") } }
+                                        input {
+                                            id: "biz-email",
+                                            name: "email",
+                                            r#type: "email",
+                                            autocomplete: "email",
+                                            required: true,
+                                            value: "{contact_email.read()}",
+                                            oninput: move |evt| contact_email.set(evt.value()),
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-role", { t(language, "business.request.form.contact_role") } }
+                                        input {
+                                            id: "biz-role",
+                                            name: "organization-title",
+                                            r#type: "text",
+                                            autocomplete: "organization-title",
+                                            value: "{contact_role.read()}",
+                                            oninput: move |evt| contact_role.set(evt.value()),
+                                        }
+                                    }
+                                }
                             }
-                            select {
-                                value: "{deployment.read()}",
-                                onchange: move |evt| deployment.set(evt.value()),
-                                option { value: "saas", { t(language, "business.request.form.deployment.saas") } }
-                                option { value: "dedicated", { t(language, "business.request.form.deployment.dedicated") } }
-                                option { value: "on-prem", { t(language, "business.request.form.deployment.on_prem") } }
-                                option { value: "unsure", { t(language, "business.request.form.deployment.unsure") } }
+
+                            fieldset { class: "biz-form-fieldset",
+                                legend { class: "biz-form-section-label",
+                                    { t(language, "business.request.form.section.fit") }
+                                }
+                                div { class: "biz-form-grid",
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-use-case", { t(language, "business.request.form.use_case.label") } }
+                                        select {
+                                            id: "biz-use-case",
+                                            name: "use_case",
+                                            value: "{use_case.read()}",
+                                            onchange: move |evt| use_case.set(evt.value()),
+                                            option { value: "fund", { t(language, "business.request.form.use_case.fund") } }
+                                            option { value: "white_label", { t(language, "business.request.form.use_case.white_label") } }
+                                            option { value: "broker_fintech", { t(language, "business.request.form.use_case.broker_fintech") } }
+                                            option { value: "signal_provider", { t(language, "business.request.form.use_case.signal_provider") } }
+                                            option { value: "internal_desk", { t(language, "business.request.form.use_case.internal_desk") } }
+                                            option { value: "other", { t(language, "business.request.form.use_case.other") } }
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-deployment", { t(language, "business.request.form.deployment.label") } }
+                                        select {
+                                            id: "biz-deployment",
+                                            name: "deployment",
+                                            value: "{deployment.read()}",
+                                            onchange: move |evt| deployment.set(evt.value()),
+                                            option { value: "saas", { t(language, "business.request.form.deployment.saas") } }
+                                            option { value: "dedicated", { t(language, "business.request.form.deployment.dedicated") } }
+                                            option { value: "on-prem", { t(language, "business.request.form.deployment.on_prem") } }
+                                            option { value: "unsure", { t(language, "business.request.form.deployment.unsure") } }
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-timeline", { t(language, "business.request.form.timeline.label") } }
+                                        select {
+                                            id: "biz-timeline",
+                                            name: "timeline",
+                                            value: "{timeline.read()}",
+                                            onchange: move |evt| timeline.set(evt.value()),
+                                            option { value: "<1m", { t(language, "business.request.form.timeline.lt1m") } }
+                                            option { value: "1-3m", { t(language, "business.request.form.timeline.1to3m") } }
+                                            option { value: "3-6m", { t(language, "business.request.form.timeline.3to6m") } }
+                                            option { value: "exploring", { t(language, "business.request.form.timeline.exploring") } }
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-scale", { t(language, "business.request.form.scale.label") } }
+                                        select {
+                                            id: "biz-scale",
+                                            name: "scale",
+                                            value: "{scale.read()}",
+                                            onchange: move |evt| scale.set(evt.value()),
+                                            option { value: "<100", { t(language, "business.request.form.scale.lt100") } }
+                                            option { value: "100-1k", { t(language, "business.request.form.scale.100to1k") } }
+                                            option { value: "1k-10k", { t(language, "business.request.form.scale.1kto10k") } }
+                                            option { value: "10k+", { t(language, "business.request.form.scale.10kplus") } }
+                                        }
+                                    }
+                                    div { class: "biz-field",
+                                        label { r#for: "biz-volume", { t(language, "business.request.form.volume") } }
+                                        input {
+                                            id: "biz-volume",
+                                            name: "volume",
+                                            r#type: "text",
+                                            inputmode: "numeric",
+                                            value: "{volume.read()}",
+                                            oninput: move |evt| volume.set(evt.value()),
+                                        }
+                                    }
+                                }
                             }
-                            select {
-                                value: "{timeline.read()}",
-                                onchange: move |evt| timeline.set(evt.value()),
-                                option { value: "<1m", { t(language, "business.request.form.timeline.lt1m") } }
-                                option { value: "1-3m", { t(language, "business.request.form.timeline.1to3m") } }
-                                option { value: "3-6m", { t(language, "business.request.form.timeline.3to6m") } }
-                                option { value: "exploring", { t(language, "business.request.form.timeline.exploring") } }
+
+                            div { class: "biz-field",
+                                label { r#for: "biz-notes", { t(language, "business.request.form.notes.label") } }
+                                textarea {
+                                    id: "biz-notes",
+                                    name: "notes",
+                                    class: "biz-form-textarea",
+                                    placeholder: t(language, "business.request.form.notes").to_string(),
+                                    value: "{notes.read()}",
+                                    oninput: move |evt| notes.set(evt.value()),
+                                }
                             }
-                            select {
-                                value: "{scale.read()}",
-                                onchange: move |evt| scale.set(evt.value()),
-                                option { value: "<100", { t(language, "business.request.form.scale.lt100") } }
-                                option { value: "100-1k", { t(language, "business.request.form.scale.100to1k") } }
-                                option { value: "1k-10k", { t(language, "business.request.form.scale.1kto10k") } }
-                                option { value: "10k+", { t(language, "business.request.form.scale.10kplus") } }
+
+                            div { class: "biz-form-captcha",
+                                Captcha {
+                                    lang: language,
+                                    theme: "dark".to_string(),
+                                    on_token: {
+                                        let mut t = captcha_token;
+                                        move |token: Option<String>| t.set(token)
+                                    },
+                                }
                             }
-                            input {
-                                r#type: "text",
-                                placeholder: t(language, "business.request.form.volume").to_string(),
-                                value: "{volume.read()}",
-                                oninput: move |evt| volume.set(evt.value()),
+
+                            button {
+                                r#type: "submit",
+                                class: "btn btn-primary-custom",
+                                disabled: *sending.read(),
+                                if *sending.read() {
+                                    { t(language, "business.request.form.sending") }
+                                } else {
+                                    { t(language, "business.request.form.submit") }
+                                }
                             }
+                            p { class: "biz-form-privacy", { t(language, "business.request.form.privacy") } }
                         }
-                        textarea {
-                            class: "biz-form-textarea",
-                            placeholder: t(language, "business.request.form.notes").to_string(),
-                            value: "{notes.read()}",
-                            oninput: move |evt| notes.set(evt.value()),
-                        }
-                        div { style: "margin: 0.6rem 0;",
-                            Captcha {
-                                lang: language,
-                                theme: "dark".to_string(),
-                                on_token: {
-                                    let mut t = captcha_token;
-                                    move |token: Option<String>| t.set(token)
-                                },
-                            }
-                        }
-                        button {
-                            class: "btn btn-primary-custom",
-                            disabled: *sending.read(),
-                            onclick: submit,
-                            { t(language, "business.request.form.submit") }
-                        }
-                        p { class: "biz-form-privacy", { t(language, "business.request.form.privacy") } }
                     }
                 }
             }

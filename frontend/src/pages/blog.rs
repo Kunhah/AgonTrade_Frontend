@@ -16,482 +16,425 @@ use crate::{
     seo::{apply_seo, blog_post_seo, blog_seo},
 };
 
-const BLOG_CSS: &str = r#"
-    .eq-blog-shell {
-        position: relative;
-    }
+/// Cover art.
+///
+/// Every post in the catalogue ships with `image_url: None`, so the index used
+/// to render as thirteen empty gradient rectangles — a featured well plus one
+/// per card. Stock photography is the usual answer and the wrong one here:
+/// a picture of a trading floor says nothing about a locked holdout.
+///
+/// Instead each post draws its own cover. Four motifs from the work itself —
+/// an equity curve, a return distribution, a correlation grid, an orderbook
+/// ladder — with the motif and every coordinate in it derived from the post's
+/// slug. The mapping is a pure function, so a cover is identical on the server
+/// and in the browser, in every language, on every render; a returning reader
+/// recognises an article by its shape before reading the title. Colour is not
+/// part of the variation: all four sit in the product's mint so the grid reads
+/// as one system rather than four.
+///
+/// A real `image_url`, when a post has one, always wins over the generated art.
+mod cover {
+    /// The cover's coordinate space. A 16:9 box, matching the card well.
+    pub const W: f64 = 320.0;
+    pub const H: f64 = 180.0;
 
-    .eq-blog-shell::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background:
-            radial-gradient(circle at top right, rgba(0, 182, 133, 0.12), transparent 28%),
-            radial-gradient(circle at 15% 15%, rgba(255,255,255,0.06), transparent 22%);
-        pointer-events: none;
-        opacity: 0.9;
-    }
-
-    .eq-blog-shell::after {
-        content: '';
-        position: absolute;
-        inset: 2rem 0 auto;
-        height: 1px;
-        background: linear-gradient(90deg, transparent, rgba(0, 182, 133, 0.35), transparent);
-        pointer-events: none;
-    }
-
-    .eq-blog-grid {
-        position: relative;
-        z-index: 1;
-    }
-
-    .eq-blog-hero {
-        display: grid;
-        grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
-        gap: 1.4rem;
-        align-items: stretch;
-        margin-bottom: 1.25rem;
-    }
-
-    .eq-blog-panel {
-        position: relative;
-        overflow: hidden;
-        border: 1px solid var(--glass-border);
-        border-radius: 22px;
-        background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
-        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.24);
-    }
-
-    .eq-blog-panel.hero-main {
-        padding: 2.4rem;
-    }
-
-    .eq-blog-panel.hero-side {
-        padding: 1.4rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 1.25rem;
-    }
-
-    .eq-blog-kicker {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        color: var(--accent-green);
-        background: rgba(0, 182, 133, 0.08);
-        border: 1px solid rgba(0, 182, 133, 0.24);
-        padding: 0.42rem 0.85rem;
-        border-radius: 999px;
-        font-size: 0.74rem;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-    }
-
-    .eq-blog-title {
-        color: var(--text-light);
-        font-size: clamp(2.6rem, 4vw, 4.4rem);
-        font-weight: 800;
-        line-height: 0.98;
-        letter-spacing: -0.045em;
-        max-width: 11ch;
-        margin: 1rem 0 1rem;
-    }
-
-    .eq-blog-copy {
-        color: var(--text-muted);
-        font-size: 1.04rem;
-        line-height: 1.72;
-        max-width: 42rem;
-        margin: 0 0 1.4rem;
-    }
-
-    .eq-blog-pill-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.7rem;
-    }
-
-    .eq-blog-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        color: var(--text-light);
-        background: rgba(255,255,255,0.04);
-        border: 1px solid var(--glass-border);
-        border-radius: 12px;
-        padding: 0.62rem 0.9rem;
-        font-size: 0.88rem;
-    }
-
-    .eq-blog-side-label {
-        color: rgba(255,255,255,0.65);
-        font-size: 0.72rem;
-        font-weight: 700;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-    }
-
-    .eq-blog-side-title {
-        color: var(--text-light);
-        font-size: 1.25rem;
-        font-weight: 700;
-        line-height: 1.2;
-        margin-top: 0.4rem;
-    }
-
-    .eq-blog-side-copy {
-        color: var(--text-muted);
-        line-height: 1.65;
-        margin-top: 0.6rem;
-    }
-
-    .eq-blog-metrics {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.9rem;
-        margin-bottom: 1.5rem;
-    }
-
-    .eq-blog-metric {
-        border: 1px solid var(--glass-border);
-        border-radius: 16px;
-        padding: 1rem 1.05rem;
-        background: rgba(255,255,255,0.03);
-    }
-
-    .eq-blog-metric-value {
-        color: var(--text-light);
-        font-family: "IBM Plex Mono", monospace;
-        font-size: 1.35rem;
-        font-weight: 700;
-        letter-spacing: -0.04em;
-    }
-
-    .eq-blog-metric-label {
-        color: rgba(255,255,255,0.62);
-        font-size: 0.7rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        margin-top: 0.22rem;
-    }
-
-    .eq-blog-feature {
-        display: grid;
-        grid-template-columns: minmax(220px, 0.46fr) minmax(0, 1fr) minmax(260px, 0.8fr);
-        gap: 1.4rem;
-        margin-bottom: 1.75rem;
-        padding: 1.5rem;
-    }
-
-    .eq-blog-feature-rail {
-        border-right: 1px solid rgba(255,255,255,0.08);
-        padding-right: 1.2rem;
-    }
-
-    .eq-blog-feature-rail-item + .eq-blog-feature-rail-item {
-        margin-top: 1.15rem;
-    }
-
-    .eq-blog-feature-rail-label {
-        color: rgba(255,255,255,0.55);
-        font-size: 0.68rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-    }
-
-    .eq-blog-feature-rail-value {
-        color: var(--text-light);
-        font-size: 1rem;
-        line-height: 1.45;
-        margin-top: 0.3rem;
-    }
-
-    .eq-blog-feature-body {
-        padding-right: 0.3rem;
-    }
-
-    .eq-blog-feature-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-        color: var(--primary-dark);
-        background: var(--accent-green);
-        border-radius: 999px;
-        padding: 0.4rem 0.8rem;
-        font-size: 0.78rem;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-    }
-
-    .eq-blog-feature-title {
-        color: var(--text-light);
-        font-size: clamp(1.75rem, 2.4vw, 2.7rem);
-        font-weight: 800;
-        line-height: 1.06;
-        letter-spacing: -0.04em;
-        margin: 1rem 0 0.8rem;
-    }
-
-    .eq-blog-feature-copy {
-        color: var(--text-muted);
-        line-height: 1.7;
-        margin: 0 0 1.2rem;
-    }
-
-    .eq-blog-feature-meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.9rem;
-        color: rgba(255,255,255,0.72);
-        font-size: 0.9rem;
-    }
-
-    .eq-blog-feature-visual {
-        min-height: 280px;
-        border-radius: 18px;
-        overflow: hidden;
-        border: 1px solid var(--glass-border);
-        background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));
-    }
-
-    .eq-blog-feature-visual img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-    }
-
-    .eq-blog-section-head {
-        display: flex;
-        align-items: end;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 1.15rem;
-    }
-
-    .eq-blog-section-kicker {
-        color: rgba(255,255,255,0.58);
-        font-size: 0.72rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.14em;
-    }
-
-    .eq-blog-section-title {
-        color: var(--text-light);
-        font-size: 1.9rem;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        margin-top: 0.3rem;
-    }
-
-    .eq-blog-section-copy {
-        color: var(--text-muted);
-        max-width: 34rem;
-        line-height: 1.65;
-    }
-
-    .eq-blog-post-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-        gap: 1rem;
-    }
-
-    .eq-blog-post-card {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        padding: 1rem;
-        border-radius: 18px;
-        border: 1px solid var(--glass-border);
-        background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.02));
-        transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
-    }
-
-    .eq-blog-post-card:hover {
-        transform: translateY(-3px);
-        border-color: rgba(0, 182, 133, 0.28);
-        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.22);
-    }
-
-    .eq-blog-post-visual {
-        width: 100%;
-        height: 200px;
-        border-radius: 14px;
-        overflow: hidden;
-        border: 1px solid var(--glass-border);
-        background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));
-        margin-bottom: 1rem;
-    }
-
-    .eq-blog-post-visual img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-    }
-
-    .eq-blog-post-meta {
-        display: flex;
-        justify-content: space-between;
-        gap: 0.8rem;
-        align-items: flex-start;
-        margin-bottom: 0.8rem;
-    }
-
-    .eq-blog-tag-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.45rem;
-    }
-
-    .eq-blog-tag {
-        color: var(--accent-green);
-        background: rgba(0, 182, 133, 0.1);
-        border: 1px solid rgba(0, 182, 133, 0.28);
-        border-radius: 999px;
-        padding: 0.25rem 0.62rem;
-        font-size: 0.76rem;
-        font-weight: 600;
-    }
-
-    .eq-blog-post-date {
-        color: rgba(255,255,255,0.56);
-        font-size: 0.78rem;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        white-space: nowrap;
-    }
-
-    .eq-blog-post-title {
-        color: var(--text-light);
-        font-size: 1.18rem;
-        font-weight: 700;
-        line-height: 1.3;
-        margin-bottom: 0.55rem;
-    }
-
-    .eq-blog-post-copy {
-        color: var(--text-muted);
-        line-height: 1.65;
-        flex: 1;
-        margin-bottom: 1rem;
-    }
-
-    .eq-blog-post-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.8rem;
-        margin-top: auto;
-    }
-
-    .eq-blog-post-read {
-        color: var(--accent-green);
-        font-size: 0.85rem;
-        font-weight: 600;
-    }
-
-    .eq-blog-link {
-        color: var(--accent-green);
-        text-decoration: none;
-        font-weight: 700;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-    }
-
-    .eq-blog-newsletter {
-        margin-top: 3.5rem;
-        padding: 1.35rem;
-    }
-
-    .eq-blog-newsletter-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(250px, 0.7fr);
-        gap: 1rem;
-        align-items: center;
-    }
-
-    .eq-blog-newsletter-copy {
-        color: var(--text-muted);
-        line-height: 1.7;
-        max-width: 34rem;
-        margin-top: 0.6rem;
-    }
-
-    .eq-blog-newsletter-form {
-        display: flex;
-        gap: 0.75rem;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-    }
-
-    .eq-blog-input {
-        flex: 1;
-        min-width: 220px;
-        padding: 0.9rem 1rem;
-        border-radius: 12px;
-        border: 1px solid var(--glass-border);
-        background: rgba(255,255,255,0.04);
-        color: var(--text-light);
-    }
-
-    .eq-blog-article {
-        padding: 2rem;
-        max-width: 960px;
-        margin: 0 auto;
-    }
-
-    .eq-blog-article-meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.8rem;
-        color: var(--text-muted);
-        font-size: 0.92rem;
-        margin: 1rem 0 1.5rem;
-    }
-
-    @media (max-width: 980px) {
-        .eq-blog-hero,
-        .eq-blog-feature,
-        .eq-blog-newsletter-grid {
-            grid-template-columns: 1fr;
+    /// FNV-1a over the slug. Not cryptographic — it needs to be stable and
+    /// well-spread across a dozen short strings, and that is all.
+    fn seed(slug: &str) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in slug.as_bytes() {
+            hash ^= *byte as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
-
-        .eq-blog-feature-rail {
-            border-right: none;
-            border-bottom: 1px solid rgba(255,255,255,0.08);
-            padding-right: 0;
-            padding-bottom: 1rem;
+        // A zero state would lock xorshift at zero forever.
+        if hash == 0 {
+            0x9e37_79b9_7f4a_7c15
+        } else {
+            hash
         }
     }
 
-    @media (max-width: 720px) {
-        .eq-blog-panel.hero-main,
-        .eq-blog-feature,
-        .eq-blog-article {
-            padding: 1.3rem;
-        }
+    /// xorshift64. Enough spread for layout jitter, and no dependency.
+    fn step(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
 
-        .eq-blog-metrics {
-            grid-template-columns: 1fr;
-        }
+    /// Next value in [0, 1).
+    fn unit(state: &mut u64) -> f64 {
+        (step(state) >> 11) as f64 / (1u64 << 53) as f64
+    }
 
-        .eq-blog-section-head,
-        .eq-blog-post-meta,
-        .eq-blog-post-footer {
-            flex-direction: column;
-            align-items: flex-start;
+    /// Next value in [-1, 1), which is what most of the motifs actually want.
+    fn signed(state: &mut u64) -> f64 {
+        unit(state) * 2.0 - 1.0
+    }
+
+    /// One filled rectangle: x, y, width, height, opacity.
+    pub type Cell = (f64, f64, f64, f64, f64);
+
+    pub enum Motif {
+        /// A cumulative-return path with the area beneath it filled.
+        Curve { line: String, area: String, marker: (f64, f64) },
+        /// A histogram of returns under a fitted normal, plus the zero rule.
+        Distribution { bars: Vec<Cell>, fit: String, baseline: f64 },
+        /// A correlation matrix — opacity carries the coefficient.
+        Grid { cells: Vec<Cell> },
+        /// Resting size on both sides of a mid price.
+        Ladder { cells: Vec<Cell>, mid: f64 },
+    }
+
+    /// The motif a slug draws, and the geometry it draws it with.
+    pub fn for_slug(slug: &str) -> Motif {
+        let mut state = seed(slug);
+        // Consume one value so the motif choice and the geometry are not
+        // reading the same bits of the hash.
+        let choice = step(&mut state) % 4;
+        match choice {
+            0 => curve(&mut state),
+            1 => distribution(&mut state),
+            2 => grid(&mut state),
+            _ => ladder(&mut state),
         }
     }
-"#;
+
+    /// A cumulative-return path. The walk alone produced the same
+    /// up-and-to-the-right silhouette every time — drift swamps the noise
+    /// over thirty-four steps — so the series picks a regime first and the
+    /// regime sets the drift per segment. Four regimes give four clearly
+    /// different shapes: a steady climb, a climb through a real drawdown,
+    /// a sideways chop, and a flat stretch that breaks out late.
+    fn curve(state: &mut u64) -> Motif {
+        const POINTS: usize = 34;
+        let pad_x = 18.0;
+        let pad_y = 24.0;
+        let regime = step(state) % 4;
+        let shock = 0.7 + unit(state) * 0.7;
+
+        // Drift at position `t` through the series, by regime.
+        let drift_at = |t: f64| -> f64 {
+            match regime {
+                0 => 0.9,
+                1 => {
+                    if t < 0.42 {
+                        1.2
+                    } else if t < 0.66 {
+                        -2.4
+                    } else {
+                        1.5
+                    }
+                }
+                2 => 0.06,
+                _ => {
+                    if t < 0.62 {
+                        0.1
+                    } else {
+                        2.3
+                    }
+                }
+            }
+        };
+
+        let mut value = 0.0_f64;
+        let mut series = Vec::with_capacity(POINTS);
+        for index in 0..POINTS {
+            let t = index as f64 / (POINTS - 1) as f64;
+            value += drift_at(t) + signed(state) * shock;
+            series.push(value);
+        }
+
+        let low = series.iter().cloned().fold(f64::INFINITY, f64::min);
+        let high = series.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let span = (high - low).max(0.001);
+        let plot_w = W - pad_x * 2.0;
+        let plot_h = H - pad_y * 2.0;
+
+        let point = |index: usize, value: f64| -> (f64, f64) {
+            let x = pad_x + plot_w * index as f64 / (POINTS - 1) as f64;
+            let y = pad_y + plot_h * (1.0 - (value - low) / span);
+            (x, y)
+        };
+
+        // Catmull-Rom through the samples, emitted as cubic béziers: the curve
+        // passes through every point instead of merely near it, so the shape
+        // stays an honest plot of the series rather than a decorative swoosh.
+        let mut line = String::new();
+        let (x0, y0) = point(0, series[0]);
+        line.push_str(&format!("M {x0:.1} {y0:.1}"));
+        for index in 0..POINTS - 1 {
+            let (x1, y1) = point(index, series[index]);
+            let (x2, y2) = point(index + 1, series[index + 1]);
+            let (xp, yp) = point(index.saturating_sub(1), series[index.saturating_sub(1)]);
+            let next = (index + 2).min(POINTS - 1);
+            let (xn, yn) = point(next, series[next]);
+            let c1x = x1 + (x2 - xp) / 6.0;
+            let c1y = y1 + (y2 - yp) / 6.0;
+            let c2x = x2 - (xn - x1) / 6.0;
+            let c2y = y2 - (yn - y1) / 6.0;
+            line.push_str(&format!(
+                " C {c1x:.1} {c1y:.1}, {c2x:.1} {c2y:.1}, {x2:.1} {y2:.1}"
+            ));
+        }
+
+        let area = format!("{line} L {:.1} {H} L {pad_x} {H} Z", W - pad_x);
+        let marker = point(POINTS - 1, series[POINTS - 1]);
+        Motif::Curve { line, area, marker }
+    }
+
+    /// A return histogram: a wide centre, thin tails, and a fatter left tail
+    /// than right — which is the shape the posts keep arguing about.
+    fn distribution(state: &mut u64) -> Motif {
+        const BINS: usize = 23;
+        let pad_x = 18.0;
+        let baseline = H - 30.0;
+        let plot_w = W - pad_x * 2.0;
+        let plot_h = baseline - 30.0;
+        let gap = 2.4;
+        let bar_w = (plot_w - gap * (BINS - 1) as f64) / BINS as f64;
+        // A narrow, sharp peak and a broad, flat one are the two readings
+        // these posts keep arguing about, so the range spans both rather
+        // than hovering around one shape.
+        let width = 0.13 + unit(state) * 0.26;
+        let skew = signed(state) * 0.34;
+
+        let shape = |t: f64| -> f64 {
+            // A normal with one tail carrying more mass than the other.
+            let centred = t - 0.5 + skew * 0.1;
+            let base = (-(centred * centred) / (2.0 * width * width)).exp();
+            let tail = if skew >= 0.0 { centred.min(0.0) } else { -centred.max(0.0) };
+            base * (1.0 - skew.abs() * tail * 3.0)
+        };
+
+        let mut bars = Vec::with_capacity(BINS);
+        let mut fit = String::new();
+        for index in 0..BINS {
+            let t = index as f64 / (BINS - 1) as f64;
+            let jitter = 1.0 + signed(state) * 0.13;
+            let height = (shape(t) * jitter).clamp(0.04, 1.0) * plot_h;
+            let x = pad_x + index as f64 * (bar_w + gap);
+            // The centre bins are the reading, so they carry the most ink.
+            let weight = 0.2 + shape(t) * 0.62;
+            bars.push((x, baseline - height, bar_w, height, weight));
+
+            let cx = x + bar_w / 2.0;
+            let cy = baseline - shape(t) * plot_h;
+            if index == 0 {
+                fit.push_str(&format!("M {cx:.1} {cy:.1}"));
+            } else {
+                fit.push_str(&format!(" L {cx:.1} {cy:.1}"));
+            }
+        }
+
+        Motif::Distribution { bars, fit, baseline }
+    }
+
+    /// A correlation matrix. The diagonal is 1 by construction and the matrix
+    /// is symmetric, because a correlation grid that is neither is a texture
+    /// wearing the costume of a measurement.
+    fn grid(state: &mut u64) -> Motif {
+        const N: usize = 7;
+        let gap = 3.0;
+        let plot = H - 44.0;
+        let size = (plot - gap * (N - 1) as f64) / N as f64;
+        let origin_x = (W - (size * N as f64 + gap * (N - 1) as f64)) / 2.0;
+        let origin_y = 22.0;
+
+        // Draw the upper triangle, then mirror it.
+        let mut values = [[0.0_f64; N]; N];
+        for row in 0..N {
+            for col in row..N {
+                let value = if row == col {
+                    1.0
+                } else {
+                    let base = unit(state);
+                    // Nearby assets correlate more than distant ones.
+                    let proximity = 1.0 - (col - row) as f64 / N as f64;
+                    (base * 0.55 + proximity * 0.45).clamp(0.06, 0.94)
+                };
+                values[row][col] = value;
+                values[col][row] = value;
+            }
+        }
+
+        let mut cells = Vec::with_capacity(N * N);
+        for (row, values_row) in values.iter().enumerate() {
+            for (col, value) in values_row.iter().enumerate() {
+                cells.push((
+                    origin_x + col as f64 * (size + gap),
+                    origin_y + row as f64 * (size + gap),
+                    size,
+                    size,
+                    0.07 + value * 0.75,
+                ));
+            }
+        }
+
+        Motif::Grid { cells }
+    }
+
+    /// A depth ladder. Price runs down the y-axis with the mid at the
+    /// centre, resting size runs out to both sides — bids left, asks right.
+    ///
+    /// The first version decayed size monotonically from the top row down,
+    /// which drew a symmetrical funnel: the wrong picture, and one that says
+    /// nothing about a book. Size now grows with distance from the touch,
+    /// which is how a real book is shaped and what makes the mid line read
+    /// as the mid rather than as an axis someone drew through a triangle.
+    fn ladder(state: &mut u64) -> Motif {
+        const ROWS: usize = 13;
+        let mid = W / 2.0;
+        let gap = 2.6;
+        let plot = H - 32.0;
+        let row_h = (plot - gap * (ROWS - 1) as f64) / ROWS as f64;
+        let reach = mid - 20.0;
+        // How fast depth builds away from the touch, and which side is
+        // heavier — a one-sided book is the interesting case.
+        let build = 0.55 + unit(state) * 0.6;
+        let imbalance = 0.72 + unit(state) * 0.6;
+        let centre = (ROWS - 1) as f64 / 2.0;
+
+        let mut cells = Vec::with_capacity(ROWS * 2);
+        for index in 0..ROWS {
+            let y = 16.0 + index as f64 * (row_h + gap);
+            // 0 at the touch, 1 at the far end of the book.
+            let distance = (index as f64 - centre).abs() / centre;
+            let depth = 0.1 + distance.powf(0.8) * build;
+
+            let bid = (depth * (0.75 + unit(state) * 0.5) * imbalance).clamp(0.05, 1.0) * reach;
+            let ask = (depth * (0.75 + unit(state) * 0.5) / imbalance).clamp(0.05, 1.0) * reach;
+            // The touch is where the reading is, so it carries the most ink.
+            let ink = 0.66 - distance * 0.36;
+
+            cells.push((mid - 3.0 - bid, y, bid, row_h, ink));
+            cells.push((mid + 3.0, y, ask, row_h, ink));
+        }
+
+        Motif::Ladder { cells, mid }
+    }
+}
+
+/// One published-date entry in a metadata row.
+///
+/// A real date is emitted as `<time datetime="YYYY-MM-DD">`, which is what a
+/// crawler, a reader-mode extension and a screen reader's date announcement
+/// all read. Where a post genuinely has no date — a database row with a null
+/// `created_at` — the fallback word is plain text, because `datetime` has to
+/// parse and "Recent" does not.
+#[component]
+fn PostDate(date: String, fallback: String) -> Element {
+    if date.is_empty() {
+        return rsx! { span { class: "eq-blog-meta-item", "{fallback}" } };
+    }
+    rsx! {
+        time { class: "eq-blog-meta-item", datetime: "{date}", "{date}" }
+    }
+}
+
+/// The well at the top of every post card and of the featured entry.
+///
+/// A real image wins when the post has one. Otherwise the slug's motif is
+/// drawn. Either way the well keeps a 16:9 box, so a mixed grid of posts —
+/// some illustrated, most not — still lines up row to row.
+#[component]
+fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element {
+    if let Some(source) = image_url {
+        return rsx! {
+            div { class: "eq-blog-cover",
+                img { src: "{source}", alt: "{title}", loading: "lazy", decoding: "async" }
+            }
+        };
+    }
+
+    let motif = cover::for_slug(&slug);
+    let (w, h) = (cover::W, cover::H);
+
+    rsx! {
+        div { class: "eq-blog-cover eq-blog-cover--drawn",
+            svg {
+                view_box: "0 0 {w} {h}",
+                preserve_aspect_ratio: "none",
+                // Decorative: the title next to it already names the post, so
+                // announcing the drawing would only repeat it.
+                "aria-hidden": "true",
+                "focusable": "false",
+
+                match motif {
+                    cover::Motif::Curve { line, area, marker } => rsx! {
+                        path { class: "eq-blog-cover-area", d: "{area}" }
+                        path { class: "eq-blog-cover-line", d: "{line}" }
+                        circle {
+                            class: "eq-blog-cover-mark",
+                            cx: "{marker.0:.1}",
+                            cy: "{marker.1:.1}",
+                            r: "3.4",
+                        }
+                    },
+                    cover::Motif::Distribution { bars, fit, baseline } => rsx! {
+                        for (index, (x, y, width, height, ink)) in bars.into_iter().enumerate() {
+                            rect {
+                                key: "{index}",
+                                class: "eq-blog-cover-bar",
+                                x: "{x:.1}",
+                                y: "{y:.1}",
+                                width: "{width:.1}",
+                                height: "{height:.1}",
+                                rx: "1.2",
+                                opacity: "{ink:.3}",
+                            }
+                        }
+                        path { class: "eq-blog-cover-fit", d: "{fit}" }
+                        line {
+                            class: "eq-blog-cover-rule",
+                            x1: "14",
+                            y1: "{baseline:.1}",
+                            x2: "{w - 14.0:.1}",
+                            y2: "{baseline:.1}",
+                        }
+                    },
+                    cover::Motif::Grid { cells } => rsx! {
+                        for (index, (x, y, width, height, ink)) in cells.into_iter().enumerate() {
+                            rect {
+                                key: "{index}",
+                                class: "eq-blog-cover-cell",
+                                x: "{x:.1}",
+                                y: "{y:.1}",
+                                width: "{width:.1}",
+                                height: "{height:.1}",
+                                rx: "2",
+                                opacity: "{ink:.3}",
+                            }
+                        }
+                    },
+                    cover::Motif::Ladder { cells, mid } => rsx! {
+                        for (index, (x, y, width, height, ink)) in cells.into_iter().enumerate() {
+                            rect {
+                                key: "{index}",
+                                class: "eq-blog-cover-bar",
+                                x: "{x:.1}",
+                                y: "{y:.1}",
+                                width: "{width:.1}",
+                                height: "{height:.1}",
+                                rx: "1",
+                                opacity: "{ink:.3}",
+                            }
+                        }
+                        line {
+                            class: "eq-blog-cover-rule",
+                            x1: "{mid:.1}",
+                            y1: "14",
+                            x2: "{mid:.1}",
+                            y2: "{h - 14.0:.1}",
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
 
 #[component]
 pub fn BlogPage(lang: Language) -> Element {
@@ -526,224 +469,176 @@ pub fn BlogPage(lang: Language) -> Element {
         .collect::<BTreeSet<_>>()
         .len();
     let featured_snapshot = featured_post.clone().map(|post| {
-        let featured_date = if post.date.is_empty() {
-            t(language, "blog.date_recent").to_string()
-        } else {
-            post.date.clone()
-        };
         let featured_read = if post.read_time > 0 {
-            format!("• {} {}", post.read_time, t(language, "blog.min_read"))
+            // No leading bullet: the meta row draws its own separator between
+            // items, and the two together read as a typo.
+            format!("{} {}", post.read_time, t(language, "blog.min_read"))
         } else {
-            "".to_string()
+            String::new()
         };
-        (post, featured_date, featured_read)
+        (post, featured_read)
     });
 
     rsx! {
         div { class: "gradient-bg eq-blog-shell",
-            style: "position: relative; overflow: hidden; padding: 6.5rem 0 5rem;",
-            style { {BLOG_CSS} }
-            div { class: "container",
-                div { class: "eq-blog-grid",
-                    div { class: "eq-blog-hero",
-                        div { class: "eq-blog-panel hero-main",
-                            span { class: "eq-blog-kicker",
-                                Icon { name: "trending-up", size: 15 }
-                                { t(language, "blog.insights_kicker") }
+            div { class: "container eq-blog-container",
+
+                // Masthead. The lede column carries the publication's name and
+                // what it is; the desk column carries the two standing notes
+                // and the counts. Neither is a card — the rule between them is
+                // what separates them, which keeps the top of the page flat and
+                // lets the lead article below be the first real object.
+                header { class: "eq-blog-masthead",
+                    div { class: "eq-blog-masthead-lede",
+                        h1 { class: "eq-blog-title", { t(language, "blog.title") } }
+                        p { class: "eq-blog-copy", { t(language, "blog.subtitle") } }
+                        ul { class: "eq-blog-topics",
+                            li { class: "eq-blog-topic",
+                                Icon { name: "zap", size: 15 }
+                                { t(language, "blog.pill.automation") }
                             }
-                            h1 { class: "eq-blog-title", { t(language, "blog.title") } }
-                            p { class: "eq-blog-copy", { t(language, "blog.subtitle") } }
-                            div { class: "eq-blog-pill-row",
-                                span { class: "eq-blog-pill",
-                                    Icon { name: "zap", size: 15 }
-                                    { t(language, "blog.pill.automation") }
-                                }
-                                span { class: "eq-blog-pill",
-                                    Icon { name: "shield-check", size: 15 }
-                                    { t(language, "blog.pill.risk") }
-                                }
-                                span { class: "eq-blog-pill",
-                                    Icon { name: "wave", size: 15 }
-                                    { t(language, "blog.pill.field_notes") }
-                                }
+                            li { class: "eq-blog-topic",
+                                Icon { name: "shield-check", size: 15 }
+                                { t(language, "blog.pill.risk") }
                             }
-                        }
-                        div { class: "eq-blog-panel hero-side",
-                            div {
-                                div { class: "eq-blog-side-label", { t(language, "blog.side.editorial_label") } }
-                                div { class: "eq-blog-side-title", { t(language, "blog.side.editorial_title") } }
-                                p { class: "eq-blog-side-copy",
-                                    { t(language, "blog.side.editorial_copy") }
-                                }
-                            }
-                            div {
-                                div { class: "eq-blog-side-label", { t(language, "blog.side.next_label") } }
-                                div { class: "eq-blog-side-title", { t(language, "blog.side.next_title") } }
-                                p { class: "eq-blog-side-copy",
-                                    { t(language, "blog.side.next_copy") }
-                                }
-                            }
-                            a {
-                                href: format!("/{}/blog/advanced-trading-strategies", language.as_path()),
-                                class: "btn-primary",
-                                style: "padding: 0.8rem 1.1rem; border-radius: 12px; align-self: flex-start;",
-                                { t(language, "blog.post.read_more") }
+                            li { class: "eq-blog-topic",
+                                Icon { name: "wave", size: 15 }
+                                { t(language, "blog.pill.field_notes") }
                             }
                         }
                     }
 
-                    div { class: "eq-blog-metrics",
-                        div { class: "eq-blog-metric",
-                            div { class: "eq-blog-metric-value", "{total_posts}" }
-                            div { class: "eq-blog-metric-label", { t(language, "blog.metric.published") } }
+                    aside { class: "eq-blog-desk", aria_label: t(language, "blog.side.editorial_label"),
+                        div { class: "eq-blog-desk-note",
+                            h2 { class: "eq-blog-desk-title", { t(language, "blog.side.editorial_title") } }
+                            p { class: "eq-blog-desk-copy", { t(language, "blog.side.editorial_copy") } }
                         }
-                        div { class: "eq-blog-metric",
-                            div { class: "eq-blog-metric-value", "{unique_tags}" }
-                            div { class: "eq-blog-metric-label", { t(language, "blog.metric.tracks") } }
+                        div { class: "eq-blog-desk-note",
+                            h2 { class: "eq-blog-desk-title", { t(language, "blog.side.next_title") } }
+                            p { class: "eq-blog-desk-copy", { t(language, "blog.side.next_copy") } }
                         }
-                        div { class: "eq-blog-metric",
-                            div { class: "eq-blog-metric-value", { t(language, "blog.metric.cadence_value") } }
-                            div { class: "eq-blog-metric-label", { t(language, "blog.metric.cadence_label") } }
+                        // Counts, not achievements: three facts about the
+                        // archive, sized as metadata rather than as a scoreboard.
+                        dl { class: "eq-blog-counts",
+                            div { class: "eq-blog-count",
+                                dt { { t(language, "blog.metric.published") } }
+                                dd { "{total_posts}" }
+                            }
+                            div { class: "eq-blog-count",
+                                dt { { t(language, "blog.metric.tracks") } }
+                                dd { "{unique_tags}" }
+                            }
+                            div { class: "eq-blog-count",
+                                dt { { t(language, "blog.metric.cadence_label") } }
+                                dd { { t(language, "blog.metric.cadence_value") } }
+                            }
                         }
                     }
-
-                    div { class: "eq-blog-panel eq-blog-feature",
-                        if let Some((post, featured_date, featured_read)) = featured_snapshot.clone() {
-                            div { class: "eq-blog-feature-rail",
-                                div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.lead_label") } }
-                                    div { class: "eq-blog-feature-rail-value", { t(language, "blog.feature.lead_value") } }
-                                }
-                                div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.date_label") } }
-                                    div { class: "eq-blog-feature-rail-value", "{featured_date}" }
-                                }
-                                div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.read_label") } }
-                                    div { class: "eq-blog-feature-rail-value",
-                                        if post.read_time > 0 { {format!("{} {}", post.read_time, t(language, "blog.min"))} } else { {t(language, "blog.feature.fresh")} }
-                                    }
-                                }
-                                if !post.tags.is_empty() {
-                                    div { class: "eq-blog-feature-rail-item",
-                                        div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.themes_label") } }
-                                        div { class: "eq-blog-tag-row",
-                                            for tag in post.tags.iter().take(3) {
-                                                span { class: "eq-blog-tag", "{tag}" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "eq-blog-feature-body",
-                                span { class: "eq-blog-feature-badge",
-                                    Icon { name: "target", size: 13 }
-                                    { t(language, "blog.featured.badge") }
-                                }
-                                h2 { class: "eq-blog-feature-title", "{post.title}" }
-                                p { class: "eq-blog-feature-copy", "{post.excerpt}" }
-                                div { class: "eq-blog-feature-meta",
-                                    span { "{featured_date}" }
-                                    if !featured_read.is_empty() {
-                                        span { style: "color: var(--accent-green);", "{featured_read}" }
-                                    }
-                                }
-                                div { style: "margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;",
-                                    a {
-                                        href: format!("/{}/blog/{}", language.as_path(), post.slug),
-                                        class: "btn-primary",
-                                        style: "padding: 0.75rem 1.2rem; border-radius: 12px;",
-                                        { t(language, "blog.featured.cta") }
-                                    }
-                                    a {
-                                        href: format!("/{}/blog/{}", language.as_path(), post.slug),
-                                        class: "eq-blog-link",
-                                        { t(language, "blog.feature.see_notes") }
-                                        Icon { name: "arrow-right", size: 15 }
-                                    }
-                                }
-                            }
-                            div { class: "eq-blog-feature-visual",
-                                if let Some(image) = post.image_url.clone() {
-                                    img { src: "{image}", alt: "{post.title}" }
-                                }
-                            }
-                        } else {
-                            div { class: "eq-blog-feature-rail",
-                                div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.lead_label") } }
-                                    div { class: "eq-blog-feature-rail-value", { t(language, "blog.feature.fallback_title") } }
-                                }
-                            }
-                            div { class: "eq-blog-feature-body",
-                                span { class: "eq-blog-feature-badge",
-                                    Icon { name: "target", size: 13 }
-                                    { t(language, "blog.featured.badge") }
-                                }
-                                h2 { class: "eq-blog-feature-title", { t(language, "blog.feature.fallback_title") } }
-                                p { class: "eq-blog-feature-copy",
-                                    { t(language, "blog.feature.fallback_copy") }
-                                }
-                            }
-                            div { class: "eq-blog-feature-visual" }
-                        }
-                    }
-
-                    div { class: "eq-blog-section-head",
-                        div {
-                            div { class: "eq-blog-section-kicker", { t(language, "blog.section.kicker") } }
-                            div { class: "eq-blog-section-title", { t(language, "blog.section.title") } }
-                        }
-                        p { class: "eq-blog-section-copy",
-                            { t(language, "blog.section.copy") }
-                        }
-                    }
-
-                    div { class: "eq-blog-post-grid",
-                        {blog_posts.read().iter().map(|post| {
-                            let date_label = if post.date.is_empty() {
-                                t(language, "blog.date_recent").to_string()
-                            } else {
-                                post.date.clone()
-                            };
-                            let read_label = if post.read_time > 0 {
-                                format!("{} {}", post.read_time, t(language, "blog.min_read"))
-                            } else {
-                                t(language, "blog.feature.fresh").to_string()
-                            };
-                            rsx!(
-                                article { class: "eq-blog-post-card",
-                                    div { class: "eq-blog-post-visual",
-                                        if let Some(image) = post.image_url.clone() {
-                                            img { src: "{image}", alt: "{post.title}" }
-                                        }
-                                    }
-                                    div { class: "eq-blog-post-meta",
-                                        div { class: "eq-blog-tag-row",
-                                            for tag in post.tags.iter().take(2) {
-                                                span { class: "eq-blog-tag", "{tag}" }
-                                            }
-                                        }
-                                        div { class: "eq-blog-post-date", "{date_label}" }
-                                    }
-                                    h3 { class: "eq-blog-post-title", "{post.title}" }
-                                    p { class: "eq-blog-post-copy", "{post.excerpt}" }
-                                    div { class: "eq-blog-post-footer",
-                                        div { class: "eq-blog-post-read", "{read_label}" }
-                                        a {
-                                            href: format!("/{}/blog/{}", language.as_path(), post.slug),
-                                            class: "eq-blog-link",
-                                            { t(language, "blog.post.read_more") }
-                                            Icon { name: "arrow-right", size: 15 }
-                                        }
-                                    }
-                                }
-                            )
-                        })}
-                    }
-
-                    NewsletterSignup { language }
                 }
+
+                if let Some((post, featured_read)) = featured_snapshot.clone() {
+                    // The lead. Its cover runs at twice the area of a grid
+                    // cover and its title at display size, so the hierarchy
+                    // between "the one to read" and "the archive" is carried by
+                    // scale rather than by a badge.
+                    article { class: "eq-blog-lead",
+                        div { class: "eq-blog-lead-media",
+                            PostCover {
+                                slug: post.slug.clone(),
+                                title: post.title.clone(),
+                                image_url: post.image_url.clone(),
+                            }
+                        }
+                        div { class: "eq-blog-lead-body",
+                            if !post.tags.is_empty() {
+                                ul { class: "eq-blog-tag-row",
+                                    for tag in post.tags.iter().take(3) {
+                                        li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                    }
+                                }
+                            }
+                            h2 { class: "eq-blog-lead-title",
+                                a { class: "eq-blog-cover-link",
+                                    href: format!("/{}/blog/{}", language.as_path(), post.slug),
+                                    "{post.title}"
+                                }
+                            }
+                            p { class: "eq-blog-lead-copy", "{post.excerpt}" }
+                            p { class: "eq-blog-lead-note", { t(language, "blog.feature.lead_value") } }
+                            div { class: "eq-blog-meta",
+                                PostDate {
+                                    date: post.date.clone(),
+                                    fallback: t(language, "blog.date_recent").to_string(),
+                                }
+                                if !featured_read.is_empty() {
+                                    span { class: "eq-blog-meta-item eq-blog-meta-item--accent", "{featured_read}" }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Empty archive. Says what the blog is rather than showing
+                    // the frame of an article that is not there.
+                    div { class: "eq-blog-empty",
+                        h2 { class: "eq-blog-lead-title", { t(language, "blog.feature.fallback_title") } }
+                        p { class: "eq-blog-lead-copy", { t(language, "blog.feature.fallback_copy") } }
+                    }
+                }
+
+                div { class: "eq-blog-section-head",
+                    h2 { class: "eq-blog-section-title", { t(language, "blog.section.title") } }
+                    p { class: "eq-blog-section-copy", { t(language, "blog.section.copy") } }
+                }
+
+                div { class: "eq-blog-post-grid",
+                    {blog_posts.read().iter().map(|post| {
+                        let read_label = if post.read_time > 0 {
+                            format!("{} {}", post.read_time, t(language, "blog.min_read"))
+                        } else {
+                            t(language, "blog.feature.fresh").to_string()
+                        };
+                        rsx!(
+                            article { key: "{post.slug}", class: "eq-blog-post-card",
+                                PostCover {
+                                    slug: post.slug.clone(),
+                                    title: post.title.clone(),
+                                    image_url: post.image_url.clone(),
+                                }
+                                div { class: "eq-blog-post-text",
+                                    if !post.tags.is_empty() {
+                                        ul { class: "eq-blog-tag-row",
+                                            for tag in post.tags.iter().take(2) {
+                                                li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                            }
+                                        }
+                                    }
+                                    // One link per card rather than a card-wide
+                                    // wrapper: the anchor stretches over the
+                                    // whole card visually (see .eq-blog-cover-link
+                                    // ::after) so the click target is the card,
+                                    // while a screen reader still hears exactly
+                                    // one link, named by the post's title.
+                                    h3 { class: "eq-blog-post-title",
+                                        a { class: "eq-blog-cover-link",
+                                            href: format!("/{}/blog/{}", language.as_path(), post.slug),
+                                            "{post.title}"
+                                        }
+                                    }
+                                    p { class: "eq-blog-post-copy", "{post.excerpt}" }
+                                }
+                                div { class: "eq-blog-meta eq-blog-post-footer",
+                                    PostDate {
+                                        date: post.date.clone(),
+                                        fallback: t(language, "blog.date_recent").to_string(),
+                                    }
+                                    span { class: "eq-blog-meta-item eq-blog-meta-item--accent", "{read_label}" }
+                                }
+                            }
+                        )
+                    })}
+                }
+
+                NewsletterSignup { language }
             }
         }
     }
@@ -785,59 +680,137 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
         });
     }
 
+    // Three more to read, chosen by shared tags and falling back to the rest
+    // of the archive. An article that ends in a dead end is a page the reader
+    // leaves; this is the cheapest thing that keeps them on the desk.
+    let related: Vec<BlogPost> = post_value
+        .as_ref()
+        .map(|current| {
+            let mut candidates: Vec<(usize, BlogPost)> = get_blog_posts()
+                .into_iter()
+                .filter(|other| other.slug != current.slug)
+                .map(|other| {
+                    let shared = other
+                        .tags
+                        .iter()
+                        .filter(|tag| current.tags.contains(tag))
+                        .count();
+                    (shared, other)
+                })
+                .collect();
+            // Stable sort keeps catalogue order as the tie-break, so the list
+            // is deterministic rather than dependent on iteration luck.
+            candidates.sort_by(|left, right| right.0.cmp(&left.0));
+            candidates.into_iter().take(3).map(|(_, post)| post).collect()
+        })
+        .unwrap_or_default();
+
     rsx! {
-        div { class: "gradient-bg eq-blog-shell",
-            style: "position: relative; overflow: hidden; padding: 6.5rem 0 5rem;",
-            style { {BLOG_CSS} }
-            div { class: "container", style: "position: relative; z-index: 1;",
+        div { class: "gradient-bg eq-blog-shell eq-blog-shell--read",
+            div { class: "container eq-blog-container",
                 match post_value {
                     Some(post) => rsx! {
-                        article { class: "eq-blog-panel eq-blog-article",
-                            h1 { style: "color: var(--text-light); font-size: clamp(2.2rem, 3vw, 3rem); font-weight: 800; margin-bottom: 0.75rem;",
-                                "{post.title}"
-                            }
-                            div { class: "eq-blog-article-meta",
-                                span { "EpochalQuant Research Team" }
-                                if !post.date.is_empty() {
-                                    span { "{post.date}" }
+                        // The reading surface is the page, not a card. A card
+                        // around 2,000 words adds a frame the reader has to
+                        // look past on every line.
+                        article { class: "eq-blog-read",
+                            header { class: "eq-blog-read-head",
+                                a { class: "eq-blog-back",
+                                    href: format!("/{}/blog", language.as_path()),
+                                    Icon { name: "arrow-left", size: 15 }
+                                    { t(language, "blog.back") }
                                 }
-                                if post.read_time > 0 {
-                                    span { {format!("• {} {}", post.read_time, t(language, "blog.min_read"))} }
+                                if !post.tags.is_empty() {
+                                    ul { class: "eq-blog-tag-row",
+                                        for tag in post.tags.iter() {
+                                            li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                        }
+                                    }
+                                }
+                                h1 { class: "eq-blog-read-title", "{post.title}" }
+                                p { class: "eq-blog-read-standfirst", "{post.excerpt}" }
+                                div { class: "eq-blog-meta eq-blog-read-meta",
+                                    span { class: "eq-blog-meta-item", "EpochalQuant Research Team" }
+                                    if !post.date.is_empty() {
+                                        time { class: "eq-blog-meta-item", datetime: "{post.date}", "{post.date}" }
+                                    }
+                                    if post.read_time > 0 {
+                                        span { class: "eq-blog-meta-item eq-blog-meta-item--accent",
+                                            {format!("{} {}", post.read_time, t(language, "blog.min_read"))}
+                                        }
+                                    }
                                 }
                             }
-                            if let Some(image_url) = post.image_url.clone() {
-                                img {
-                                    src: "{image_url}",
-                                    alt: "{post.title}",
-                                    style: "width: 100%; border-radius: 14px; margin-bottom: 1.5rem; border: 1px solid rgba(255,255,255,0.08);"
+
+                            // The same motif the post carries in the index, so
+                            // arriving from a card confirms you opened the one
+                            // you clicked.
+                            div { class: "eq-blog-read-media",
+                                PostCover {
+                                    slug: post.slug.clone(),
+                                    title: post.title.clone(),
+                                    image_url: post.image_url.clone(),
                                 }
                             }
-                            div { class: "blog-content",
-                                style: "color: var(--text-light); line-height: 1.75; font-size: 1.02rem;",
+
+                            div { class: "blog-content eq-blog-article",
                                 dangerous_inner_html: "{post.content}"
                             }
-                            if !post.tags.is_empty() {
-                                div { style: "display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 2rem;",
-                                    {post.tags.iter().map(|tag| rsx! {
-                                        span { style: "color: var(--text-light); background: rgba(255,255,255,0.06); border: 1px solid var(--glass-border); padding: 0.35rem 0.7rem; border-radius: 999px; font-size: 0.8rem;",
-                                            "{tag}"
-                                        }
-                                    })}
+                        }
+
+                        if !related.is_empty() {
+                            section { class: "eq-blog-related", aria_labelledby: "eq-blog-related-title",
+                                h2 { id: "eq-blog-related-title", class: "eq-blog-section-title",
+                                    { t(language, "blog.section.title") }
                                 }
-                            }
-                            NewsletterSignup { language }
-                            div { style: "margin-top: 2.5rem;",
-                                a { class: "btn btn-outline-light", href: format!("/{}/blog", language.as_path()),
-                                    { t(language, "blog.back") }
+                                div { class: "eq-blog-related-grid",
+                                    for other in related.iter() {
+                                        article { key: "{other.slug}", class: "eq-blog-post-card",
+                                            PostCover {
+                                                slug: other.slug.clone(),
+                                                title: other.title.clone(),
+                                                image_url: other.image_url.clone(),
+                                            }
+                                            div { class: "eq-blog-post-text",
+                                                if !other.tags.is_empty() {
+                                                    ul { class: "eq-blog-tag-row",
+                                                        for tag in other.tags.iter().take(1) {
+                                                            li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                                        }
+                                                    }
+                                                }
+                                                h3 { class: "eq-blog-post-title",
+                                                    a { class: "eq-blog-cover-link",
+                                                        href: format!("/{}/blog/{}", language.as_path(), other.slug),
+                                                        "{other.title}"
+                                                    }
+                                                }
+                                                p { class: "eq-blog-post-copy", "{other.excerpt}" }
+                                            }
+                                            div { class: "eq-blog-meta eq-blog-post-footer",
+                                                span { class: "eq-blog-meta-item eq-blog-meta-item--accent",
+                                                    if other.read_time > 0 {
+                                                        {format!("{} {}", other.read_time, t(language, "blog.min_read"))}
+                                                    } else {
+                                                        {t(language, "blog.feature.fresh")}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
+
+                        NewsletterSignup { language }
                     },
                     None => rsx! {
-                        div { class: "eq-blog-panel eq-blog-article", style: "text-align: center;",
-                            h2 { style: "color: var(--text-light); margin-bottom: 0.75rem;", { t(language, "blog.not_found.title") } }
-                            p { style: "color: var(--text-muted);", { t(language, "blog.not_found.copy") } }
-                            a { class: "btn btn-outline-light", href: format!("/{}/blog", language.as_path()),
+                        // A missing article is a dead end unless it offers the
+                        // way out, so the recovery link is the loudest thing here.
+                        div { class: "eq-blog-missing",
+                            h1 { class: "eq-blog-lead-title", { t(language, "blog.not_found.title") } }
+                            p { class: "eq-blog-lead-copy", { t(language, "blog.not_found.copy") } }
+                            a { class: "btn btn-primary-custom", href: format!("/{}/blog", language.as_path()),
                                 { t(language, "blog.back") }
                             }
                         }
@@ -862,7 +835,10 @@ fn NewsletterSignup(language: Language) -> Element {
     let mut status = use_signal(|| Option::<String>::None);
     let mut pending = use_signal(|| false);
 
-    let subscribe = move |_| {
+    let subscribe = move |event: FormEvent| {
+        // The form submits for real now, so the browser's own navigation has
+        // to be called off before anything else happens.
+        event.prevent_default();
         let address = email.read().trim().to_string();
         if !address.contains('@') {
             status.set(Some(
@@ -903,34 +879,52 @@ fn NewsletterSignup(language: Language) -> Element {
     };
 
     rsx! {
-        section { class: "eq-blog-panel eq-blog-newsletter", style: "margin-top: 2.25rem;",
-            div { class: "eq-blog-newsletter-grid",
-                div {
-                    div { class: "eq-blog-section-kicker", { t(language, "blog.newsletter.kicker") } }
-                    h2 { class: "eq-blog-section-title", { t(language, "blog.newsletter.title") } }
-                    p { class: "eq-blog-newsletter-copy", { t(language, "blog.newsletter.copy") } }
+        section { class: "eq-blog-newsletter", aria_labelledby: "eq-blog-newsletter-title",
+            div { class: "eq-blog-newsletter-copyblock",
+                h2 { id: "eq-blog-newsletter-title", class: "eq-blog-newsletter-title",
+                    { t(language, "blog.newsletter.title") }
                 }
-                div {
-                    div { class: "eq-blog-newsletter-form",
-                        input {
-                            r#type: "email",
-                            autocomplete: "email",
-                            value: "{email}",
-                            placeholder: t(language, "blog.newsletter.placeholder"),
-                            class: "eq-blog-input",
-                            oninput: move |event| email.set(event.value()),
-                        }
-                        button {
-                            r#type: "button",
-                            class: "btn-primary",
-                            disabled: *pending.read(),
-                            onclick: subscribe,
-                            style: "white-space: nowrap; padding: 0.9rem 1.25rem; border-radius: 12px;",
-                            if *pending.read() { "Subscribing…" } else { { t(language, "blog.newsletter.cta") } }
+                p { class: "eq-blog-newsletter-copy", { t(language, "blog.newsletter.copy") } }
+            }
+            div { class: "eq-blog-newsletter-action",
+                // A real `form`, so Enter submits — the field looked submittable
+                // and was not, which is the kind of dead end a visitor reads as
+                // the product being broken rather than the form being wrong.
+                form {
+                    class: "eq-blog-newsletter-form",
+                    onsubmit: subscribe,
+                    // The placeholder was carrying the label, which disappears
+                    // the moment the field has a value and is never announced
+                    // as a name. The label is now real and visually hidden.
+                    label { class: "eq-sr-only", r#for: "eq-blog-newsletter-email",
+                        { t(language, "blog.newsletter.placeholder") }
+                    }
+                    input {
+                        id: "eq-blog-newsletter-email",
+                        name: "email",
+                        r#type: "email",
+                        autocomplete: "email",
+                        value: "{email}",
+                        placeholder: t(language, "blog.newsletter.placeholder"),
+                        class: "eq-blog-input",
+                        oninput: move |event| email.set(event.value()),
+                    }
+                    button {
+                        r#type: "submit",
+                        class: "btn btn-primary-custom eq-blog-newsletter-submit",
+                        disabled: *pending.read(),
+                        if *pending.read() {
+                            { t(language, "blog.newsletter.pending") }
+                        } else {
+                            { t(language, "blog.newsletter.cta") }
                         }
                     }
+                }
+                // Announced when it arrives: the result of a submit is the one
+                // thing on this page a screen-reader user cannot see happen.
+                div { class: "eq-blog-newsletter-status", role: "status", aria_live: "polite",
                     if let Some(message) = status.read().clone() {
-                        p { style: "color: var(--text-muted); font-size: 0.88rem; margin: 0.7rem 0 0;", "{message}" }
+                        p { class: "eq-blog-newsletter-message", "{message}" }
                     }
                 }
             }
@@ -967,6 +961,20 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
     default_blog_posts()
 }
 
+/// The compiled-in catalogue.
+///
+/// This is the fallback: it ships in the bundle and is what renders when the
+/// API is unreachable, and what the SSG uses when `BLOG_API_URL` is unset. In
+/// production the posts come from the database, which carries a real
+/// `created_at` per post.
+///
+/// The date below is the day all twelve of these entered the repository
+/// (`git log --diff-filter=A` on `marketing/blog-posts/`), which is the only
+/// publication fact about them that can be verified from the source. They
+/// share it because they were in fact published together; the per-post dates
+/// live in the database.
+const CATALOGUE_PUBLISHED: &str = "2026-08-07";
+
 fn default_blog_posts() -> Vec<BlogPost> {
     let posts: &[(&str, &str, &str, &[&str], &str)] = &[
         ("3-5-million-crypto-backtests", "We Tested 3.5 Million Crypto Strategies. Here Is What Actually Survived", "Our GPU search found impressive backtests—and a locked holdout showed why most of them were noise.", &["Quantitative Trading", "Backtesting"], include_str!("../../../../marketing/blog-posts/3-5-million-crypto-backtests.html")),
@@ -988,7 +996,7 @@ fn default_blog_posts() -> Vec<BlogPost> {
             title: (*title).to_string(),
             excerpt: (*excerpt).to_string(),
             slug: (*slug).to_string(),
-            date: String::new(),
+            date: CATALOGUE_PUBLISHED.to_string(),
             updated_date: String::new(),
             read_time: estimate_read_time(content),
             tags: tags.iter().map(|tag| (*tag).to_string()).collect(),
@@ -1003,7 +1011,7 @@ fn find_post_by_slug(posts: &[BlogPost], slug: &str) -> Option<BlogPost> {
     posts.iter().find(|post| post.slug == slug).cloned()
 }
 
-#[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
+/// The API's shape, which is not the page's shape — see `BlogPost::from_backend`.
 #[derive(Clone, Debug, Deserialize)]
 struct BackendBlogPost {
     pub title: String,
@@ -1021,6 +1029,27 @@ struct BackendBlogPost {
     pub updated_at: Option<String>,
 }
 
+impl BlogPost {
+    /// The one place the API's shape is translated into the page's shape.
+    /// Both callers go through it; when they each had their own copy, only one
+    /// of them was correct.
+    fn from_backend(post: BackendBlogPost) -> Self {
+        let read_time = estimate_read_time(&post.content);
+        BlogPost {
+            title: post.title,
+            excerpt: post.excerpt,
+            slug: post.slug,
+            date: format_post_date(post.created_at.as_deref()),
+            updated_date: format_post_date(post.updated_at.as_deref()),
+            read_time,
+            tags: post.tags,
+            image_url: post.image_url,
+            content: post.content,
+            published: post.published,
+        }
+    }
+}
+
 #[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
 fn fetch_blog_posts_ssg() -> Result<Vec<BlogPost>, String> {
     let base = std::env::var("BLOG_API_URL")
@@ -1035,18 +1064,7 @@ fn fetch_blog_posts_ssg() -> Result<Vec<BlogPost>, String> {
     Ok(backend_posts
         .into_iter()
         .filter(|post| post.published)
-        .map(|post| BlogPost {
-            title: post.title,
-            excerpt: post.excerpt,
-            slug: post.slug,
-            date: format_post_date(post.created_at.as_deref()),
-            updated_date: format_post_date(post.updated_at.as_deref()),
-            read_time: estimate_read_time(&post.content),
-            tags: post.tags,
-            image_url: post.image_url,
-            content: post.content,
-            published: post.published,
-        })
+        .map(BlogPost::from_backend)
         .collect())
 }
 
@@ -1070,9 +1088,26 @@ fn estimate_read_time(content: &str) -> i32 {
     minutes.max(1)
 }
 
+/// The browser's copy of the catalogue.
+///
+/// This used to deserialize the API response straight into `Vec<BlogPost>`.
+/// The two shapes are not the same: the backend sends `created_at` and
+/// `updated_at` and no read time, while `BlogPost` wants `date`,
+/// `updated_date` and `read_time` — all three `#[serde(default)]`, so the
+/// mismatch never produced an error, it just silently dropped every value.
+/// The result was that the prerendered HTML carried real dates and read
+/// times, and hydration then replaced them with "Recent" and "Fresh drop" on
+/// every card. The SSG path (`fetch_blog_posts_ssg`) always did this mapping;
+/// this is the same conversion, on the same struct, for the browser.
 #[cfg(target_arch = "wasm32")]
 async fn fetch_blog_posts() -> Result<Vec<BlogPost>, String> {
-    grpc_json("GET", "/api/blog/posts", None).await
+    let backend_posts: Vec<BackendBlogPost> =
+        grpc_json("GET", "/api/blog/posts", None).await?;
+    Ok(backend_posts
+        .into_iter()
+        .filter(|post| post.published)
+        .map(BlogPost::from_backend)
+        .collect())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

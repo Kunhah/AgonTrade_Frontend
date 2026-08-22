@@ -6849,7 +6849,31 @@ fn describe_trade_phrase(row: &Value) -> String {
             // / pegged book the price never *moves*, so the generic "market
             // moved" copy reads as wrong. Branch on the reason.
             let lower = reason.to_lowercase();
-            if lower.contains("maker resting order") {
+            if lower.contains("could not read live l2 depth") {
+                // Transient missing input: the adapter has a depth endpoint and
+                // the request failed this once. A retry, not a fix.
+                format!("No trade — the bot couldn't read the venue's order-book depth on this attempt, and this strategy prices its entry and exit off that book. The request failed once; it retries on the next signal. Nothing was placed and nothing was risked. If this repeats for the same venue, the depth feed is unhealthy rather than the market.{reason_suffix}")
+            } else if lower.contains("no bid level carries") {
+                // The wall selector found nothing to lean on, so no order was
+                // ever placed. The IOC-miss copy below would describe an order
+                // that never existed, and would blame a market that did nothing.
+                format!("No trade — this strategy rests its buy order just in front of a support wall, and the venue's book has no level big enough to count as one. Nothing was placed and nothing was risked; no order ever reached the venue. This is about the shape of the book rather than the price: some pairs are quoted as a smooth ladder with no standout level at any price, and those can never arm this strategy. If you see this every time on the same pair, the book is too thin or too even to trade this way — change the pair or the venue rather than waiting.{reason_suffix}")
+            } else if lower.contains("already hold inventory") {
+                // Benign and self-correcting: earlier grid levels are working.
+                format!("No trade — the support levels this pair offers are already taken by orders this bot placed earlier. A grid spreads its capital across separate support prices rather than stacking on one, so it declines to double up on a level it already holds. Nothing was placed and nothing was risked. This clears on its own as the existing levels fill and exit.{reason_suffix}")
+            } else if lower.contains("reads as a crash bid") {
+                format!("No trade — the nearest support sits further below the recent price than this strategy is willing to buy. A bid that far down usually means the market has repriced rather than dipped, and buying into it acquires an asset at a discount it may simply keep. Nothing was placed and nothing was risked — the bot declined on purpose.{reason_suffix}")
+            } else if lower.contains("needs resistance above") {
+                // Support found, but nothing above it far enough to cover the
+                // round trip. The honest "this pair does not pay here" answer.
+                format!("No trade — a support was found, but there is nothing far enough above it to sell into. The gap between where this strategy would buy and where it could sell doesn't cover the fees on both legs, so the round trip loses money before the market does anything at all. Nothing was placed and nothing was risked. This is the pair being structurally unprofitable here, not a moment that was missed.{reason_suffix}")
+            } else if lower.contains("live l2 book was empty") {
+                format!("No trade — the venue returned an order book with nothing usable on one or both sides, and this strategy prices both its entry and its exit from that book. Nothing was placed and nothing was risked. A single occurrence is noise; repeated occurrences mean this market is not really quoted on this venue.{reason_suffix}")
+            } else if lower.contains("never reach the resistance") {
+                // The entry priced fine, but the exit sits further away than the
+                // pair has been moving: stuck inventory, not a thin profit.
+                format!("No trade — the entry price was good, but the exit is further away than this pair has actually been moving lately. Buying here would most likely leave the position stuck: the \"buy low\" half would fill and the \"sell high\" half would wait for a move this market hasn't been making. Nothing was placed and nothing was risked. A quiet market is exactly when the order book looks its cleanest, so this is the bot declining a good-looking setup on purpose.{reason_suffix}")
+            } else if lower.contains("maker resting order") {
                 let tail = if lower.contains("edge evaporated") {
                     "Here the cross-venue edge evaporated while we waited — the hedge price drifted so the round trip no longer cleared fees, so the bot cancelled rather than fill into a loss."
                 } else {

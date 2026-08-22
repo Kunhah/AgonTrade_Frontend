@@ -2097,6 +2097,10 @@ pub async fn create_billing_portal_session(
 }
 
 
+/// Inverse of `get_tier_price`'s tier numbers. Must stay in sync with it and
+/// with `UserTier` in `auth.rs`: this feeds `monthly_amount_from_metadata`, so
+/// mapping 5 to the wrong key prices a Fund subscription as Enterprise (custom,
+/// $0) and reports Fund MRR as zero.
 fn tier_key_from_number(tier: i32) -> Option<&'static str> {
     match tier {
         0 => Some("starter"),
@@ -2104,7 +2108,8 @@ fn tier_key_from_number(tier: i32) -> Option<&'static str> {
         2 => Some("pro"),
         3 => Some("advanced"),
         4 => Some("vip"),
-        5 => Some("enterprise"),
+        5 => Some("fund"),
+        6 => Some("enterprise"),
         _ => None,
     }
 }

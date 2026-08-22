@@ -1210,11 +1210,22 @@ pub fn HomePage(lang: Language) -> Element {
     }
 
     rsx! {
-        main {
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div {
             class: "home-page",
 
             // Hero
             section { class: "hero-section gradient-bg reveal-on-scroll",
+                // Shader mount. `eq-fx.js` appends a canvas here and paints the
+                // flow-field preset: a domain-warped noise field the pointer
+                // stirs, sitting between the lattice `.gradient-bg::before`
+                // already draws and the copy. It is decorative, aria-hidden, and
+                // never hit-tested — if the script or WebGL is unavailable the
+                // hero falls back to the gradient it has always had.
+                div { class: "eq-fx-mount", aria_hidden: "true", "data-eq-shader": "flow" }
                 div { class: "container",
                     div { class: "row align-items-start",
                         div { class: "col-lg-6 reveal-item",
@@ -2015,6 +2026,9 @@ pub fn HomePage(lang: Language) -> Element {
 
             // CTA
             section { class: "eq-section cta-section reveal-on-scroll eq-band eq-band--glow",
+                // The quiet preset. A single slow band behind closing copy —
+                // anything busier here would compete with the two buttons.
+                div { class: "eq-fx-mount", aria_hidden: "true", "data-eq-shader": "aurora" }
                 div { class: "container",
                     div { class: "eq-cta reveal-item",
                         p { class: "eq-kicker eq-kicker--center", { t(language, "home.cta.kicker") } }

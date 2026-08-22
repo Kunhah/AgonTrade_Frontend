@@ -56,3 +56,12 @@ pub mod research_console;
 // web-only — see the file for why it is a component rather than an inline Link.
 pub mod business_contact;
 pub mod icon;
+
+// The markets workspace: the live analytics surface, the chart reader, news
+// tone, position sizing and the glossary. Built for every target — the
+// dashboard hosts it and the dashboard builds for mobile too.
+pub mod market_tools;
+pub mod chart_reader_panel;
+pub mod news_tone_panel;
+pub mod glossary_panel;
+pub mod market_workspace;

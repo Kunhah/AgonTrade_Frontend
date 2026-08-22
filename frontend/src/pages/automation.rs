@@ -145,7 +145,11 @@ pub fn AutomationPage(lang: Language) -> Element {
     }
 
     rsx! {
-        main { style: "max-width: 1000px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { style: "max-width: 1000px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
             div { style: "margin-bottom: 1.5rem;",
                 span { style: "display:inline-block; padding:0.25rem 0.65rem; border:1px solid rgba(52,211,153,0.45); color:#9ef8c7; border-radius:999px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.04em;",
                     "Automation" }

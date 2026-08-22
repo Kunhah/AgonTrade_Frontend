@@ -219,7 +219,11 @@ pub fn FundManagerPage(lang: Language) -> Element {
         let checked = *me_loaded.read();
         return rsx! {
             style { "{FUND_CSS}" }
-            main { class: "fund-shell",
+            // The `main` landmark is owned by AppShell (app.rs), which renders it once
+            // around the router Outlet and uses it as the skip-link target. A second
+            // `main` here would nest the element (invalid HTML) and give the document
+            // two `main` landmarks. This keeps the layout, drops the duplicate role.
+            div { class: "fund-shell",
                 div { class: "fund-card", style: "text-align:center; padding:2.5rem 1.4rem;",
                     if !checked {
                         p { class: "fund-sub", { t(lang, "fund_manager.gate_checking") } }
@@ -534,7 +538,11 @@ pub fn FundManagerPage(lang: Language) -> Element {
 
     rsx! {
         style { "{FUND_CSS}" }
-        main { class: "fund-shell",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { class: "fund-shell",
             h1 { class: "fund-h", { t(lang, "fund_manager.title") } }
             p { class: "fund-sub",
                 { t(lang, "fund_manager.intro") }

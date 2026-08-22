@@ -269,7 +269,11 @@ pub fn BeginnerGuidePage(lang: Language) -> Element {
     });
 
     rsx! {
-        main { style: "max-width: 880px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { style: "max-width: 880px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
             BeginnerQuizPanel { lang: language }
         }
     }

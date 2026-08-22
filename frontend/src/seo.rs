@@ -69,6 +69,73 @@ fn apply_seo_web(content: &SeoContent) {
     }
 }
 
+/// Inject — or update in place — a `<script type="application/ld+json">` block
+/// in `<head>`, keyed by a stable element id.
+///
+/// Client-side routing never reloads the document, so a page that emits
+/// structured data has to overwrite the previous page's block rather than
+/// append a second one. Keying on `id` keeps exactly one block per kind alive.
+pub fn apply_json_ld(_id: &str, _json: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        apply_json_ld_web(_id, _json);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn apply_json_ld_web(id: &str, json: &str) {
+    let document = match web_sys::window().and_then(|w| w.document()) {
+        Some(doc) => doc,
+        None => return,
+    };
+
+    if let Some(existing) = document.get_element_by_id(id) {
+        existing.set_text_content(Some(json));
+        return;
+    }
+
+    // The prerendered shell already carries one unkeyed JSON-LD block written
+    // by the static-site generator. Adopt it rather than appending a second
+    // one, so a page never publishes two competing descriptions of itself.
+    if let Ok(Some(prerendered)) =
+        document.query_selector("script[type=\"application/ld+json\"]:not([id])")
+    {
+        let _ = prerendered.set_attribute("id", id);
+        prerendered.set_text_content(Some(json));
+        return;
+    }
+
+    if let (Ok(script), Some(head)) = (document.create_element("script"), document.head()) {
+        let _ = script.set_attribute("type", "application/ld+json");
+        let _ = script.set_attribute("id", id);
+        script.set_text_content(Some(json));
+        let _ = head.append_child(script.unchecked_ref());
+    }
+}
+
+/// Build a schema.org `FAQPage` document from already-translated question /
+/// answer pairs. Serialized through `serde_json` so answer copy containing
+/// quotes or backslashes can never break out of the JSON literal.
+pub fn faq_page_json_ld(entries: &[(&str, &str)]) -> String {
+    let questions: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|(question, answer)| {
+            serde_json::json!({
+                "@type": "Question",
+                "name": question,
+                "acceptedAnswer": { "@type": "Answer", "text": answer },
+            })
+        })
+        .collect();
+
+    serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": questions,
+    })
+    .to_string()
+}
+
 /// Pages that are useful only after authentication should not compete with the
 /// public marketing and research pages in search results.
 pub fn robots_for_path(path: &str) -> &'static str {

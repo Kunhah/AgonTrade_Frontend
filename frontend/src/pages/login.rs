@@ -77,7 +77,11 @@ pub fn LoginPage(lang: Language) -> Element {
 
     rsx! {
         div { class: "dashboard-page",
-            main { class: "main-content", style: "padding-top: 5.5rem;",
+            // The `main` landmark is owned by AppShell (app.rs), which renders it once
+            // around the router Outlet and uses it as the skip-link target. A second
+            // `main` here would nest the element (invalid HTML) and give the document
+            // two `main` landmarks. This keeps the layout, drops the duplicate role.
+            div { class: "main-content", style: "padding-top: 5.5rem;",
                 div { class: "container",
                     if let Some(msg) = registered_message.read().clone() {
                         div { class: "eq-panel eq-panel--accent eq-panel--tight eq-panel--no-crosshair",

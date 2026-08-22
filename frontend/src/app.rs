@@ -53,6 +53,7 @@ use crate::{
         crypto_checkout::CryptoCheckoutPage,
         marketplace::MarketplacePage,
         backtest::BacktestPage,
+        markets::MarketsPage,
         scanner::ScannerPage,
         automation::AutomationPage,
     },
@@ -851,6 +852,9 @@ pub enum Route {
     #[route("/:lang/scanner")]
     ScannerRoute { lang: Language },
 
+    #[route("/:lang/markets")]
+    MarketsRoute { lang: Language },
+
     #[route("/:lang/automation")]
     AutomationRoute { lang: Language },
 
@@ -1132,6 +1136,11 @@ fn BacktestRoute(lang: Language) -> Element {
 #[component]
 fn ScannerRoute(lang: Language) -> Element {
     rsx!( ScannerPage { lang } )
+}
+
+#[component]
+fn MarketsRoute(lang: Language) -> Element {
+    rsx!( MarketsPage { lang } )
 }
 
 #[component]
@@ -1464,13 +1473,29 @@ fn AppShell() -> Element {
 
     rsx! {
         div { class: "app-root",
+            // Keyboard skip link. Must be the first focusable node in the tree —
+            // every route renders 8-15 nav links plus the account menu ahead of
+            // the routed content, so without this a keyboard or switch user
+            // re-traverses the whole header on every single navigation.
+            // Visually off-screen until focused; styled in css/eq-system.css § 4.
+            a {
+                class: "eq-skip-link",
+                href: "#eq-main",
+                { t(language, "a11y.skip_to_content") }
+            }
             // White-label CSS variable patch. Rendered only when a
             // branded tenant is active so unbranded pages cost zero
             // extra bytes.
             if let Some(css) = branding_css.as_ref() {
                 style { dangerous_inner_html: "{css}" }
             }
-            nav { class: "navbar navbar-expand-xl fixed-top navbar-compact", id: "mainNav",
+            nav {
+                class: "navbar navbar-expand-xl fixed-top navbar-compact",
+                id: "mainNav",
+                // A page can carry several `nav` landmarks; an unlabelled one is
+                // announced only as "navigation", so a screen-reader user cannot
+                // tell the primary header from a footer or in-page nav.
+                "aria-label": t(language, "nav.primary_label"),
                 div { class: "container",
                     Link { class: "navbar-brand", to: Route::HomeRoute { lang: language },
                         // `flex: 0 0 auto` so the mark keeps its aspect ratio when the brand
@@ -1554,6 +1579,15 @@ fn AppShell() -> Element {
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::ScannerRoute { lang: language }, "Scanner" }
+                                }
+                            }
+                            // The market-analytics surface: heatmaps, funding,
+                            // open interest, order flow, liquidation maps, the
+                            // chart reader, news tone. Sits beside Scanner
+                            // because it answers the same kind of question.
+                            li { class: "nav-item",
+                                if header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::MarketsRoute { lang: language }, "Markets" }
                                 }
                             }
                             li { class: "nav-item",
@@ -1679,15 +1713,26 @@ fn AppShell() -> Element {
             // SuspenseBoundary gives lazy-loaded route chunks (when built with the `wasm-split`
             // feature under `dx`) a loading fallback while their wasm downloads. With wasm-split
             // off (the wasm-pack build) nothing suspends, so this renders the Outlet directly.
-            SuspenseBoundary {
-                fallback: |_| rsx! {
-                    div {
-                        class: "eq-route-loading",
-                        style: "display:flex;align-items:center;justify-content:center;min-height:50vh;color:#7fe9c4;font-size:0.95rem;letter-spacing:0.02em;",
-                        "Loading\u{2026}"
-                    }
-                },
-                Outlet::<Route> {}
+            // The routed content is the page's `main` landmark and the skip
+            // link's target. `tabindex: -1` makes it programmatically focusable
+            // so the skip actually moves focus rather than only scrolling —
+            // without it the browser jumps the viewport but leaves the caret
+            // back in the header, and the next Tab returns there.
+            main { id: "eq-main", tabindex: "-1",
+                SuspenseBoundary {
+                    fallback: |_| rsx! {
+                        div {
+                            class: "eq-route-loading",
+                            // `role`/`aria-live` so a screen reader announces the
+                            // route chunk loading instead of reading silence.
+                            role: "status",
+                            "aria-live": "polite",
+                            style: "display:flex;align-items:center;justify-content:center;min-height:50vh;color:#7fe9c4;font-size:0.95rem;letter-spacing:0.02em;",
+                            "Loading\u{2026}"
+                        }
+                    },
+                    Outlet::<Route> {}
+                }
             }
             MobileAppPrompt { lang: language }
             CookieConsentBanner { lang: language }
@@ -1786,7 +1831,8 @@ fn tier_label(tier: i32, lang: Language) -> &'static str {
         2 => t(lang, "tier.pro"),
         3 => t(lang, "tier.advanced"),
         4 => t(lang, "tier.vip"),
-        5 => t(lang, "tier.enterprise"),
+        5 => t(lang, "tier.fund"),
+        6 => t(lang, "tier.enterprise"),
         _ => t(lang, "tier.free"),
     }
 }
@@ -2648,6 +2694,7 @@ fn current_language(route: &Route) -> Language {
         | Route::MarketplaceRoute { lang }
         | Route::BacktestRoute { lang }
         | Route::ScannerRoute { lang }
+        | Route::MarketsRoute { lang }
         | Route::AutomationRoute { lang } => *lang,
 
         // Web/desktop-only landing-page + content routes.
@@ -2825,6 +2872,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
         Route::BacktestAuto {} | Route::BacktestRoute { .. } => Route::BacktestRoute { lang: language },
         Route::ScannerRoute { .. } => Route::ScannerRoute { lang: language },
+        Route::MarketsRoute { .. } => Route::MarketsRoute { lang: language },
         Route::AutomationRoute { .. } => Route::AutomationRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::TradingPresetsAuto {} | Route::TradingPresetsRoute { .. } => Route::TradingPresetsRoute { lang: language },

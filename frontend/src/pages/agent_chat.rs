@@ -170,7 +170,11 @@ pub fn AgentChatPage(lang: Language) -> Element {
 
     rsx! {
         div { class: "dashboard-page",
-            main { class: "main-content",
+            // The `main` landmark is owned by AppShell (app.rs), which renders it once
+            // around the router Outlet and uses it as the skip-link target. A second
+            // `main` here would nest the element (invalid HTML) and give the document
+            // two `main` landmarks. This keeps the layout, drops the duplicate role.
+            div { class: "main-content",
                 div { class: "container",
                     section { class: "dashboard-hero",
                         div { class: "dashboard-eyebrow", { agent_chat_text(language, "hero.eyebrow") } }

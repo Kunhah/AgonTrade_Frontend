@@ -1729,6 +1729,32 @@ async fn main() {
             "/api/funds/{fund_id}/accounts/{managed_account_id}/statement",
             get(proxy_fund_statement),
         )
+        // Fee settlement: accrue → invoice → settle.
+        .route(
+            "/api/funds/payment-methods",
+            get(proxy_fund_payment_methods),
+        )
+        .route(
+            "/api/funds/{fund_id}/accounts/{managed_account_id}/ledger",
+            get(proxy_fund_ledger),
+        )
+        .route(
+            "/api/funds/{fund_id}/accounts/{managed_account_id}/invoices",
+            post(proxy_fund_issue_invoice),
+        )
+        .route("/api/funds/{fund_id}/invoices", get(proxy_fund_invoices))
+        .route(
+            "/api/funds/{fund_id}/invoices/{invoice_id}",
+            get(proxy_fund_invoice_detail),
+        )
+        .route(
+            "/api/funds/{fund_id}/invoices/{invoice_id}/payments",
+            post(proxy_fund_record_payment),
+        )
+        .route(
+            "/api/funds/{fund_id}/invoices/{invoice_id}/void",
+            post(proxy_fund_void_invoice),
+        )
         // Client-deliverable research report artifact (HTML passthrough)
         .route(
             "/api/research-report/export",
@@ -6860,6 +6886,170 @@ async fn proxy_fund_statement(
                 .into_response()
         }
         Err(e) => passthrough_upstream_error("proxy_fund_statement", &e),
+    }
+}
+
+// ── Fund fee settlement proxies ──────────────────────────────────────────
+//
+// These forward the upstream status rather than flattening to 500: the
+// settlement endpoints answer with meaningful 4xx codes (409
+// `nothing_to_invoice`, 409 `duplicate_period`, 404 `invoice_not_found`) that
+// the UI needs in order to tell "nothing to bill" apart from "the server
+// broke".
+//
+// Note the platform never moves money on these paths — it records that a
+// settlement happened between client and manager off-platform.
+
+/// GET the raw fee accrual ledger for one managed account.
+async fn proxy_fund_ledger(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((fund_id, managed_account_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .get_json(
+            &token,
+            &format!("/api/funds/{fund_id}/accounts/{managed_account_id}/ledger"),
+        )
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_fund_ledger", &e),
+    }
+}
+
+/// POST — bill every accrued fee not already invoiced on this account.
+async fn proxy_fund_issue_invoice(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((fund_id, managed_account_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(
+            &token,
+            &format!("/api/funds/{fund_id}/accounts/{managed_account_id}/invoices"),
+            &payload,
+        )
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_fund_issue_invoice", &e),
+    }
+}
+
+/// GET every invoice in the fund, optionally filtered to one client.
+async fn proxy_fund_invoices(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(fund_id): Path<Uuid>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let mut path = format!("/api/funds/{fund_id}/invoices");
+    if let Some(account_id) = params.get("managed_account_id") {
+        path = format!(
+            "{path}?managed_account_id={}",
+            urlencoding::encode(account_id)
+        );
+    }
+    match api_client.get_json(&token, &path).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_fund_invoices", &e),
+    }
+}
+
+/// GET one invoice with its billed periods, payments, and balance.
+async fn proxy_fund_invoice_detail(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((fund_id, invoice_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .get_json(&token, &format!("/api/funds/{fund_id}/invoices/{invoice_id}"))
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_fund_invoice_detail", &e),
+    }
+}
+
+/// POST — record that the client settled (part of) this invoice off-platform.
+async fn proxy_fund_record_payment(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((fund_id, invoice_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(
+            &token,
+            &format!("/api/funds/{fund_id}/invoices/{invoice_id}/payments"),
+            &payload,
+        )
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_fund_record_payment", &e),
+    }
+}
+
+/// POST — void an invoice raised in error.
+async fn proxy_fund_void_invoice(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((fund_id, invoice_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(
+            &token,
+            &format!("/api/funds/{fund_id}/invoices/{invoice_id}/void"),
+            &payload,
+        )
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_fund_void_invoice", &e),
+    }
+}
+
+/// GET the settlement methods a manager may record, so the UI does not have to
+/// hardcode the bot's CHECK constraint.
+async fn proxy_fund_payment_methods(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.get_json(&token, "/api/funds/payment-methods").await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_fund_payment_methods", &e),
     }
 }
 

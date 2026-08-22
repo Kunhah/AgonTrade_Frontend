@@ -114,7 +114,11 @@ pub fn BrokerApiGuidePage(lang: Language) -> Element {
     rsx! {
         style { {PAGE_CSS} }
 
-        main { class: "main-content bag-shell",
+        // The `main` landmark is owned by AppShell (app.rs), which renders it once
+        // around the router Outlet and uses it as the skip-link target. A second
+        // `main` here would nest the element (invalid HTML) and give the document
+        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        div { class: "main-content bag-shell",
 
             // Soft background glow
             div { class: "bag-orb bag-orb-left", aria_hidden: "true" }

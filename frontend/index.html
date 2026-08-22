@@ -11,7 +11,7 @@
     <title>EpochalQuant Trading | Automated Crypto Trading Bots</title>
     <meta name="description" content="Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.">
     <meta name="robots" content="index, follow">
-    <meta name="theme-color" content="#00b685">
+    <meta name="theme-color" content="#3fcf9b">
     <link rel="icon" type="image/svg+xml" href="/images/favicon.svg">
     <link rel="apple-touch-icon" href="/images/EpochalQuantLogoV3(logo).svg">
     <meta name="eq-turnstile-site-key" content="">
@@ -51,6 +51,12 @@
     <link rel="stylesheet" href="/css/style.css?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="stylesheet" href="/css/responsive.css?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="stylesheet" href="/css/landing.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <!-- Foundation + correction layer — see css/eq-system.css. -->
+    <link rel="stylesheet" href="/css/eq-system.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <!-- Reactive layer. MUST stay last; inert unless /static/eq-fx.js runs. -->
+    <link rel="stylesheet" href="/css/eq-fx.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <!-- Motion + shader runtime. Deferred decoration; waits for DOMContentLoaded. -->
+    <script defer src="/static/eq-fx.js?v=2026-05-12-wasm-mismatch-fix-v1"></script>
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -68,7 +74,10 @@
         --eq-panel: rgba(8, 16, 28, 0.78);
         --eq-text: #edf7f4;
         --eq-muted: #9fb2ad;
-        --eq-accent: #00b685;
+        /* Canonical accent, matching --accent-green in landing.css. Kept in
+           sync so the mint does not visibly shift when the WASM tree replaces
+           this boot shell. */
+        --eq-accent: #3fcf9b;
       }
 
       html,
