@@ -276,10 +276,25 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
  && ./target/release/ssg
 
 # Copy static assets late so asset-only edits do not invalidate wasm/ssg builds.
-COPY images images
-COPY fonts fonts
+#
+# images/ and fonts/ are deliberately NOT pulled into the builder. They are pure
+# passthrough here: the SSG above has already run (it only ever emits URL paths,
+# never reads these files), and the pre-compression pass below skips them by
+# extension because JPEG/PNG/WOFF2 are already compressed. So they go straight
+# into the runtime stage as their own layers instead -- see the layer-split
+# comment there for why that matters on a bandwidth-capped host.
 COPY static static
-RUN cp -r css images fonts static web-dist/ 2>/dev/null || true
+RUN cp -r css static web-dist/ 2>/dev/null || true
+
+# The Android APKs under static/downloads are ~20MB of already-compressed binary
+# that changes only when the mobile app is rebuilt -- far less often than the code.
+# Drop the directory from the builder's tree so it ships as its own stable layer
+# rather than riding along with the SSG/wasm output that changes every release.
+#
+# Trade-off, accepted deliberately: the two ~7KB .html files in downloads/ ship
+# without .br/.gz siblings. tower-http serves them raw, which is immaterial at that
+# size, and it is worth ~20MB off every single release pull.
+RUN rm -rf web-dist/static/downloads
 
 # Fallback entry HTML only if SSG did not generate one.
 RUN [ -f /usr/src/app/web-dist/index.html ] || cp frontend/index.html /usr/src/app/web-dist/index.html
@@ -330,7 +345,20 @@ RUN set -eux; \
             "$f" "$(stat -c %s "$f")" "$(stat -c %s "$f.br")" "$(stat -c %s "$f.gz")"; \
     ' _ {}
 
-FROM debian:bookworm-slim
+# Pinned by digest rather than by the floating `bookworm-slim` tag.
+#
+# Debian republishes that tag regularly. It moved between the 2026-08-20 and
+# 2026-08-29 builds, and because every layer sits on top of the base, a release
+# that touched only Rust code still forced the host to re-fetch the full base
+# (85MB uncompressed / 27MB over the wire). On a bandwidth-capped host that
+# download stalled and retried until the pull timed out -- the deploy then
+# reported success while still serving the old build. Pinning means the base is
+# fetched once and reused by every release after it.
+#
+# Refresh deliberately (e.g. for a security update), never incidentally:
+#   docker pull debian:bookworm-slim
+#   docker manifest inspect -v debian:bookworm-slim | grep -m1 digest
+FROM debian:bookworm-slim@sha256:5ae3c39ebd15e229dcedd5cee596b2497182493d41ff162e824ba13fc1b2b867
 WORKDIR /app
 
 # Minimal runtime deps (add system libs required by the binaries at runtime)
@@ -345,13 +373,35 @@ RUN apt-get update \
 RUN groupadd --system --gid 10001 epochalquant \
  && useradd  --system --uid 10001 --gid epochalquant --home-dir /app --shell /usr/sbin/nologin epochalquant
 
-# Copy the compiled binaries from builder
+# ---- Stable asset layers -------------------------------------------------
+# These come FIRST, and from the build context rather than from the builder, so
+# they form their own layers low in the stack. A layer is only reusable if every
+# layer beneath it is unchanged, which is why order matters here: put these after
+# the volatile ones and they would be re-downloaded on every release for nothing.
+#
+# Together this is ~40MB (21MB images, 20MB APKs, 0.3MB fonts) that used to be
+# fused into the single 112MB `COPY web-dist` layer -- so any code-only release
+# re-transferred all of it. They now change only when the assets themselves do.
+#
+# COPY merges into an existing directory and never deletes what is already there,
+# so the builder's web-dist copy below overlays these rather than replacing them.
+# The builder's tree deliberately omits all three (see the builder stage), so
+# nothing here is subsequently overwritten.
+COPY images /web-dist/images
+COPY fonts /web-dist/fonts
+COPY static/downloads /web-dist/static/downloads
+
+# ---- Volatile layers -----------------------------------------------------
+# Everything below is rebuilt by most releases, so it is kept above the stable
+# assets and as small as it can be.
+#
+# Frontend assets to web-dist (matches backend's expected WEB_DIST_DIR path).
+COPY --from=builder /usr/src/app/web-dist /web-dist
+# Compiled binaries from builder.
 COPY --from=builder /usr/src/app/bin/backend /usr/local/bin/backend
 COPY --from=builder /usr/src/app/bin/admin_user_upsert /usr/local/bin/admin_user_upsert
-# Copy backend config (crypto gateway, etc.)
+# Backend config (crypto gateway, etc.)
 COPY --from=builder --chown=epochalquant:epochalquant /usr/src/app/backend/config /app/config
-# Copy frontend assets to web-dist (matches backend's expected WEB_DIST_DIR path)
-COPY --from=builder /usr/src/app/web-dist /web-dist
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN mkdir -p /app/data \
  && chown -R epochalquant:epochalquant /app/data /app/config
