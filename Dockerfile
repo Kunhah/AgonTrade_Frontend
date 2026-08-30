@@ -277,24 +277,23 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
 
 # Copy static assets late so asset-only edits do not invalidate wasm/ssg builds.
 #
-# images/ and fonts/ are deliberately NOT pulled into the builder. They are pure
-# passthrough here: the SSG above has already run (it only ever emits URL paths,
-# never reads these files), and the pre-compression pass below skips them by
-# extension because JPEG/PNG/WOFF2 are already compressed. So they go straight
-# into the runtime stage as their own layers instead -- see the layer-split
-# comment there for why that matters on a bandwidth-capped host.
-COPY static static
-RUN cp -r css static web-dist/ 2>/dev/null || true
-
-# The Android APKs under static/downloads are ~20MB of already-compressed binary
-# that changes only when the mobile app is rebuilt -- far less often than the code.
-# Drop the directory from the builder's tree so it ships as its own stable layer
-# rather than riding along with the SSG/wasm output that changes every release.
+# fonts/ is deliberately NOT pulled into the builder: ttf/woff/woff2 appear nowhere
+# in the pre-compression find below (they are already compressed), and the SSG above
+# has already run -- it only ever emits URL paths, it never reads these files. So
+# fonts go straight into the runtime stage as their own layer.
 #
-# Trade-off, accepted deliberately: the two ~7KB .html files in downloads/ ship
-# without .br/.gz siblings. tower-http serves them raw, which is immaterial at that
-# size, and it is worth ~20MB off every single release pull.
-RUN rm -rf web-dist/static/downloads
+# images/ and static/ DO stay here, because each holds files the compression pass
+# below must see: images/ has 7 SVGs (logo + favicon, loaded on every page) and
+# static/downloads/ has two .html guides. What we actually want out of the volatile
+# layer is the bulk -- 20.8MB of raster and 19.6MB of APKs -- and that is pruned
+# after compression instead (see the prune step below).
+#
+# Splitting on "compressible or not" rather than on whole directories is the
+# distinction that matters here. The first version of this split moved images/ out
+# wholesale and silently shipped those SVGs with no .br/.gz siblings.
+COPY images images
+COPY static static
+RUN cp -r css images static web-dist/ 2>/dev/null || true
 
 # Fallback entry HTML only if SSG did not generate one.
 RUN [ -f /usr/src/app/web-dist/index.html ] || cp frontend/index.html /usr/src/app/web-dist/index.html
@@ -345,6 +344,26 @@ RUN set -eux; \
             "$f" "$(stat -c %s "$f")" "$(stat -c %s "$f.br")" "$(stat -c %s "$f.gz")"; \
     ' _ {}
 
+# Prune the large, already-compressed binaries from the builder's tree -- but only
+# now, AFTER the compression pass above has produced .br/.gz for the SVGs and HTML
+# that sit beside them. The runtime stage re-supplies these same files from the
+# build context as their own layers, so the shipped /web-dist is identical; the
+# only thing that changes is which layer carries them.
+#
+# The point is layer stability. Raster art and the Android APKs change far less
+# often than code, yet fused into web-dist they were re-sent on every single
+# release: ~40MB of a 111MB pull, which is what kept stalling the capped host.
+#
+# Keep these patterns in sync with the runtime stage's stable COPYs. A file matched
+# here but not re-supplied there would silently vanish from the image -- the
+# asset-graph gate in publish_images.sh is the backstop that would catch it.
+RUN set -eux; \
+    find web-dist/images -type f \( \
+        -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o \
+        -iname '*.webp' -o -iname '*.gif' -o -iname '*.ico' \
+    \) -delete; \
+    find web-dist/static/downloads -type f -iname '*.apk' -delete
+
 # Pinned by digest rather than by the floating `bookworm-slim` tag.
 #
 # Debian republishes that tag regularly. It moved between the 2026-08-20 and
@@ -379,14 +398,17 @@ RUN groupadd --system --gid 10001 epochalquant \
 # layer beneath it is unchanged, which is why order matters here: put these after
 # the volatile ones and they would be re-downloaded on every release for nothing.
 #
-# Together this is ~40MB (21MB images, 20MB APKs, 0.3MB fonts) that used to be
+# Together this is ~41MB (20.8MB raster, 19.6MB APKs, 0.3MB fonts) that used to be
 # fused into the single 112MB `COPY web-dist` layer -- so any code-only release
 # re-transferred all of it. They now change only when the assets themselves do.
 #
 # COPY merges into an existing directory and never deletes what is already there,
 # so the builder's web-dist copy below overlays these rather than replacing them.
-# The builder's tree deliberately omits all three (see the builder stage), so
-# nothing here is subsequently overwritten.
+# That overlay is load-bearing, not incidental: the builder prunes the raster and
+# APKs but KEEPS the SVGs and downloads/*.html together with the .br/.gz siblings
+# it generated for them, and those land on top of the raw copies supplied here.
+# Hence these COPYs must stay above the builder's, and the prune patterns in the
+# builder must stay in sync with the paths named here.
 COPY images /web-dist/images
 COPY fonts /web-dist/fonts
 COPY static/downloads /web-dist/static/downloads
