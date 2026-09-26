@@ -1227,7 +1227,7 @@ pub fn HomePage(lang: Language) -> Element {
             // a randomly picked pair, with copy beside it that says what the
             // reader is looking at. It is the most persuasive thing on the
             // page, so it gets the fold; the coin scene that used to open the
-            // page is now the section directly below.
+            // page is now the pairs-and-exchanges section below.
             section { class: "eq-live-hero reveal-on-scroll", id: "live-desk",
                 div { class: "container eq-live-hero__inner",
                     div { class: "eq-live-hero__copy reveal-item",
@@ -1246,6 +1246,22 @@ pub fn HomePage(lang: Language) -> Element {
                         p { class: "eq-live-hero__rotate",
                             span { class: "hero-terminal__led" }
                             { t(language, "home.live_hero.rotate") }
+                        }
+                        div { class: "trust-badges",
+                            p { class: "trust-badges__title", { t(language, "home.trust.title") } }
+                            div { class: "trust-chip-row",
+                                for (icon, key) in [
+                                    ("flask", "home.trust.chip_test"),
+                                    ("zap", "home.trust.chip_rust"),
+                                    ("lock", "home.trust.chip_security"),
+                                    ("repeat", "home.trust.chip_exchanges"),
+                                ] {
+                                    div { class: "trust-chip",
+                                        i { class: icon }
+                                        { t(language, key) }
+                                    }
+                                }
+                            }
                         }
                     }
                     div { class: "eq-live-hero__stage reveal-item",
@@ -1370,40 +1386,31 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // THE CLAIM — the coin scene, moved down from the opening.
+            // PAIRS AND EXCHANGES — the orbit.
             //
-            // `eq-fx.js` builds the scene inside the empty mount below: four
-            // token discs and a candlestick chip that slide in, then drift on
-            // their own parallax depths. It is decorative and aria-hidden, so
-            // with no JavaScript this section is the headline and the trust
-            // chips on the ground the page already had.
-            section { class: "eq-open eq-open--below reveal-on-scroll",
-                div { class: "eq-scene-mount", aria_hidden: "true", "data-eq-scene": "coins" }
-                div { class: "container eq-open__inner",
-                    div { class: "eq-open__copy reveal-item",
-                        p { class: "hero-subtitle", { t(language, "home.hero.eyebrow") } }
-                        h2 { class: "hero-title",
-                            { t(language, "home.hero.title") }
-                        }
-                        p { class: "hero-description",
-                            { t(language, "home.hero.subtitle") }
-                        }
-                        div { class: "trust-badges",
-                            p { class: "trust-badges__title", { t(language, "home.trust.title") } }
-                            div { class: "trust-chip-row",
-                                for (icon, key) in [
-                                    ("flask", "home.trust.chip_test"),
-                                    ("zap", "home.trust.chip_rust"),
-                                    ("lock", "home.trust.chip_security"),
-                                    ("repeat", "home.trust.chip_exchanges"),
-                                ] {
-                                    div { class: "trust-chip",
-                                        i { class: icon }
-                                        { t(language, key) }
-                                    }
+            // `eq-fx.js` builds an orbital system inside the empty mount
+            // below: the four exchanges on an inner ring and the pairs on an
+            // outer one, circling the EQ chip. It is decorative and
+            // aria-hidden; the exchange list in the copy says the same thing
+            // in text, so nothing is lost with no JavaScript.
+            section { class: "eq-venues reveal-on-scroll", id: "venues",
+                div { class: "container eq-venues__inner",
+                    div { class: "eq-venues__copy reveal-item",
+                        p { class: "hero-subtitle", { t(language, "home.venues.eyebrow") } }
+                        h2 { class: "hero-title", { t(language, "home.venues.title") } }
+                        p { class: "hero-description", { t(language, "home.venues.subtitle") } }
+                        ul { class: "eq-venues__list",
+                            for name in ["Binance", "Coinbase", "Kraken", "Bybit"] {
+                                li { class: "eq-venues__venue",
+                                    span { class: "hero-terminal__led" }
+                                    "{name}"
                                 }
                             }
                         }
+                        p { class: "eq-venues__note", { t(language, "home.venues.note") } }
+                    }
+                    div { class: "eq-venues__stage",
+                        div { class: "eq-scene-mount", aria_hidden: "true", "data-eq-scene": "orbit" }
                     }
                 }
             }

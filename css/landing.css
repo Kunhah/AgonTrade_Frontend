@@ -1626,11 +1626,75 @@ body {
   text-wrap: balance;
 }
 
-/* The coin scene is the second section now, not the opening, so it no
-   longer has to clear the fixed navbar or fill the whole fold. */
-.eq-open--below {
-  min-height: min(78vh, 780px);
-  padding-top: clamp(4.5rem, 9vh, 7rem);
+/* ================================================================
+   PAIRS AND EXCHANGES — the orbit
+   ----------------------------------------------------------------
+   Copy on the left, and the orbit given the larger column and most of
+   a viewport of height: the scene is the argument here (how much the
+   engine reaches), so it gets the room to be seen as a system rather
+   than as an ornament behind a headline. Stacks below 992px, copy first.
+   ================================================================ */
+.eq-venues {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(4.5rem, 10vh, 7rem) 0;
+  background:
+    radial-gradient(60% 55% at 68% 50%, rgba(0, 182, 133, 0.09), transparent 70%),
+    radial-gradient(70% 60% at 96% 10%, rgba(124, 92, 255, 0.10), transparent 60%),
+    linear-gradient(180deg, #070c14 0%, #05080d 50%, #070c14 100%);
+}
+
+.eq-venues__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
+  gap: clamp(1.5rem, 3vw, 3rem);
+  align-items: center;
+  max-width: 1320px;
+}
+
+.eq-venues__copy .hero-title {
+  font-size: clamp(2.3rem, 3.6vw, 3.5rem);
+  max-width: 14ch;
+}
+
+.eq-venues__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.eq-venues__venue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.42rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid rgba(141, 227, 187, 0.22);
+  background: rgba(141, 227, 187, 0.05);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #dcebe4;
+}
+
+.eq-venues__note {
+  margin: 0;
+  font-size: 0.86rem;
+  color: rgba(176, 198, 187, 0.72);
+}
+
+/* The mount is absolutely positioned inside this box (see
+   `.eq-scene-mount`), so the box alone decides how much room the orbit
+   has. */
+.eq-venues__stage {
+  position: relative;
+  min-width: 0;
+  height: clamp(480px, 70vh, 740px);
 }
 
 /* ================================================================
@@ -1695,8 +1759,17 @@ body {
     padding-bottom: clamp(15rem, 42vw, 21rem);
   }
 
-  .eq-open--below {
-    padding-top: clamp(3.5rem, 10vw, 5rem);
+  .eq-venues__inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .eq-venues__copy .hero-title {
+    max-width: none;
+  }
+
+  .eq-venues__stage {
+    height: clamp(260px, 72vw, 400px);
+    margin: 0 -16px;
   }
 
   .eq-open__copy {

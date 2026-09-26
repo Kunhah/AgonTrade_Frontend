@@ -152,6 +152,13 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
     --mount=type=cache,id=frontend-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     cargo fetch
 
+# Which site this image is. The same source ships as more than one brand:
+# `epochalquant` (the default) builds the tree as-is, any other value rewrites the
+# display name and logos before compiling -- see scripts/apply_brand.sh. Every
+# frontend change therefore reaches every brand; publish_images.sh builds them all.
+ARG SITE_BRAND=epochalquant
+COPY scripts/apply_brand.sh scripts/apply_brand.sh
+
 # Copy backend-related sources first so frontend-only changes don't invalidate
 # backend compilation cache layers.
 COPY .cargo .cargo
@@ -162,6 +169,7 @@ COPY vendor vendor
 # They are outside this image's primary build context, so deliberately bring the
 # required directory in through the named context before compiling the backend.
 COPY --from=marketing blog-posts /usr/src/marketing/blog-posts
+RUN scripts/apply_brand.sh "$SITE_BRAND" backend /usr/src/marketing/blog-posts
 
 # Build backend binaries (cache preserved when only frontend changes)
 RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
@@ -177,6 +185,7 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
 # Copy frontend sources after backend build so backend cache remains warm.
 COPY frontend frontend
 COPY css css
+RUN scripts/apply_brand.sh "$SITE_BRAND" frontend css
 
 # Build frontend web bundle (wasm) using wasm-pack.
 #
@@ -293,6 +302,9 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
 # wholesale and silently shipped those SVGs with no .br/.gz siblings.
 COPY images images
 COPY static static
+# Logo overlays for non-default brands; late so logo edits never bust the compiles.
+COPY brands brands
+RUN scripts/apply_brand.sh "$SITE_BRAND" images static
 RUN cp -r css images static web-dist/ 2>/dev/null || true
 
 # Fallback entry HTML only if SSG did not generate one.

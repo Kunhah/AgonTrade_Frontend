@@ -1351,6 +1351,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     // free user is exactly who the promo is for.
                                     // The panel self-hides when the promo is off.
                                     crate::components::blofin_promo_panel::BlofinPromoPanel { lang: language }
+                                    crate::components::developer_api_keys_panel::DeveloperApiKeysPanel { lang: language, paid: profile.read().tier > 0 }
                                     if profile.read().tier > 0 {
                                         div {
                                             class: "card profile-section",

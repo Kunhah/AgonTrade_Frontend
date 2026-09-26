@@ -9,8 +9,9 @@
    it decorated pages that did not need decorating — it did not help
    anyone understand or do anything, and a fragment shader behind a
    pricing table is just expensive wallpaper. What replaced it is one
-   scene, in one place, that is *about* the product: coins and a
-   candlestick chip that slide into the opening of the landing page.
+   scene, in one place, that is *about* the product: an orbital system
+   of coins — the exchanges and the pairs they list — around the EQ chip,
+   in the landing page's "pairs and exchanges" section.
 
    Why this is JavaScript and not Rust: the WASM bundle is already the
    critical path for first paint, and a scene graph plus a pointer spring
@@ -87,7 +88,7 @@
   /* ==================================================================
      2. The opening scene
      ------------------------------------------------------------------
-     Coins and a candlestick chip that slide into the top of the landing
+     The orbit of exchanges and pairs around the EQ chip on the landing
      page. Built here rather than in the rsx! for three reasons: it is
      ~6 KB of SVG that nobody needs in the WASM bundle or in the SSR
      body, it is entirely decorative, and mounting it into an element the
@@ -96,18 +97,17 @@
      The discs are real CSS 3D cylinders — two faces and a milled rim of
      `RIM_SEGMENTS` strips — sharing ONE perspective that lives on
      `.eq-scene`. That shared space is the whole point: a nearer coin is
-     genuinely larger, and the arrangement below can put a coin exactly
-     on a candle at any depth by inverting the projection.
+     genuinely larger, and an orbiting coin passes in front of the core
+     and behind it.
 
      Each coin is three nested elements, one transform each, so nothing
-     fights anything: the outer holds depth and drift (written by the
+     fights anything: the outer holds the orbit position (written by the
      loop), the middle holds the entrance (a CSS animation), the inner
      holds the rotation (custom properties written by the loop).
 
      Three pieces to read in order: the material (`faceSvg`, `buildRim`),
-     the arrangement (`FORMATIONS`, `seriesFor`, `buildTape`,
-     `layoutScene`), and the motion (`COIN_MOTION` and the scene block of
-     `frame`).
+     the arrangement (`ORBITS`, `makeScene`, `layoutScene`), and the
+     motion (`frameScene`).
      ================================================================== */
 
   var SVG_NS = "http://www.w3.org/2000/svg";
@@ -231,7 +231,7 @@
      (200px) — but the SHADING is banded on the same cell, and at 64 the
      tonal steps around the rim fall under the eye's threshold, which is
      the thing that was making the edge look faceted. */
-  var RIM_SEGMENTS = 64;
+  var RIM_SEGMENTS_MAX = 64;
 
   /* The three stops are a lit face, a body colour and a shadow side. The
      shadow ends are deliberately near-black: the earlier palettes bottomed
@@ -248,8 +248,40 @@
        to travel, which is the plastic-counter look. */
     sol:   { a: "#79edc8", b: "#7442e0", c: "#170637", rim: "#a97cf5", glyph: "#06101a", m: 0.44, ticker: "SOL" },
     usdc:  { a: "#a8d3fb", b: "#1f66b5", c: "#041a34", rim: "#6aa8e6", glyph: "#ffffff", ticker: "USDC" },
-    chart: { a: "#41627c", b: "#132433", c: "#03080e", rim: "#5fcfa4", glyph: null, ticker: "EQ" }
+    chart: { a: "#41627c", b: "#132433", c: "#03080e", rim: "#5fcfa4", glyph: null, ticker: "EQ" },
+    /* Tokens with no drawn glyph carry their ticker on both faces. */
+    bnb:   { a: "#fff0b3", b: "#e0ad1c", c: "#3a2a02", rim: "#ffd966", glyph: "#2a1d00", ticker: "BNB" },
+    xrp:   { a: "#e3e8ee", b: "#5b6773", c: "#0d1116", rim: "#b3bdc7", glyph: "#0b0f14", ticker: "XRP" },
+    ada:   { a: "#a9c4ff", b: "#2a55c9", c: "#061437", rim: "#7ea2ff", glyph: "#ffffff", ticker: "ADA" },
+    doge:  { a: "#fff0c2", b: "#c9a13b", c: "#33260a", rim: "#ecd08a", glyph: "#2a1f06", ticker: "DOGE" },
+    avax:  { a: "#ffb8b8", b: "#d63a3a", c: "#360808", rim: "#ff8a8a", glyph: "#ffffff", ticker: "AVAX" },
+    link:  { a: "#b8ccff", b: "#2f5bd8", c: "#07143a", rim: "#8fabff", glyph: "#ffffff", ticker: "LINK" },
+    /* The exchanges. Their names, in type, in colours close to their own —
+       never their logos: the scene names who we connect to, it does not
+       wear anyone's brand. */
+    x_binance:  { a: "#fff1b8", b: "#e9b20c", c: "#3b2c00", rim: "#ffd84d", glyph: "#1a1400", ticker: "Binance" },
+    x_coinbase: { a: "#b8ccff", b: "#1652f0", c: "#03123d", rim: "#7fa2ff", glyph: "#ffffff", ticker: "Coinbase" },
+    x_kraken:   { a: "#d2c2ff", b: "#6c3cf0", c: "#16063d", rim: "#a88bff", glyph: "#ffffff", ticker: "Kraken" },
+    x_bybit:    { a: "#5d6270", b: "#1d2028", c: "#050608", rim: "#f7a600", glyph: "#f7a600", ticker: "Bybit" }
   };
+
+  /* Type size that fits a label across the 156-unit face of a coin. */
+  function labelSize(label) {
+    return Math.min(56, Math.floor(150 / (label.length * 0.64)));
+  }
+
+  function labelText(label, color, opacity) {
+    var t = svgEl("text", {
+      x: 100, y: 100, "text-anchor": "middle", "dominant-baseline": "central",
+      "font-family": '"IBM Plex Sans", system-ui, sans-serif',
+      "font-weight": "700",
+      "font-size": labelSize(label),
+      "letter-spacing": label.length > 4 ? "0.5" : "2",
+      fill: color, "fill-opacity": opacity
+    });
+    t.textContent = label;
+    return t;
+  }
 
   /* The scene's key light, as ONE vector, stated once.
 
@@ -368,20 +400,13 @@
           stroke: "#ffffff", "stroke-opacity": "0.055", "stroke-width": 1.2
         }));
       }
-      var t = svgEl("text", {
-        x: 100, y: 100, "text-anchor": "middle", "dominant-baseline": "central",
-        "font-family": '"IBM Plex Sans", system-ui, sans-serif',
-        "font-weight": "700",
-        "font-size": pal.ticker.length > 3 ? 40 : 52,
-        "letter-spacing": "2",
-        fill: pal.glyph || "#8de3bb", "fill-opacity": "0.92"
-      });
-      t.textContent = pal.ticker;
-      svg.appendChild(t);
+      svg.appendChild(labelText(pal.ticker, pal.glyph || "#8de3bb", "0.92"));
     } else if (kind === "chart") {
       svg.appendChild(candleGroup());
     } else {
-      svg.appendChild(glyphGroup(kind === "usdc" ? "usd" : kind, pal.glyph));
+      var gk = kind === "usdc" ? "usd" : kind;
+      if (GLYPHS[gk]) svg.appendChild(glyphGroup(gk, pal.glyph));
+      else svg.appendChild(labelText(pal.ticker, pal.glyph, "1"));
     }
 
     /* Terminator shadow: the whole dark half, deepened. Painted over the
@@ -448,7 +473,8 @@
      around the edge as the coin turns. That is what a milled edge
      actually does, and it is the detail that sells the rotation as a
      solid object rather than a texture. */
-  function buildRim(kind) {
+  function buildRim(kind, segs) {
+    var RIM_SEGMENTS = segs || RIM_SEGMENTS_MAX;
     var pal = COIN_KINDS[kind] || COIN_KINDS.btc;
     var rim = document.createElement("div");
     rim.className = "eq-coin__rim";
@@ -493,7 +519,7 @@
     return out;
   }
 
-  function buildCoin(kind, uid) {
+  function buildCoin(kind, uid, segs) {
     var body = document.createElement("div");
     body.className = "eq-coin__body";
 
@@ -505,567 +531,174 @@
     back.className = "eq-coin__face eq-coin__face--back";
     back.appendChild(faceSvg(kind, uid, true));
 
-    body.appendChild(buildRim(kind));
+    body.appendChild(buildRim(kind, segs));
     body.appendChild(front);
     body.appendChild(back);
     return body;
   }
 
   /* ==================================================================
-     The arrangement: a price series, and the coins are its marks
+     The arrangement: every market, one engine
      ------------------------------------------------------------------
-     The coins used to orbit on independent circles. That is a pretty
-     screensaver and it says nothing — five tokens drifting in a void is
-     the stock illustration for "crypto", not for what this product
-     does. They are plotted now: a candle tape runs across the scene and
-     each coin sits exactly on the CLOSE of one of its candles, at its
-     own depth, largest and nearest at the right. The scene reads
-     left-to-right as a series, which is the shape of every instrument
-     anyone here has ever looked at.
+     The section this scene sits in is about reach — four exchanges and
+     the pairs they list — so the scene is an orbital system. The EQ chip
+     is the core, held inside two gyroscope rings. The four exchanges ride
+     a tight inner orbit and stay turned toward the reader so their names
+     can be read; the pairs ride a wide outer orbit in the other direction
+     and spin as they go. Data links run from the core to each exchange,
+     with packets flowing both ways: prices in, orders out.
 
-     The walk deliberately is NOT a line going up. It rises, gives back,
-     rises again and closes below its high. A hero that promises a chart
-     going up is the exact claim this product refuses to make (see the
-     positioning work in the copy audit), and a mixed walk is also just
-     more convincing — a monotone ramp reads as a logo, not as a market.
-
-     GEOMETRY. The scene is one shared perspective, so a coin's position
-     on SCREEN is not where CSS put it: perspective projects it away from
-     `perspective-origin` by P / (P - z). Placing a coin at "62% of the
-     scene" therefore does not put it on the tape unless it happens to
-     sit at z = 0. So the tables below give where each coin must APPEAR
-     — a fraction of the scene box, and a width in final screen pixels —
-     and `layoutScene` inverts the projection to find the CSS values
-     that land there. Same trick on the tape itself, which is pushed to
-     z = TAPE_Z (behind every coin, so no candle can paint over one) and
-     pre-scaled by exactly the amount the projection is about to shrink
-     it, so it still maps 1:1 to the scene box.
+     All of it lives in ONE perspective (on `.eq-scene`), so an orbiting
+     coin is genuinely larger on the near side, passes in front of the
+     core and behind it, and the rings are real 3D circles the coins
+     travel exactly along. The coin positions are computed here with the
+     same rotations the rings are drawn with in CSS, which is what keeps
+     every coin on its ring.
 
      PERSP and ORIGIN must agree with `perspective` / `perspective-origin`
-     on `.eq-scene` in eq-fx.css. They are the one duplicated pair of
-     numbers in the file; changing one without the other silently slides
-     every coin off the tape. */
+     on `.eq-scene` in eq-fx.css. The link overlay is drawn by projecting
+     3D points through them. */
   var PERSP = 1150;
-  var ORIGIN = { x: 0.64, y: 0.42 };
-  var TAPE_Z = -420;
+  var ORIGIN = { x: 0.5, y: 0.5 };
 
-  /* Positions and sizes live HERE now, not in eq-fx.css.
-
-     That reverses the earlier rule, and deliberately: an inline custom
-     property beats any stylesheet rule that is not `!important`, which
-     is why an earlier pass that wrote layout from JS silently killed
-     every breakpoint. The fix then was to move layout to CSS. It cannot
-     stay there now, because the correct CSS position depends on the
-     coin's depth and on the size of the scene box, and CSS cannot invert
-     a perspective projection. So JS owns layout completely — including
-     the breakpoints, which is what `FORMATIONS` is — and `layoutScene`
-     re-runs on every resize. One owner, either way; the bug was two. */
-  var FORMATIONS = [
-    /* max: the widest viewport this formation applies to.
-       x0/x1: the tape's span across the scene box.
-       n: candles. marks: which candles carry a coin.
-       y: the close of that candle, as a fraction of the scene box.
-       w: the coin's width in FINAL screen pixels. z: its depth. */
-    { max: 99999, x0: 0.495, x1: 0.955, n: 32, wick: 0.032, noise: 0.028,
-      marks: [
-        { k: "eth",   i: 3,  y: 0.690, w:  76, z: -300 },
-        { k: "usdc",  i: 10, y: 0.505, w:  88, z: -170 },
-        { k: "sol",   i: 16, y: 0.625, w: 104, z:  -30 },
-        { k: "btc",   i: 23, y: 0.290, w: 134, z:  110 },
-        { k: "chart", i: 28, y: 0.475, w: 112, z:  200 }
-      ] },
-    { max: 1240, x0: 0.475, x1: 0.975, n: 26, wick: 0.034, noise: 0.030,
-      marks: [
-        { k: "eth",   i: 2,  y: 0.690, w:  64, z: -300 },
-        { k: "usdc",  i: 8,  y: 0.505, w:  74, z: -170 },
-        { k: "sol",   i: 13, y: 0.625, w:  88, z:  -30 },
-        { k: "btc",   i: 19, y: 0.295, w: 114, z:  110 },
-        { k: "chart", i: 24, y: 0.480, w:  94, z:  200 }
-      ] },
-    /* Narrow: the scene is a band under the copy, so the tape runs the
-       full width and the two furthest coins are dropped — at this size
-       they were four millimetres of blurred colour and read as dirt on
-       the screen. The candles stay: they are what makes the band read as
-       an instrument rather than as leftover space. */
-    { max: 991, x0: 0.045, x1: 0.955, n: 22, wick: 0.050, noise: 0.044,
-      marks: [
-        { k: "sol",   i: 4,  y: 0.700, w:  84, z: -150 },
-        { k: "btc",   i: 12, y: 0.300, w: 112, z:   60 },
-        { k: "chart", i: 19, y: 0.545, w:  92, z:  170 }
-      ] },
-    { max: 560, x0: 0.055, x1: 0.945, n: 16, wick: 0.055, noise: 0.048,
-      marks: [
-        { k: "sol",   i: 3,  y: 0.700, w:  68, z: -150 },
-        { k: "btc",   i: 8,  y: 0.310, w:  94, z:   60 },
-        { k: "chart", i: 13, y: 0.550, w:  76, z:  170 }
+  /* `r` and `size` are fractions of the scene's scale S (see `layoutScene`);
+     `tx`/`tz` are the ring's tilt about X and Z in degrees; `speed` is in
+     radians per second of orbit time; `segs` is the rim resolution, lower
+     on small coins because nobody can count 64 strips on a 60px coin.
+     `narrow: false` drops a coin below 600px, where ten tokens on one ring
+     turn into a traffic jam. */
+  var ORBITS = [
+    { name: "venues", r: 0.23, tx: 62, tz: -14, speed: 0.20, size: 0.108, segs: 40, face: "swing",
+      coins: [{ k: "x_binance" }, { k: "x_coinbase" }, { k: "x_kraken" }, { k: "x_bybit" }] },
+    { name: "pairs", r: 0.395, tx: 68, tz: 9, speed: -0.11, size: 0.072, segs: 28, face: "spin",
+      coins: [
+        { k: "btc" }, { k: "eth" }, { k: "sol" }, { k: "usdc" }, { k: "bnb" },
+        { k: "xrp" }, { k: "ada", narrow: false }, { k: "doge", narrow: false },
+        { k: "avax", narrow: false }, { k: "link", narrow: false }
       ] }
   ];
+  var CORE = { k: "chart", size: 0.165, segs: 64 };
+  var LINK_PACKETS = 2;
 
-  /* Motion, per token. What is left after the orbits: the coin holds its
-     mark and breathes around it. `sway`/`heave` are amplitudes in final
-     screen pixels and `push` is a swing in depth, all small enough that
-     the series never stops being legible as a series; `spin` is the
-     continuous turn about Y that carries the face through edge-on to
-     show the milled rim, and `rock` an oscillation about X around the
-     resting angle `ax`.
+  var D2R = Math.PI / 180;
 
-     Neither axis completes a revolution, and that is the whole reason
-     the arrangement survives. Y used to spin continuously, on the
-     argument that a turn is what shows the milled rim off. It does — and
-     it also carries the face through edge-on twice per turn, where a
-     coin is a sliver you cannot identify. With five of them turning at
-     unrelated rates, the odds that all five are readable in any given
-     glance are poor, and a hero is mostly seen as a still. So Y swings
-     instead, `yaw` degrees either side of the resting angle `at`. At
-     52-60° the coin still turns far enough to open its rim right up and
-     never reaches the 90° where it disappears; the EQ chip swings least
-     because it is the one face with something to read on it.
-
-     A throw still spins a coin all the way over and it settles back into
-     the swing, so nothing was lost at the one moment the reader is
-     looking at a single coin on purpose. */
-  var COIN_MOTION = {
-    btc:   { yaw: 52, wy: 0.20, rock:  7, at: -16, ax:  5, sway: 11, heave: 13, push: 40,
-             ws: 0.29, wh: 0.42, wp: 0.23, wt: 0.35, ph: 0.0, d: 180, fx:  90, fy:  120 },
-    sol:   { yaw: 58, wy: 0.15, rock:  8, at:  14, ax: -5, sway: 13, heave: 11, push: 46,
-             ws: 0.24, wh: 0.33, wp: 0.31, wt: 0.52, ph: 1.7, d: 120, fx:  70, fy:  150 },
-    /* The EQ chip turns at a third of the rate of the tokens, and it is
-       the one that matters: it is the last mark in the series, the
-       nearest object in the scene, and the only face carrying something
-       a reader has not seen a thousand times. A coin passes through
-       edge-on twice a revolution and an edge-on disc is an
-       unidentifiable sliver — fine for a token whose colour alone names
-       it, useless for the piece that is supposed to be read. */
-    chart: { yaw: 26, wy: 0.13, rock:  5, at:   8, ax:  7, sway:  9, heave: 15, push: 34,
-             ws: 0.36, wh: 0.27, wp: 0.19, wt: 0.44, ph: 3.1, d: 260, fx: -60, fy:  140 },
-    eth:   { yaw: 60, wy: 0.23, rock:  9, at:  18, ax: -6, sway: 14, heave: 10, push: 52,
-             ws: 0.33, wh: 0.49, wp: 0.27, wt: 0.61, ph: 4.4, d:  60, fx:  60, fy: -110 },
-    usdc:  { yaw: 55, wy: 0.18, rock:  9, at: -20, ax:  4, sway: 12, heave: 12, push: 48,
-             ws: 0.21, wh: 0.37, wp: 0.35, wt: 0.29, ph: 5.6, d:  20, fx:  80, fy:  -90 }
-  };
-
-  /* Build order. Left to right along the series, so the entrance
-     staggers the way the eye reads the tape. Every coin is built; the
-     narrow formations simply do not mark all of them, and `layoutScene`
-     hides the ones with no candle. */
-  var ORDER = ["eth", "usdc", "sol", "btc", "chart"];
-
-  /* ---- The signal ---------------------------------------------------
-     The scene runs one repeating sequence, and it is the product in
-     miniature: a signal runs along the price line, and every mark it
-     reaches acts on it. Each coin jumps and turns over as the pulse
-     arrives, alternating between turning sideways (`y`) and end over
-     end (`x`) so the wave does not look like five copies of one move,
-     and leaves a ripple on the tape behind it. The EQ chip is the last
-     mark and the one that answers loudest: a higher jump, a mint ripple
-     and a flash on the last-price line.
-
-     Times are in seconds. The first run waits for the entrance to land;
-     after that the cycle leaves a few quiet seconds between runs, which
-     is what keeps it an event rather than a screensaver. */
-  var SIGNAL = { intro: 2.4, travel: 3.4, cycle: 7.5, seg: 90, hop: 1.05 };
-  var FLIP_AXIS = { eth: "y", usdc: "x", sol: "y", btc: "x", chart: "x" };
-
-  function easeInOutCubic(p) {
-    return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  /* CSS rotations, as the spec defines them for column vectors (y down,
+     +z toward the viewer). Using the spec's own matrices is the entire
+     trick: a ring drawn with `rotateZ(tz) rotateX(tx)` and a coin placed
+     with these two functions in the same order land on the same circle. */
+  function rotX(p, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return { x: p.x, y: p.y * c - p.z * s, z: p.y * s + p.z * c };
+  }
+  function rotY(p, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return { x: p.x * c + p.z * s, y: p.y, z: -p.x * s + p.z * c };
+  }
+  function rotZ(p, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return { x: p.x * c - p.y * s, y: p.x * s + p.y * c, z: p.z };
   }
 
-  /* Runs once per frame per visible scene, before the coins are written:
-     ticks the live last candle, moves the pulse, lights the candles it
-     passes, and starts a coin's hop the moment the pulse reaches it. */
-  function runSignal(sc, tSec, dt, still) {
-    var T = sc.tape && sc.tape.__eq;
-    if (!T) return;
-    if (sc.sig0 == null) sc.sig0 = tSec + SIGNAL.intro;
-
-    /* The live candle. The last bar has no coin on it, so it is free to
-       tick the way the chart above it does: its close wanders on three
-       non-commensurate waves and the dashed last-price line follows. */
-    var lc = T.candles[T.candles.length - 1];
-    if (!still) {
-      var b = lc.bar;
-      var wig = (Math.sin(tSec * 2.3) * 0.6 + Math.sin(tSec * 5.1 + 1.3) * 0.25 +
-                 Math.sin(tSec * 0.7 + 0.4) * 0.5) * T.noise * 0.9;
-      var c = b.c + wig;
-      var topY = Math.min(b.o, c) * T.h, botY = Math.max(b.o, c) * T.h;
-      lc.body.setAttribute("y", topY.toFixed(1));
-      lc.body.setAttribute("height", Math.max(1.5, botY - topY).toFixed(1));
-      lc.wick.setAttribute("y1", Math.min(b.hi * T.h, topY - 2).toFixed(1));
-      lc.wick.setAttribute("y2", Math.max(b.lo * T.h, botY + 2).toFixed(1));
-      /* SVG y grows downward: a close above the open is the smaller y. */
-      var upNow = c <= b.o;
-      if (upNow !== lc.up) {
-        lc.up = upNow;
-        var dest = sc.tape.querySelector(upNow ? ".eq-tape__up" : ".eq-tape__dn");
-        if (dest) dest.appendChild(lc.g);
-      }
-      var ly = (c * T.h).toFixed(1);
-      T.lastLine.setAttribute("y1", ly);
-      T.lastLine.setAttribute("y2", ly);
-    }
-
-    var local = tSec - sc.sig0;
-    var cyc = Math.floor(local / SIGNAL.cycle);
-    var p = (local - cyc * SIGNAL.cycle) / SIGNAL.travel;
-    var headX = -Infinity;
-
-    if (still || local < 0 || !T.len || p > 1) {
-      T.pulse.style.opacity = "0";
-      T.head.style.opacity = "0";
-      T.halo.style.opacity = "0";
-      if (!still && local >= 0 && p > 1) headX = Infinity;
-    } else {
-      var at = p * T.len;
-      var pt = T.pulse.getPointAtLength(at);
-      headX = pt.x;
-      var fade = clamp(Math.min(p * 10, (1 - p) * 10), 0, 1);
-      T.pulse.style.strokeDasharray = SIGNAL.seg + " " + (T.len + SIGNAL.seg);
-      T.pulse.style.strokeDashoffset = (SIGNAL.seg - at).toFixed(1);
-      T.pulse.style.opacity = fade.toFixed(3);
-      T.head.setAttribute("cx", pt.x.toFixed(1));
-      T.head.setAttribute("cy", pt.y.toFixed(1));
-      T.halo.setAttribute("cx", pt.x.toFixed(1));
-      T.halo.setAttribute("cy", pt.y.toFixed(1));
-      T.head.style.opacity = fade.toFixed(3);
-      T.halo.style.opacity = fade.toFixed(3);
-    }
-
-    /* Candles light as the head passes and cool off behind it, which is
-       what makes the pulse read as travelling THROUGH the series. */
-    var cool = Math.exp(-dt * 1.9);
-    for (var i = 0; i < T.candles.length; i++) {
-      var cd = T.candles[i];
-      if (headX >= cd.x && cd.lit !== cyc && headX !== Infinity) { cd.lit = cyc; cd.heat = 1; }
-      else cd.heat *= cool;
-      if (cd.heat < 0.004) cd.heat = 0;
-      if (Math.abs(cd.heat - cd.shown) < 0.01) continue;
-      cd.shown = cd.heat;
-      cd.body.style.fillOpacity = (0.30 + 0.62 * cd.heat).toFixed(3);
-      cd.wick.style.strokeOpacity = (0.42 + 0.52 * cd.heat).toFixed(3);
-    }
-
-    if (still || headX === -Infinity) return;
-    for (var j = 0; j < sc.coins.length; j++) {
-      var coin = sc.coins[j];
-      if (!coin.mark || coin.hopCyc === cyc || headX < coin.ax) continue;
-      coin.hopCyc = cyc;
-      /* A pulse that already passed (a tab returning mid-cycle) marks
-         the coin as done without a late jump. */
-      if (headX === Infinity || coin.drag) continue;
-      coin.hop = { t: tSec, sign: cyc % 2 ? -1 : 1 };
-      var mint = coin.k === "chart";
-      spawnRing(sc.tape, coin.ax, coin.ay, coin.mark.w * (mint ? 0.5 : 0.42), mint);
-      if (mint) {
-        var ll = T.lastLine;
-        ll.classList.remove("is-flash");
-        ll.getBoundingClientRect();
-        ll.classList.add("is-flash");
-      }
-    }
+  function orbitPoint(o, R, theta) {
+    var p = { x: R * Math.cos(theta), y: R * Math.sin(theta), z: 0 };
+    return rotZ(rotX(p, o.tx * D2R), o.tz * D2R);
   }
 
-  function formationFor(w) {
-    var f = FORMATIONS[0];
-    for (var i = 0; i < FORMATIONS.length; i++) {
-      if (w <= FORMATIONS[i].max && FORMATIONS[i].max <= f.max) f = FORMATIONS[i];
-    }
-    return f;
+  function makeCoinEl(kind, uid, segs, delay) {
+    var outer = document.createElement("div");
+    outer.className = "eq-coin eq-coin--" + kind;
+    outer.style.cssText = "--eq-fx:0px;--eq-fy:0px;--eq-cd:" + delay + "ms";
+    var mid = document.createElement("div");
+    mid.className = "eq-coin__in";
+    var body = buildCoin(kind, uid, segs);
+    mid.appendChild(body);
+    outer.appendChild(mid);
+    return { outer: outer, body: body };
   }
 
-  /* The series itself. A fixed seed, so the tape is the same shape on
-     every load and on every render of the page — a hero that reshuffles
-     its own chart on reload is a hero nobody trusts twice.
-
-     The walk is built by interpolating between the marked closes and
-     adding noise that is forced to ZERO at every mark (the `sin(pi t)`
-     envelope), which is what guarantees a coin sits exactly on its own
-     candle's close however the noise falls. */
-  function seriesFor(f) {
-    var seed = 0x5eed;
-    function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
-    var closes = new Array(f.n);
-    var m = f.marks;
-    for (var i = 0; i < f.n; i++) {
-      /* Which pair of marks this candle falls between, extended flat
-         past the ends so the tape does not fly off before the first
-         coin or after the last. */
-      var a = m[0], b = m[m.length - 1], j;
-      for (j = 0; j < m.length - 1; j++) {
-        if (i >= m[j].i && i <= m[j + 1].i) { a = m[j]; b = m[j + 1]; break; }
-      }
-      if (i < m[0].i) { a = b = m[0]; }
-      else if (i > m[m.length - 1].i) { a = b = m[m.length - 1]; }
-      var span = b.i - a.i;
-      var t = span ? (i - a.i) / span : 0;
-      var base = a.y + (b.y - a.y) * t;
-      var env = span ? Math.sin(Math.PI * t) : 0;
-      closes[i] = base + (rnd() - 0.5) * 2 * f.noise * env;
-    }
-    var bars = [];
-    for (i = 0; i < f.n; i++) {
-      var o = i ? closes[i - 1] : closes[0] + f.noise * 0.6;
-      var c = closes[i];
-      /* SVG y grows downward and price does not, so a candle is UP when
-         its close is the SMALLER number. Getting this backwards paints a
-         tape where every green bar falls. */
-      var up = c <= o;
-      var hi = Math.min(o, c) - rnd() * f.wick;
-      var lo = Math.max(o, c) + rnd() * f.wick;
-      bars.push({ o: o, c: c, hi: hi, lo: lo, up: up });
-    }
-    return bars;
-  }
-
-  /* The tape, drawn in CSS pixels.
-
-     Sized to the scene box and pushed back to TAPE_Z with a compensating
-     scale about the same origin the perspective uses, so one user unit
-     is one screen pixel after projection. That is why stroke widths here
-     can be authored as the widths they will actually have.
-
-     It is a sibling of the coins, not an ancestor, so it is allowed the
-     `opacity` that everything between `.eq-scene` and `.eq-coin__body`
-     is forbidden. */
-  function buildTape(w, h, f) {
-    var svg = svgEl("svg", {
-      class: "eq-scene__tape", viewBox: "0 0 " + w + " " + h,
-      width: w, height: h, "aria-hidden": "true", focusable: "false"
-    });
-    var k = PERSP / (PERSP - TAPE_Z);
-    svg.style.transform = "translateZ(" + TAPE_Z + "px) scale(" + (1 / k).toFixed(5) + ")";
-    svg.style.transformOrigin = (ORIGIN.x * 100) + "% " + (ORIGIN.y * 100) + "%";
-
-    var bars = seriesFor(f);
-    var x0 = f.x0 * w, x1 = f.x1 * w;
-    var step = bars.length > 1 ? (x1 - x0) / (bars.length - 1) : 0;
-    var bw = Math.max(3, step * 0.52);
-
-    /* Price rules, on the levels the series actually turns at rather
-       than on an even grid: an evenly tiled line field is the most
-       recognisable generated-background signature there is, and levels
-       are what a trader would have drawn anyway. */
-    var g = svgEl("g", { class: "eq-tape__grid" });
-    var levels = [f.marks[0].y, f.marks[f.marks.length - 1].y];
-    for (var i = 1; i < f.marks.length - 1; i++) levels.push(f.marks[i].y);
-    for (i = 0; i < levels.length; i++) {
-      g.appendChild(svgEl("line", {
-        x1: x0 - step, y1: (levels[i] * h).toFixed(1),
-        x2: Math.min(w, x1 + step * 1.6), y2: (levels[i] * h).toFixed(1)
-      }));
-    }
-    svg.appendChild(g);
-
-    /* The last close, dashed all the way out to the edge — the one line
-       every trading screen has. It follows the live last candle below. */
-    var last = bars[bars.length - 1].c * h;
-    var lastLine = svgEl("line", {
-      class: "eq-tape__last", x1: x0 - step, y1: last.toFixed(1), x2: w, y2: last.toFixed(1)
-    });
-    svg.appendChild(lastLine);
-
-    /* Every candle is its own group, so the signal pulse can light the
-       one it is passing without touching the rest. */
-    var up = svgEl("g", { class: "eq-tape__up" });
-    var dn = svgEl("g", { class: "eq-tape__dn" });
-    var candles = [];
-    for (i = 0; i < bars.length; i++) {
-      var b = bars[i];
-      var x = x0 + step * i;
-      var cg = svgEl("g", {});
-      var wickEl = svgEl("line", {
-        x1: x.toFixed(1), y1: (b.hi * h).toFixed(1),
-        x2: x.toFixed(1), y2: (b.lo * h).toFixed(1)
-      });
-      var top = Math.min(b.o, b.c) * h;
-      var bodyEl = svgEl("rect", {
-        x: (x - bw / 2).toFixed(1), y: top.toFixed(1),
-        width: bw.toFixed(1),
-        height: Math.max(1.5, Math.abs(b.c - b.o) * h).toFixed(1)
-      });
-      cg.appendChild(wickEl);
-      cg.appendChild(bodyEl);
-      (b.up ? up : dn).appendChild(cg);
-      candles.push({ x: x, bar: b, g: cg, wick: wickEl, body: bodyEl, up: b.up, heat: 0, shown: -1 });
-    }
-    svg.appendChild(dn);
-    svg.appendChild(up);
-
-    /* The price line through every close, and the signal that travels it.
-       The pulse is a short dash of the same path; the head is a bright
-       point with a soft halo, drawn as two circles rather than with an
-       SVG filter so a moving element never costs a filter repaint. */
-    var d = "";
-    for (i = 0; i < bars.length; i++) {
-      d += (i ? "L" : "M") + (x0 + step * i).toFixed(1) + " " + (bars[i].c * h).toFixed(1);
-    }
-    svg.appendChild(svgEl("path", { class: "eq-tape__line", d: d }));
-    var pulse = svgEl("path", { class: "eq-tape__pulse", d: d });
-    svg.appendChild(pulse);
-    var halo = svgEl("circle", { class: "eq-tape__halo", r: 16, cx: -99, cy: -99 });
-    var head = svgEl("circle", { class: "eq-tape__head", r: 3.2, cx: -99, cy: -99 });
-    svg.appendChild(halo);
-    svg.appendChild(head);
-    var rings = svgEl("g", { class: "eq-tape__rings" });
-    svg.appendChild(rings);
-
-    var len = 0;
-    try { len = pulse.getTotalLength(); } catch (e) { len = 0; }
-
-    svg.__eq = {
-      h: h, candles: candles, lastLine: lastLine, pulse: pulse, head: head,
-      halo: halo, rings: rings, len: len, step: step, bw: bw,
-      noise: f.noise
-    };
-    return svg;
-  }
-
-  /* A ripple on the tape where a coin takes off. It lives in the tape —
-     behind every coin — so it reads as the chart reacting to the mark
-     rather than as a halo stuck to the coin. Removed when it finishes. */
-  function spawnRing(tape, x, y, size, mint) {
-    if (!tape || !tape.__eq) return;
-    var c = svgEl("circle", {
-      class: "eq-tape__ring" + (mint ? " eq-tape__ring--mint" : ""),
-      cx: x.toFixed(1), cy: y.toFixed(1), r: size.toFixed(1)
-    });
-    c.addEventListener("animationend", function () {
-      if (c.parentNode) c.parentNode.removeChild(c);
-    });
-    tape.__eq.rings.appendChild(c);
-  }
-
-  /* Invert the projection: given where a coin must APPEAR and how big it
-     must appear, work out what CSS has to say. */
+  /* Recompute every size from the scene box. Runs on build and resize. */
   function layoutScene(sc) {
-    /* Measure `.eq-scene`, NOT the mount. They are the same box on wide
-       viewports — both `inset: 0` — and they are emphatically not below
-       992px, where the scene becomes a short band at the foot of a
-       section several times its height. Measuring the mount there sized
-       the tape to the whole section and placed every coin in section
-       coordinates inside a band that starts most of the way down it, so
-       the entire arrangement was laid out below the fold of its own
-       container. The perspective origin is a percentage of the same
-       element, which is the other reason it has to be this one. */
     var r = sc.wrap.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    var f = formationFor(window.innerWidth);
-    if (sc.tape && (sc.tapeW !== r.width || sc.tapeH !== r.height || sc.form !== f)) {
-      sc.wrap.removeChild(sc.tape);
-      sc.tape = null;
-    }
-    if (!sc.tape) {
-      sc.tape = buildTape(Math.round(r.width), Math.round(r.height), f);
-      sc.wrap.insertBefore(sc.tape, sc.wrap.firstChild);
-      sc.tapeW = r.width; sc.tapeH = r.height;
-    }
-    sc.form = f;
+    sc.w = r.width; sc.h = r.height;
+    /* The scale everything is measured in. The outer ring is ~0.8 S wide
+       (more on its near side, which the perspective magnifies) and, tilted,
+       about 0.3 S tall plus the coins on it, so the width binds on a wide
+       box and the height on a short one. */
+    var S = Math.min(r.width, r.height * 1.3);
+    sc.S = S;
+    sc.narrow = r.width < 600;
+    /* On a phone the rings are bound by the screen width, which leaves the
+       coins too small to read; they grow instead of the rings. */
+    var boost = sc.narrow ? 1.4 : 1;
 
-    var ox = ORIGIN.x * r.width, oy = ORIGIN.y * r.height;
-    var x0 = f.x0 * r.width, x1 = f.x1 * r.width;
-    var step = f.n > 1 ? (x1 - x0) / (f.n - 1) : 0;
-
-    for (var i = 0; i < sc.coins.length; i++) {
-      var coin = sc.coins[i];
-      var mark = null;
-      for (var j = 0; j < f.marks.length; j++) if (f.marks[j].k === coin.k) mark = f.marks[j];
-      if (!mark) { coin.el.style.display = "none"; coin.mark = null; continue; }
-      coin.el.style.display = "";
-      coin.mark = mark;
-      coin.z = mark.z;
-      /* P / (P - z): how much the projection is about to magnify this
-         depth. Everything the composition asks for is in screen pixels
-         and gets divided by it — position offset from the vanishing
-         point, size, and the drift amplitudes in the loop. */
-      coin.k3 = PERSP / (PERSP - mark.z);
-      var ax = x0 + step * mark.i, ay = mark.y * r.height;
-      /* Where the coin sits in TAPE coordinates: the pulse triggers the
-         hop when it reaches this x, and the ripple is drawn here. */
-      coin.ax = ax; coin.ay = ay;
-      var cw = mark.w / coin.k3;
-      var st = coin.el.style;
-      st.setProperty("--eq-cx", (ox + (ax - ox) / coin.k3).toFixed(2) + "px");
-      st.setProperty("--eq-cy", (oy + (ay - oy) / coin.k3).toFixed(2) + "px");
-      st.setProperty("--eq-cw", cw.toFixed(2) + "px");
+    for (var i = 0; i < sc.rings.length; i++) {
+      var ring = sc.rings[i];
+      var R = ring.o.r * S;
+      ring.R = R;
+      var st = ring.el.style;
+      st.width = st.height = (2 * R).toFixed(1) + "px";
+      st.margin = (-R).toFixed(1) + "px 0 0 " + (-R).toFixed(1) + "px";
     }
+    for (var j = 0; j < sc.coins.length; j++) {
+      var coin = sc.coins[j];
+      var hide = sc.narrow && coin.spec.narrow === false;
+      coin.el.style.display = hide ? "none" : "";
+      coin.hidden = hide;
+      coin.w = coin.size * S * (coin.isCore ? Math.sqrt(boost) : boost);
+      coin.el.style.setProperty("--eq-cw", coin.w.toFixed(2) + "px");
+    }
+    /* Re-space each ring over the coins it is actually showing, so the
+       narrow layout has no gap where the dropped coins were. */
+    for (i = 0; i < sc.rings.length; i++) {
+      var shown = [];
+      for (j = 0; j < sc.coins.length; j++) {
+        if (sc.coins[j].ring === sc.rings[i] && !sc.coins[j].hidden) shown.push(sc.coins[j]);
+      }
+      for (j = 0; j < shown.length; j++) shown[j].theta0 = (j / shown.length) * Math.PI * 2 + i * 0.6;
+    }
+    var gs = (CORE.size * S * Math.sqrt(boost) * 1.5).toFixed(1) + "px";
+    for (i = 0; i < sc.gyros.length; i++) {
+      sc.gyros[i].style.width = sc.gyros[i].style.height = gs;
+      sc.gyros[i].style.margin = "calc(" + gs + " / -2) 0 0 calc(" + gs + " / -2)";
+    }
+    sc.links.setAttribute("viewBox", "0 0 " + r.width.toFixed(0) + " " + r.height.toFixed(0));
   }
 
-  /* ---- Grab and spin ------------------------------------------------
-     The one thing the old scene could not do: answer. A coin can now be
-     picked up and thrown, and it keeps spinning with the momentum you
-     gave it before settling back to its idle rate.
+  /* ---- Pointer --------------------------------------------------------
+     Over the scene, the orbit slows to a crawl (so the names can be read)
+     and the whole system leans toward the cursor. A click on a coin flips
+     it once. Pointer-only and decorative, like everything else here: the
+     scene is aria-hidden and nothing is focusable. On coarse pointers the
+     CSS keeps the coins inert so a swipe over them still scrolls. */
+  function attachScenePointer(sc) {
+    var host = sc.mount.parentElement || sc.mount;
+    host.addEventListener("pointermove", function (ev) {
+      if (!fine()) return;
+      var r = sc.mount.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var nx = (ev.clientX - r.left) / r.width - 0.5;
+      var ny = (ev.clientY - r.top) / r.height - 0.5;
+      var inside = Math.abs(nx) <= 0.5 && Math.abs(ny) <= 0.5;
+      sc.tSlow = inside ? 1 : 0;
+      sc.tLeanX = inside ? clamp(-ny * 16, -8, 8) : 0;
+      sc.tLeanY = inside ? clamp(nx * 20, -10, 10) : 0;
+      start();
+    }, { passive: true });
+    host.addEventListener("pointerleave", function () {
+      sc.tSlow = 0; sc.tLeanX = 0; sc.tLeanY = 0; start();
+    }, { passive: true });
+  }
 
-     Deliberately pointer-only. The scene is decorative and `aria-hidden`,
-     nothing here is focusable, and no information lives on the back that
-     is not already on the front — so this is a toy, not a control, and
-     it owes nobody a keyboard path. On coarse pointers the CSS keeps
-     `pointer-events: none` so a drag over the hero still scrolls the
-     page instead of being swallowed by a coin. */
-  function attachCoinDrag(coin) {
-    var el = coin.el;
-
-    el.addEventListener("pointerdown", function (ev) {
-      if (!fine() || ev.button !== 0) return;
+  function attachCoinFlip(coin) {
+    coin.el.addEventListener("pointerdown", function (ev) {
+      if (!fine() || ev.button !== 0 || reduced()) return;
       ev.preventDefault();
-      try { el.setPointerCapture(ev.pointerId); } catch (e) { /* not fatal */ }
-      coin.drag = {
-        id: ev.pointerId, x: ev.clientX, y: ev.clientY,
-        spin0: coin.spin, tumb0: coin.tumb, moved: 0, last: 0, lastT: 0
-      };
-      coin.vel = 0;
-      coin.tvel = 0;
-      el.classList.add("is-grabbed");
+      coin.flip = { t: now() / 1000, sign: coin.flipSign = -(coin.flipSign || 1) };
       start();
     });
-
-    el.addEventListener("pointermove", function (ev) {
-      var d = coin.drag;
-      if (!d || ev.pointerId !== d.id) return;
-      var dx = ev.clientX - d.x;
-      var dy = ev.clientY - d.y;
-      d.moved = Math.max(d.moved, Math.abs(dx), Math.abs(dy));
-      /* Both axes: drag across to turn the coin, drag up and down to
-         tip it. 0.6 deg per pixel puts a full revolution at about 600px
-         of travel, roughly the width the coin has to move in. */
-      var nextS = d.spin0 + dx * 0.6;
-      var nextT = d.tumb0 - dy * 0.6;
-      d.last = nextS - coin.spin;
-      d.lastT = nextT - coin.tumb;
-      coin.spin = nextS;
-      coin.tumb = nextT;
-      start();
-    });
-
-    function release(ev) {
-      var d = coin.drag;
-      if (!d || (ev && ev.pointerId !== d.id)) return;
-      coin.drag = null;
-      el.classList.remove("is-grabbed");
-      /* A tap that never moved is a flick: give it a shove so the coin
-         turns over and shows its reverse. */
-      if (d.moved < 5) {
-        /* A tap that never moved is a flick: shove it hard enough to
-           turn over and show its reverse. */
-        coin.vel = 26;
-        coin.tvel = 0;
-      } else {
-        coin.vel = clamp(d.last, -34, 34);
-        coin.tvel = clamp(d.lastT, -18, 18);
-        /* Both throws are nudges to an oscillation, not free spins: hand
-           back where the coin was left AS AN OFFSET from the angle its
-           idle swing wants, and the decay carries it home. Setting the
-           angle itself instead makes the coin jump the moment the loop
-           next writes the swing. */
-        coin.yoff = coin.spin - coin.swing;
-        coin.toff = coin.tumb - coin.rock;
-      }
-      if (reduced()) { coin.vel = 0; coin.tvel = 0; }
-      start();
-    }
-    el.addEventListener("pointerup", release);
-    el.addEventListener("pointercancel", release);
-
-    el.addEventListener("pointerenter", function () { coin.tlift = 1; start(); }, { passive: true });
-    el.addEventListener("pointerleave", function () { coin.tlift = 0; start(); }, { passive: true });
+    coin.el.addEventListener("pointerenter", function () { coin.tlift = 1; start(); }, { passive: true });
+    coin.el.addEventListener("pointerleave", function () { coin.tlift = 0; start(); }, { passive: true });
   }
 
   function makeScene(mount) {
@@ -1076,91 +709,116 @@
        The app ships prerendered HTML and then hydrates a second copy of
        the tree over it; until hydration finishes BOTH are in the
        document, and afterwards the server-rendered one is left in place
-       under a `display: none` wrapper. Measured on the built page: two
-       `.home-page` roots, so an unguarded scan built the whole scene
-       twice and left five coins animating inside a hidden subtree. A
+       under a `display: none` wrapper. An unguarded scan built the whole
+       scene twice and animated one of them inside a hidden subtree. A
        later scan picks up the live mount once it is rendered. */
     if (mount.offsetParent === null) return null;
 
     var uid = "eqs" + (scenes.length + 1) + "-";
 
     var wrap = document.createElement("div");
-    wrap.className = "eq-scene";
+    wrap.className = "eq-scene eq-scene--orbit";
     wrap.setAttribute("aria-hidden", "true");
 
-    /* No lamp. There used to be a `.eq-scene__lamp` here — a soft glow
-       parked deep in Z so the shading "had a cause you can see". On the
-       page it read as a grey smudge sitting on the ground of the
-       section, which is the opposite of what a light does: a light is
-       known by what it lands on. The direction now lives in `KEY` and
-       every gradient on every coin, and the rim shading, are built from
-       it, so the objects agree about where the source is without the
-       source being an object. */
+    /* The link overlay is flat, in the scene's z = 0 plane, OUTSIDE the
+       leaning system: it is drawn from projected screen positions, so it
+       must not be transformed a second time. Being a plane at z = 0 is
+       also what occludes it correctly — coins on the near side of the
+       orbit pass over the links, coins on the far side pass under. */
+    var links = svgEl("svg", { class: "eq-orbit__links", "aria-hidden": "true", focusable: "false" });
+    wrap.appendChild(links);
+
+    var sys = document.createElement("div");
+    sys.className = "eq-orbit";
+    wrap.appendChild(sys);
+
+    var glow = document.createElement("div");
+    glow.className = "eq-orbit__glow";
+    sys.appendChild(glow);
+
+    var gyros = [];
+    for (var g = 0; g < 2; g++) {
+      var gy = document.createElement("div");
+      gy.className = "eq-orbit__gyro eq-orbit__gyro--" + g;
+      sys.appendChild(gy);
+      gyros.push(gy);
+    }
+
+    var rings = [];
+    for (var i = 0; i < ORBITS.length; i++) {
+      var ringEl = document.createElement("div");
+      ringEl.className = "eq-orbit__ring eq-orbit__ring--" + ORBITS[i].name;
+      ringEl.style.transform = "rotateZ(" + ORBITS[i].tz + "deg) rotateX(" + ORBITS[i].tx + "deg)";
+      ringEl.style.animationDelay = (120 + i * 160) + "ms";
+      sys.appendChild(ringEl);
+      rings.push({ el: ringEl, o: ORBITS[i], R: 0 });
+    }
 
     var coins = [];
-    for (var i = 0; i < ORDER.length; i++) {
-      var kind = ORDER[i];
-      var L = COIN_MOTION[kind];
-      var outer = document.createElement("div");
-      outer.className = "eq-coin eq-coin--" + kind;
-      outer.style.cssText =
-        "--eq-fx:" + L.fx + "px;--eq-fy:" + L.fy + "px;" +
-        "--eq-cd:" + L.d + "ms";
-      var mid = document.createElement("div");
-      mid.className = "eq-coin__in";
-      /* Exactly three elements deep: parallax, entrance, rotation. There
-         was a fourth wrapper here for the idle bob; the bob is part of
-         the drift now, and an element with the default
-         `transform-style: flat` sitting in this chain would collapse the
-         scene's perspective before it ever reached the coin. */
-      var body = buildCoin(kind, uid + i + "-");
-      mid.appendChild(body);
-      outer.appendChild(mid);
-      wrap.appendChild(outer);
+    var core = makeCoinEl(CORE.k, uid + "core-", CORE.segs, 0);
+    core.outer.classList.add("eq-coin--core");
+    sys.appendChild(core.outer);
+    coins.push({
+      el: core.outer, body: core.body, k: CORE.k, spec: CORE, size: CORE.size,
+      ring: null, theta0: 0, isCore: true
+    });
 
-      var coin = {
-        el: outer, body: body, k: kind, L: L,
-        /* Filled by `layoutScene`, which is the only thing that knows
-           how big the scene is and therefore where this coin's candle
-           is: `mark` (its place in the series), `z`, and `k3` (the
-           projection factor at that depth). */
-        mark: null, z: 0, k3: 1,
-        /* Degrees. `spin` is the continuous turn about Y and `rate` its
-           speed in deg/sec. `tumb` is the angle about X, made of `rock`
-           (an oscillation around the resting angle) plus `toff`
-           (whatever the reader last threw, decaying back to zero).
-           `vel`/`tvel` are the momentum from a throw. */
-        spin: L.at, swing: L.at, yoff: 0, vel: 0,
-        /* The signal's jump: `hop` is {t, sign} while one is running and
-           `hopCyc` the last cycle that triggered one. `ax`/`ay` are where
-           the coin sits in tape coordinates (set by `layoutScene`). */
-        hop: null, hopCyc: -1, ax: 0, ay: 0,
-        tumb: L.ax, rock: L.ax, toff: 0, tvel: 0,
-        lift: 0, tlift: 0,
-        drag: null
-      };
-      attachCoinDrag(coin);
-      coins.push(coin);
+    var delay = 260;
+    for (i = 0; i < ORBITS.length; i++) {
+      var o = ORBITS[i];
+      for (var j = 0; j < o.coins.length; j++) {
+        var spec = o.coins[j];
+        var made = makeCoinEl(spec.k, uid + i + "-" + j + "-", o.segs, delay);
+        delay += i === 0 ? 110 : 55;
+        sys.appendChild(made.outer);
+        coins.push({
+          el: made.outer, body: made.body, k: spec.k, spec: spec, size: o.size,
+          ring: rings[i], theta0: 0,
+          /* Per-coin variety so the ring never moves in lockstep. */
+          ph: (j * 2.399) % (Math.PI * 2),
+          rate: 38 + ((j * 17) % 5) * 9
+        });
+      }
+    }
+
+    /* One link per exchange, each with a few packets. */
+    var linkEls = [];
+    for (i = 0; i < coins.length; i++) {
+      if (!coins[i].ring || coins[i].ring.o.name !== "venues") continue;
+      var line = svgEl("line", { class: "eq-orbit__link" });
+      links.appendChild(line);
+      var pk = [];
+      for (var q = 0; q < LINK_PACKETS; q++) {
+        var dot = svgEl("circle", { class: "eq-orbit__packet", r: 3 });
+        links.appendChild(dot);
+        pk.push(dot);
+      }
+      linkEls.push({ coin: coins[i], line: line, packets: pk, inbound: linkEls.length % 2 === 0 });
+    }
+
+    for (i = 0; i < coins.length; i++) {
+      var c = coins[i];
+      c.lift = 0; c.tlift = 0; c.flip = null; c.pos = { x: 0, y: 0, z: 0 };
+      attachCoinFlip(c);
     }
 
     mount.appendChild(wrap);
     mount.setAttribute("data-eq-scene-state", "live");
 
     var sc = {
-      mount: mount, wrap: wrap, tape: null, coins: coins,
-      tapeW: 0, tapeH: 0, form: null,
-      px: 0, py: 0, rect: null, visible: false
+      mount: mount, wrap: wrap, sys: sys, links: links, linkEls: linkEls,
+      rings: rings, gyros: gyros, coins: coins,
+      S: 0, w: 0, h: 0, narrow: false,
+      phase: 0, slow: 0, tSlow: 0, leanX: 0, leanY: 0, tLeanX: 0, tLeanY: 0,
+      rect: null, visible: false
     };
     mount.__eqScene = sc;
-    /* Position before the entrance is allowed to start: the coins have
-       to be on their candles in the frame the animation reads its
-       from-state from, or the first one arrives at the wrong place. */
     layoutScene(sc);
+    attachScenePointer(sc);
     if (io) io.observe(mount);
-    /* The class is what starts the entrance, and it is added on the next
-       frame rather than inline: the elements have to be in the document
-       with their from-state applied before the animation is allowed to
-       run, or the first coin jumps straight to its resting place. */
+    /* The class starts the entrance, a frame after the elements are in the
+       document with their from-state applied — or the first coin skips its
+       arrival. */
     requestAnimationFrame(function () {
       requestAnimationFrame(function () { wrap.classList.add("is-in"); });
     });
@@ -1177,6 +835,134 @@
     }
     var i = scenes.indexOf(sc);
     if (i >= 0) scenes.splice(i, 1);
+  }
+
+  function easeInOutCubic(p) {
+    return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  }
+
+  /* One frame of the orbit. Returns true while anything is moving. */
+  function frameScene(sc, tSec, dt, still) {
+    if (!sc.rect) {
+      layoutScene(sc);
+      sc.rect = sc.mount.getBoundingClientRect();
+    }
+    var rect = sc.rect;
+    if (!rect.width || !rect.height) { sc.rect = null; return false; }
+
+    /* Scrolling through the section tips the system over a little, so
+       it keeps moving on a phone where there is no pointer to lean it. */
+    var scrolled = clamp(-rect.top / Math.max(1, rect.height), -0.6, 1.2);
+
+    sc.slow = lerp(sc.slow, sc.tSlow, 0.05);
+    sc.leanX = lerp(sc.leanX, sc.tLeanX, 0.06);
+    sc.leanY = lerp(sc.leanY, sc.tLeanY, 0.06);
+    if (!still) sc.phase += dt * (1 - 0.8 * sc.slow);
+
+    var lx = (sc.leanX - scrolled * 7) * D2R;
+    var ly = sc.leanY * D2R;
+    sc.sys.style.transform =
+      "rotateX(" + (lx / D2R).toFixed(2) + "deg) rotateY(" + sc.leanY.toFixed(2) + "deg)";
+
+    /* Gyroscope rings around the core: two great circles turning on
+       different axes. Time is the orbit phase, so they slow with it. */
+    var gp = still ? 0.6 : sc.phase;
+    sc.gyros[0].style.transform = "rotateY(" + (gp * 34).toFixed(1) + "deg) rotateX(62deg)";
+    sc.gyros[1].style.transform = "rotateX(" + (gp * -27).toFixed(1) + "deg) rotateY(58deg)";
+
+    var P = PERSP, cx = sc.w * ORIGIN.x, cy = sc.h * ORIGIN.y;
+    function project(p) {
+      /* The system's lean, then the scene's perspective about its centre. */
+      var w = rotX(rotY(p, ly), lx);
+      var k = P / (P - w.z);
+      return { x: cx + w.x * k, y: cy + w.y * k, z: w.z, k: k };
+    }
+
+    var core = null;
+    for (var i = 0; i < sc.coins.length; i++) {
+      var coin = sc.coins[i];
+      if (coin.hidden) continue;
+      var L = coin;
+      var pos, spin, tilt;
+
+      if (coin.isCore) {
+        core = coin;
+        pos = { x: 0, y: 0, z: 0 };
+        spin = still ? -14 : Math.sin(tSec * 0.35) * 24 - 6;
+        tilt = still ? 6 : 6 + Math.sin(tSec * 0.27 + 1.1) * 7;
+      } else {
+        var o = coin.ring.o;
+        var theta = coin.theta0 + (still ? 0 : sc.phase * o.speed);
+        pos = orbitPoint(o, coin.ring.R, theta);
+        if (o.face === "swing") {
+          /* Exchanges keep their names turned to the reader. */
+          spin = still ? 0 : Math.sin(tSec * 0.5 + L.ph) * 28;
+          tilt = -8 + (still ? 0 : Math.sin(tSec * 0.4 + L.ph) * 6);
+        } else {
+          /* Pairs spin freely as they travel. */
+          spin = still ? L.ph / D2R : (L.ph / D2R + tSec * L.rate);
+          tilt = 10 + (still ? 0 : Math.sin(tSec * 0.6 + L.ph) * 12);
+        }
+      }
+      coin.pos = pos;
+
+      if (coin.flip) {
+        var fp = (tSec - coin.flip.t) / 0.9;
+        if (fp >= 1 || still) coin.flip = null;
+        else spin += 360 * easeInOutCubic(fp) * coin.flip.sign;
+      }
+      coin.lift = lerp(coin.lift, coin.tlift, 0.12);
+
+      coin.el.style.transform =
+        "translate3d(" + pos.x.toFixed(1) + "px," + pos.y.toFixed(1) + "px," + pos.z.toFixed(1) + "px)";
+      var b = coin.body.style;
+      b.setProperty("--eq-spec", (-Math.sin(spin * D2R) * 24).toFixed(1) + "%");
+      b.setProperty("--eq-spin", spin.toFixed(2) + "deg");
+      b.setProperty("--eq-tiltx", tilt.toFixed(2) + "deg");
+      coin.el.style.setProperty("--eq-lift", coin.lift.toFixed(3));
+      /* Depth cue: the far side of an orbit is darker. Applied as a
+         brightness filter on the faces (see eq-fx.css), and only written
+         when it moves enough to see, since each write repaints. */
+      var dim = coin.isCore ? 1 : clamp(0.78 + pos.z / (sc.S || 1) * 0.9, 0.5, 1.08);
+      if (Math.abs(dim - (coin.dim || 0)) > 0.02) {
+        coin.dim = dim;
+        coin.el.style.setProperty("--eq-dim", dim.toFixed(2));
+      }
+    }
+
+    /* Links and packets, in screen space. Depth fades them: a link to an
+       exchange on the far side of the orbit is dimmer than one on the near
+       side, which is most of what makes the overlay read as 3D. */
+    var c0 = project({ x: 0, y: 0, z: 0 });
+    for (var j = 0; j < sc.linkEls.length; j++) {
+      var le = sc.linkEls[j];
+      var q = project(le.coin.pos);
+      var depth = clamp(0.55 + le.coin.pos.z / (sc.S || 1) * 1.1, 0.18, 1);
+      le.line.setAttribute("x1", c0.x.toFixed(1));
+      le.line.setAttribute("y1", c0.y.toFixed(1));
+      le.line.setAttribute("x2", q.x.toFixed(1));
+      le.line.setAttribute("y2", q.y.toFixed(1));
+      le.line.style.opacity = depth.toFixed(3);
+      for (var n = 0; n < le.packets.length; n++) {
+        var dot = le.packets[n];
+        if (still) { dot.style.opacity = "0"; continue; }
+        var u = (sc.phase * 0.55 + n / le.packets.length + j * 0.23) % 1;
+        if (!le.inbound) u = 1 - u;
+        /* Start a little outside the core and stop at the coin's edge. */
+        var e = 0.14 + u * 0.72;
+        dot.setAttribute("cx", (c0.x + (q.x - c0.x) * e).toFixed(1));
+        dot.setAttribute("cy", (c0.y + (q.y - c0.y) * e).toFixed(1));
+        dot.style.opacity = (depth * Math.sin(Math.PI * u)).toFixed(3);
+      }
+    }
+
+    if (still) {
+      for (var m = 0; m < sc.coins.length; m++) {
+        if (sc.coins[m].flip || Math.abs(sc.coins[m].lift - sc.coins[m].tlift) > 0.004) return true;
+      }
+      return Math.abs(sc.leanX - sc.tLeanX) > 0.02 || Math.abs(sc.leanY - sc.tLeanY) > 0.02;
+    }
+    return true;
   }
 
   /* ==================================================================
@@ -1362,138 +1148,7 @@
         disposeScene(sc); i--; continue;
       }
       if (!sc.visible) continue;
-
-      /* A dropped rect means the viewport changed, and the whole
-         arrangement is derived from the size of the scene box — where
-         each candle falls, and therefore where each coin has to be put
-         for the projection to land it on one. So a relayout is not an
-         optimisation here, it is the only thing keeping the coins on
-         the tape. */
-      if (!sc.rect) {
-        layoutScene(sc);
-        sc.rect = sc.mount.getBoundingClientRect();
-      }
-      var rect = sc.rect;
-      if (!rect.width || !rect.height) { sc.rect = null; continue; }
-
-      /* The opening art is intentionally static with respect to the
-         mouse. It frames the product instead of behaving like a cursor
-         toy — and it is a chart now, which is a thing you read, not a
-         thing that follows you around. */
-      var scrolled = clamp(-rect.top / Math.max(1, rect.height), -0.4, 1.2);
-
-      runSignal(sc, tSec, dt, still);
-
-      for (var c = 0; c < sc.coins.length; c++) {
-        var coin = sc.coins[c];
-        var L = coin.L;
-        if (!coin.mark) continue;
-
-        /* Breathing, not orbiting. The coin holds its close and moves a
-           little around it — a sway across, a heave up and down and a
-           slow swing in depth, all on non-commensurate periods so the
-           row never falls into step. The amplitudes are in FINAL screen
-           pixels, so they are divided by the projection factor at this
-           coin's depth; without that the far coins drift visibly less
-           than the near ones and the row shears. */
-        var sway = 0, heave = 0, push = 0;
-        if (!still) {
-          sway  = Math.sin(tSec * L.ws + L.ph) * L.sway;
-          heave = Math.sin(tSec * L.wh + L.ph * 1.7) * L.heave;
-          push  = Math.sin(tSec * L.wp + L.ph * 0.6) * L.push;
-        }
-
-        var x = sway / coin.k3;
-        /* Scroll parallax: as the section leaves, the near coins ride up
-           faster than the far ones, so the depth stays legible on a
-           phone where there is no pointer to show it with. */
-        /* The signal's jump: a ballistic arc up and toward the viewer,
-           with one full turn over the same second, eased so it leaves
-           and lands slowly and turns fastest at the top. */
-        var hopY = 0, hopZ = 0, hopK = 0, hopSpin = 0, hopTumb = 0;
-        if (coin.hop) {
-          var hp = (tSec - coin.hop.t) / SIGNAL.hop;
-          if (hp >= 1 || coin.drag || still) {
-            coin.hop = null;
-          } else {
-            var arc = 4 * hp * (1 - hp);
-            hopY = arc * coin.mark.w * (coin.k === "chart" ? 0.62 : 0.46);
-            hopZ = arc * 70;
-            hopK = arc;
-            var turn = 360 * easeInOutCubic(hp) * coin.hop.sign;
-            if (FLIP_AXIS[coin.k] === "x") hopTumb = turn; else hopSpin = turn;
-          }
-        }
-        var y = (heave - hopY - scrolled * coin.k3 * 70) / coin.k3;
-        /* The coin's real depth in the shared space. `layoutScene` has
-           already divided its position and size by the projection factor
-           at this z, so applying it here is what puts the coin back
-           exactly on its candle — at the size the composition asked for,
-           in front of everything further away. Leaving it out (or having
-           a stylesheet reset this transform) leaves the compensation
-           applied with nothing to compensate for, and the whole row
-           slides toward the vanishing point. */
-        var z = coin.z + push + hopZ;
-
-        coin.el.style.transform =
-          "translate3d(" + x.toFixed(1) + "px," + y.toFixed(1) + "px," + z.toFixed(1) + "px)";
-
-        /* Rotation. The two axes are deliberately different KINDS of
-           motion, not just different rates: Y spins continuously, which
-           is the coin-like one and what carries the face round through
-           edge-on twice a revolution to show the milled rim off; X only
-           rocks around the resting angle, which keeps every coin
-           readable as itself.
-
-           A throw adds a decaying offset on top of both, so the reader
-           can always override the idle motion and it always settles. */
-        if (!coin.drag) {
-          if (!still) {
-            /* Both axes are the same shape now: a resting oscillation
-               plus whatever the reader last threw, decaying back into
-               it. The throw is what still lets a coin turn all the way
-               over; the swing is what it always comes home to. */
-            coin.swing = L.at + Math.sin(tSec * L.wy + L.ph) * L.yaw;
-            coin.spin = coin.swing + coin.yoff;
-            coin.yoff += coin.vel;
-            coin.yoff *= 0.965;
-
-            coin.rock = L.ax + Math.sin(tSec * L.wt + L.ph * 1.3) * L.rock;
-            coin.tumb = coin.rock + coin.toff;
-            coin.toff += coin.tvel;
-            coin.toff *= 0.94;
-          }
-          coin.vel *= 0.955;
-          coin.tvel *= 0.955;
-          if (Math.abs(coin.vel) < 0.02) coin.vel = 0;
-          if (Math.abs(coin.tvel) < 0.02) coin.tvel = 0;
-          if (Math.abs(coin.yoff) < 0.05) coin.yoff = 0;
-          if (Math.abs(coin.toff) < 0.05) coin.toff = 0;
-        }
-
-        coin.lift = lerp(coin.lift, coin.tlift, 0.12);
-
-        /* Rotation-aware specular. The face carries a fixed anisotropic
-           streak that turns with the metal; this layer is the reflection
-           of the key, and a reflection must NOT turn with the surface.
-           Offsetting it by -sin(spin) walks it back across the disc as
-           the coin rotates, which keeps it pinned to the direction in
-           `KEY` — the same direction the rim, the lip and the tape are
-           all lit from. */
-        var b = coin.body.style;
-        b.setProperty("--eq-spec",
-          (-Math.sin((coin.spin + hopSpin) * Math.PI / 180) * 24).toFixed(1) + "%");
-        b.setProperty("--eq-spin", (coin.spin + hopSpin).toFixed(2) + "deg");
-        b.setProperty("--eq-tiltx", (coin.tumb + hopTumb).toFixed(2) + "deg");
-        /* `--eq-lift` goes on the OUTER element, not the body: custom
-           properties inherit downward only, and the contact shadow is
-           drawn by `.eq-coin::after`, which is a sibling context to the
-           body rather than a descendant of it. */
-        coin.el.style.setProperty("--eq-lift", Math.max(coin.lift, hopK * 0.8).toFixed(3));
-
-        if (!still) busy = true;
-        else if (coin.drag || Math.abs(coin.lift - coin.tlift) > 0.004) busy = true;
-      }
+      if (frameScene(sc, tSec, dt, still)) busy = true;
     }
 
     /* --- spotlights --- */

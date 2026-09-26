@@ -40,8 +40,9 @@
 /* =====================================================================
    1. The opening scene
    ---------------------------------------------------------------------
-   A price series, with five coins plotted on it as its marks. The
-   runtime builds the tape and the coins; this owns the staging.
+   An orbital system: exchanges and pairs circling the EQ chip. The
+   runtime builds the rings, the links and the coins; this owns the
+   staging.
 
    Three nested elements per coin, one transform each — depth and drift
    on the outer (written by the loop), entrance on the middle, rotation
@@ -81,117 +82,8 @@
    faces at the bottom of the chain instead of to the coin. */
 .eq-scene {
   perspective: 1150px;
-  perspective-origin: 64% 42%;
+  perspective-origin: 50% 50%;
   transform-style: preserve-3d;
-}
-
-/* -- The tape --------------------------------------------------------------
-   The price series the coins are plotted on. Built in JS at the pixel
-   size of the scene, pushed to the back of the 3D space and pre-scaled
-   by exactly what the projection is about to take off it, so one SVG
-   unit is one screen pixel and the coins can be placed on its candles
-   by inverting the same projection.
-
-   It is a SIBLING of the coins, not an ancestor, so the `opacity` here
-   is safe — the flattening rule above applies to the chain between
-   `.eq-scene` and `.eq-coin__body`, and nothing in it. */
-.eq-scene__tape {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 1.8s var(--eq-fx-ease) 120ms;
-}
-
-.eq-scene.is-in .eq-scene__tape {
-  opacity: 1;
-}
-
-/* Levels, not a grid. Drawn only where the series actually turns. */
-.eq-tape__grid line {
-  stroke: rgba(148, 178, 214, 0.13);
-  stroke-width: 1;
-}
-
-/* The last close. Every trading screen has this line. */
-.eq-tape__last {
-  stroke: rgba(141, 227, 187, 0.28);
-  stroke-width: 1;
-  stroke-dasharray: 2 7;
-}
-
-/* Candles. Low enough that the tape stays the ground the coins sit on
-   rather than a second subject competing with them — the wicks carry a
-   touch more so the series keeps its rhythm at this opacity.
-   The alpha is in `fill-opacity`/`stroke-opacity` rather than in the
-   colour so the signal pulse can raise it per candle from the runtime
-   (an inline style beats these rules) without the ceiling an rgba alpha
-   would put on it. */
-.eq-tape__up rect   { fill: #5fe3b4; fill-opacity: 0.30; }
-.eq-tape__up line   { stroke: #5fe3b4; stroke-opacity: 0.42; stroke-width: 1.2; }
-.eq-tape__dn rect   { fill: #ff6b81; fill-opacity: 0.26; }
-.eq-tape__dn line   { stroke: #ff6b81; stroke-opacity: 0.38; stroke-width: 1.2; }
-
-/* -- The signal ------------------------------------------------------------
-   The price line through every close, the pulse that runs it, and the
-   ripples the coins leave when the pulse reaches them. Everything here
-   lives in the tape, behind every coin. */
-.eq-tape__line {
-  fill: none;
-  stroke: rgba(141, 227, 187, 0.16);
-  stroke-width: 1.2;
-  stroke-linejoin: round;
-}
-
-.eq-tape__pulse {
-  fill: none;
-  stroke: #8de3bb;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 0 99999;
-  opacity: 0;
-}
-
-.eq-tape__head {
-  fill: #eafff5;
-  opacity: 0;
-}
-
-.eq-tape__halo {
-  fill: rgba(141, 227, 187, 0.22);
-  opacity: 0;
-}
-
-.eq-tape__ring {
-  fill: none;
-  stroke: rgba(200, 216, 226, 0.55);
-  stroke-width: 1.4;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: eq-ring 1300ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.eq-tape__ring--mint {
-  stroke: rgba(141, 227, 187, 0.8);
-  stroke-width: 2;
-  animation-duration: 1700ms;
-}
-
-@keyframes eq-ring {
-  from { transform: scale(0.55); opacity: 1; }
-  to   { transform: scale(2.6); opacity: 0; }
-}
-
-/* The EQ chip's answer: the last-price line brightens for a beat. */
-.eq-tape__last.is-flash {
-  animation: eq-last-flash 1400ms ease-out;
-}
-
-@keyframes eq-last-flash {
-  0%   { stroke: rgba(141, 227, 187, 0.95); stroke-width: 1.8; }
-  100% { stroke: rgba(141, 227, 187, 0.28); stroke-width: 1; }
 }
 
 /* -- Coins -----------------------------------------------------------------
@@ -204,9 +96,9 @@
    below was silently dead, because an inline custom property beats any
    stylesheet rule that is not `!important`; the fix then was to move
    layout into CSS. It cannot live here now: the correct CSS position of
-   a coin depends on its depth in the shared perspective and on the size
-   of the scene box, and CSS cannot invert a projection. So JS owns
-   layout completely — breakpoints included, as `FORMATIONS` — and
+   a coin depends on its place on its orbit and on the size of the scene
+   box, which CSS cannot compute. So JS owns layout completely —
+   breakpoints included, in `layoutScene` — and
    re-runs on resize. One owner either way; the bug was ever having two.
 
    What is still CSS is everything about the coin as an OBJECT: its
@@ -335,58 +227,113 @@
   }
 }
 
-/* Depth of field, applied to the faces — the bottom of the 3D chain —
-   because a filter anywhere above them would flatten the whole coin. */
-.eq-coin--eth .eq-coin__face,
-.eq-coin--usdc .eq-coin__face {
-  filter: blur(0.4px);
-  opacity: 0.9;
+/* -- The orbit ------------------------------------------------------------
+   The system (`.eq-orbit`) is the one element the pointer leans, so it
+   must keep `preserve-3d` and take nothing that flattens (opacity,
+   filter, overflow). The rings, the gyros and the glow are its children
+   but not ancestors of any coin, so they may fade in. Ring sizes and the
+   system's lean are written by the runtime. */
+.eq-orbit {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
 }
 
-/* The chip nearest the viewer used to carry a mint glow. It is gone: a
-   `box-shadow` on a face that turns edge-on stops being a halo around a
-   disc and becomes a bright bar hanging in the air, and with a real key
-   light on the scene an object that emits its own light is the one thing
-   in the picture that does not belong to it. The chip earns its place by
-   being the nearest and last mark in the series instead. */
-
-/* The shadow the coin throws onto the tape behind it. Drawn as a
-   separate flat disc rather than as a `drop-shadow` filter, which would
-   flatten the solid, and not tumbled with the coin, which a shadow never
-   does.
-
-   It used to be an ellipse raked to the floor at 74°, which is what you
-   draw for an object standing ON something. Nothing here stands on
-   anything — these are marks plotted in front of a chart — so it is a
-   disc now, offset down and to the right by the same key direction every
-   gradient on the coin is built from. Offset in the wrong direction and
-   the whole scene quietly stops agreeing about where the light is. */
-.eq-coin::after {
-  content: "";
+.eq-orbit__ring {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 112%;
-  height: 112%;
-  transform: translate3d(-50%, -50%, -150px) translate3d(15%, 17%, 0);
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0.28) 58%, transparent 78%);
-  opacity: calc(0.6 + var(--eq-lift, 0) * 0.25);
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s var(--eq-fx-ease);
 }
 
-/* -- Narrow viewports -------------------------------------------------------
-   The layout gives the copy the full width below 992px, so the scene has to
-   get out from behind the text rather than just shrink. It moves to the
-   bottom band of the section (which `.eq-open` reserves padding for) and
-   drops the two coins that were furthest back — at this size they were
-   3 mm of blurred colour and read as dirt on the screen. */
-@media (max-width: 991px) {
-  .eq-scene {
-    top: auto;
-    height: clamp(15rem, 42vw, 21rem);
-    bottom: 0.5rem;
-  }
+.eq-orbit__ring--venues {
+  border: 1px solid rgba(141, 227, 187, 0.24);
+  box-shadow: 0 0 22px rgba(141, 227, 187, 0.06), inset 0 0 22px rgba(141, 227, 187, 0.05);
+}
+
+.eq-orbit__ring--pairs {
+  border: 1px dashed rgba(148, 178, 214, 0.20);
+}
+
+.eq-scene.is-in .eq-orbit__ring {
+  opacity: 1;
+}
+
+/* Two great circles around the core, turned by the runtime on different
+   axes. Thin enough to read as instrument wire, not as a second object. */
+.eq-orbit__gyro {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  border: 1.5px solid rgba(141, 227, 187, 0.32);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s var(--eq-fx-ease) 600ms;
+}
+
+.eq-orbit__gyro--1 {
+  border-color: rgba(151, 187, 255, 0.24);
+}
+
+.eq-scene.is-in .eq-orbit__gyro {
+  opacity: 1;
+}
+
+/* The core's field: pushed behind the chip so the chip sits in it. */
+.eq-orbit__glow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side,
+    rgba(95, 207, 164, 0.20), rgba(95, 207, 164, 0.07) 55%, transparent 100%);
+  transform: translate3d(-50%, -50%, -80px);
+  animation: eq-core-breathe 5.5s ease-in-out infinite;
+}
+
+@keyframes eq-core-breathe {
+  0%, 100% { transform: translate3d(-50%, -50%, -80px) scale(1); opacity: 0.85; }
+  50%      { transform: translate3d(-50%, -50%, -80px) scale(1.12); opacity: 1; }
+}
+
+/* Links from the core to each exchange, and the packets on them. The
+   overlay sits flat in the scene's z = 0 plane; see `makeScene`. */
+.eq-orbit__links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.6s var(--eq-fx-ease) 900ms;
+}
+
+.eq-scene.is-in .eq-orbit__links {
+  opacity: 1;
+}
+
+.eq-orbit__link {
+  stroke: rgba(141, 227, 187, 0.42);
+  stroke-width: 1.2;
+  stroke-dasharray: 2 5;
+}
+
+/* Depth cue written by the runtime. On the faces, the bottom of the 3D
+   chain, because a filter any higher would flatten the coin. */
+.eq-scene--orbit .eq-coin__face {
+  filter: brightness(var(--eq-dim, 1));
+}
+
+.eq-orbit__packet {
+  fill: #c6f7e2;
 }
 
 /* =====================================================================
@@ -967,13 +914,10 @@
     animation: none;
   }
 
-  /* `.eq-coin` is deliberately NOT reset either. Its transform carries
-     the coin's DEPTH, and the position and size the runtime wrote are
-     the inverse of the projection at that depth — so blanking the
-     transform here does not stop motion, it slides the coin off its
-     candle toward the vanishing point and shrinks the row. The runtime
-     pins the drift terms to zero under this preference; the depth is
-     composition, not motion, and it stays. */
+  /* `.eq-coin` is deliberately NOT reset either. Its transform is the
+     coin's place on its orbit — blanking it would stack every coin on
+     the core. The runtime freezes the orbit under this preference
+     instead; the arrangement is composition, not motion, and it stays. */
 
   /* `.eq-coin__body` is deliberately NOT reset. It carries the coin's
      resting angle and its perspective, so zeroing it here would flatten

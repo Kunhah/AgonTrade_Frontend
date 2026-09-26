@@ -89,6 +89,7 @@ mod lang_redirect;
 mod local_gateway;
 mod marketing_links;
 mod marketplace;
+mod mcp;
 mod mercadopago_payment;
 #[allow(dead_code)]
 mod mexc_connect;
@@ -811,73 +812,87 @@ async fn run() {
             marketplace: marketplace_service.clone(),
         }))
         .await;
-    tokio::spawn(crypto_service.clone().run_confirmation_worker());
-    // One-time crypto payments don't auto-renew; this sweep downgrades lapsed
-    // crypto tiers to free so a single payment can't grant access forever.
-    tokio::spawn(crypto_service.clone().run_tier_expiry_worker());
-    // Dunning: downgrade Stripe subscriptions whose grace window lapsed after a
-    // failed renewal (set by the invoice.payment_failed webhook).
-    tokio::spawn(crypto_service.clone().run_dunning_worker());
+    // Every instance of this server runs the same workers against the same
+    // Postgres/Valkey, so a second deployment (the rebranded site) would send
+    // every email, alert and digest twice and race the billing sweeps. Exactly
+    // one instance per database should leave this on.
+    let background_workers_enabled = std::env::var("BACKGROUND_WORKERS_ENABLED")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(true);
+    if !background_workers_enabled {
+        println!("⏸️  BACKGROUND_WORKERS_ENABLED=false: billing and notification workers are not started");
+    }
+    if background_workers_enabled {
+        tokio::spawn(crypto_service.clone().run_confirmation_worker());
+        // One-time crypto payments don't auto-renew; this sweep downgrades lapsed
+        // crypto tiers to free so a single payment can't grant access forever.
+        tokio::spawn(crypto_service.clone().run_tier_expiry_worker());
+        // Dunning: downgrade Stripe subscriptions whose grace window lapsed after a
+        // failed renewal (set by the invoice.payment_failed webhook).
+        tokio::spawn(crypto_service.clone().run_dunning_worker());
+    }
 
     let wallet_service = Arc::new(WalletService::new_from_env().await);
     let featured_leaders_service = Arc::new(FeaturedLeadersService::new_from_env().await);
-    tokio::spawn(
-        notification_service
-            .clone()
-            .run_trial_nudge_worker(email_service.clone()),
-    );
-    let bot_event_stream_enabled = std::env::var("BOT_EVENT_STREAM_ENABLED")
-        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        .unwrap_or(true);
-    let bot_event_polling_fallback = std::env::var("BOT_EVENT_DB_POLLING_FALLBACK")
-        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
-    if bot_event_stream_enabled {
-        match event_bus::EventBus::from_env() {
-            Ok(event_bus) => {
-                tokio::spawn(
-                    notification_service
-                        .clone()
-                        .run_bot_event_stream_worker(event_bus, email_service.clone()),
-                );
-            }
-            Err(err) => {
-                tracing::warn!("bot event stream disabled: {}", err);
-            }
-        }
-    }
-    if bot_event_polling_fallback || !bot_event_stream_enabled {
+    if background_workers_enabled {
         tokio::spawn(
             notification_service
                 .clone()
-                .run_bot_event_worker(email_service.clone()),
+                .run_trial_nudge_worker(email_service.clone()),
+        );
+        let bot_event_stream_enabled = std::env::var("BOT_EVENT_STREAM_ENABLED")
+            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+            .unwrap_or(true);
+        let bot_event_polling_fallback = std::env::var("BOT_EVENT_DB_POLLING_FALLBACK")
+            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if bot_event_stream_enabled {
+            match event_bus::EventBus::from_env() {
+                Ok(event_bus) => {
+                    tokio::spawn(
+                        notification_service
+                            .clone()
+                            .run_bot_event_stream_worker(event_bus, email_service.clone()),
+                    );
+                }
+                Err(err) => {
+                    tracing::warn!("bot event stream disabled: {}", err);
+                }
+            }
+        }
+        if bot_event_polling_fallback || !bot_event_stream_enabled {
+            tokio::spawn(
+                notification_service
+                    .clone()
+                    .run_bot_event_worker(email_service.clone()),
+            );
+        }
+        // User-defined price alerts: poll the spot book and fire on crossings.
+        tokio::spawn(
+            notification_service
+                .clone()
+                .run_price_alert_worker(email_service.clone()),
+        );
+        // Scheduled daily/weekly performance report digests.
+        tokio::spawn(
+            notification_service
+                .clone()
+                .run_report_worker(email_service.clone()),
+        );
+        // Free, opt-in market-intelligence briefs and notable-condition alerts for
+        // Telegram and Discord subscribers.
+        tokio::spawn(
+            notification_service
+                .clone()
+                .run_market_intelligence_worker(email_service.clone()),
+        );
+        // Realized-equity drawdown / risk warnings.
+        tokio::spawn(
+            notification_service
+                .clone()
+                .run_drawdown_worker(email_service.clone()),
         );
     }
-    // User-defined price alerts: poll the spot book and fire on crossings.
-    tokio::spawn(
-        notification_service
-            .clone()
-            .run_price_alert_worker(email_service.clone()),
-    );
-    // Scheduled daily/weekly performance report digests.
-    tokio::spawn(
-        notification_service
-            .clone()
-            .run_report_worker(email_service.clone()),
-    );
-    // Free, opt-in market-intelligence briefs and notable-condition alerts for
-    // Telegram and Discord subscribers.
-    tokio::spawn(
-        notification_service
-            .clone()
-            .run_market_intelligence_worker(email_service.clone()),
-    );
-    // Realized-equity drawdown / risk warnings.
-    tokio::spawn(
-        notification_service
-            .clone()
-            .run_drawdown_worker(email_service.clone()),
-    );
 
     // ServeDir points to the Dioxus build output folder.
     // Local builds write to EpochalQuant_Frontend/web-dist; Docker can override via WEB_DIST_DIR.
@@ -1951,9 +1966,22 @@ async fn run() {
         .route("/api/tiers", get(proxy_public_tiers))
         .route("/api/tiers/free", get(proxy_public_tiers_free))
         .route("/api/tier/usage", get(proxy_tier_usage))
+        // Agent onboarding: an AI agent told "read <site>/SKILL.md" learns
+        // how to get a key and call the product APIs below.
+        .route("/SKILL.md", get(serve_agent_skill))
+        .route("/skill.md", get(serve_agent_skill))
+        // Remote MCP server over the same product APIs (see mcp.rs).
+        .route("/mcp", post(mcp::post_handler).get(mcp::get_handler))
         // Productized APIs (catalog + sales controls + dual auth runtime routes)
         .route("/api/products/catalog", get(proxy_products_catalog))
-        .route("/api/products/keys", post(proxy_products_create_key))
+        .route(
+            "/api/products/keys",
+            post(proxy_products_create_key).get(proxy_products_list_keys),
+        )
+        .route(
+            "/api/products/keys/{key_id}",
+            delete(proxy_products_revoke_key),
+        )
         .route("/api/products/credits", get(proxy_products_get_credits))
         .route(
             "/api/products/credits/purchase",
@@ -2148,27 +2176,8 @@ async fn run() {
         //     Coinbase/Bitstamp WebSockets it falls back through), and GTM/GA4
         //     beacons.
         //   - frame-src allows the GTM <noscript> fallback iframe.
-        .layer(SetResponseHeaderLayer::overriding(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(
-                "default-src 'self'; \
-                 script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com https://challenges.cloudflare.com https://static.cloudflareinsights.com; \
-                 style-src 'self' 'unsafe-inline'; \
-                 img-src 'self' data: https:; \
-                 font-src 'self'; \
-                 connect-src 'self' https://api.binance.com wss://stream.binance.com \
-                 wss://ws.kraken.com wss://ws-feed.exchange.coinbase.com wss://ws.bitstamp.net \
-                 https://www.googletagmanager.com https://www.google-analytics.com \
-                 https://*.google-analytics.com https://*.analytics.google.com \
-                 https://challenges.cloudflare.com https://cloudflareinsights.com; \
-                 object-src 'none'; \
-                 base-uri 'self'; \
-                 form-action 'self'; \
-                 frame-src https://www.googletagmanager.com https://challenges.cloudflare.com; \
-                 frame-ancestors 'none'; \
-                 upgrade-insecure-requests",
-            ),
-        ))
+        //   - upgrade-insecure-requests only over HTTPS; see content_security_policy.
+        .layer(middleware::from_fn(content_security_policy))
         // HSTS is ignored by browsers over plain HTTP and for localhost, so it is
         // safe to send unconditionally; it only takes effect on the HTTPS origin.
         .layer(SetResponseHeaderLayer::overriding(
@@ -8141,6 +8150,29 @@ async fn proxy_tier_usage(
 }
 
 // Productized APIs
+/// Embedded at compile time from `backend/agent/`, which the Docker build has
+/// already rebranded, so each brand's binary carries its own name.
+const AGENT_SKILL_MD: &str = include_str!("../agent/SKILL.md");
+
+async fn serve_agent_skill() -> Response {
+    let base_url = std::env::var("APP_BASE_URL")
+        .ok()
+        .map(|v| v.trim().trim_end_matches('/').to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "http://localhost:5000".to_string());
+    (
+        [
+            (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
+            // Short cache: agents re-read this file, and it changes with the API.
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        AGENT_SKILL_MD
+            .replace("{{BASE_URL}}", &base_url)
+            .replace("{{MCP_NAME}}", &mcp::server_slug()),
+    )
+        .into_response()
+}
+
 async fn proxy_products_catalog(
     Extension(api_client): Extension<Arc<ApiClient>>,
 ) -> Result<Json<Value>, StatusCode> {
@@ -8162,6 +8194,38 @@ async fn proxy_products_create_key(
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_products_list_keys(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.get_json(&token, "/api/products/keys").await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_products_list_keys", &e),
+    }
+}
+
+async fn proxy_products_revoke_key(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(key_id): Path<Uuid>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .delete_json(&token, &format!("/api/products/keys/{}", key_id))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_products_revoke_key", &e),
+    }
 }
 
 async fn proxy_products_get_credits(
@@ -8214,7 +8278,7 @@ async fn proxy_products_dex_solana_quote(
 async fn proxy_products_portfolio_summary(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_get_dual_auth(api_client, headers, "/api/products/portfolio/summary").await
 }
 
@@ -8244,7 +8308,7 @@ async fn proxy_products_research_monte_carlo_get(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_get_dual_auth(
         api_client,
         headers,
@@ -8257,7 +8321,7 @@ async fn proxy_products_research_monte_carlo_list_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Path(bot_id): Path<Uuid>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_get_dual_auth(
         api_client,
         headers,
@@ -8284,7 +8348,7 @@ async fn proxy_products_research_backtests_get(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_get_dual_auth(
         api_client,
         headers,
@@ -8297,7 +8361,7 @@ async fn proxy_products_research_backtests_list_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Path(bot_id): Path<Uuid>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_get_dual_auth(
         api_client,
         headers,
@@ -8310,26 +8374,30 @@ async fn proxy_product_get_dual_auth(
     api_client: Arc<ApiClient>,
     headers: HeaderMap,
     path: &str,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
+    // Pass the upstream status through (401 bad key, 403 wrong permission,
+    // 404 unknown id) rather than flattening it to 500: API-key callers are
+    // usually agents that decide what to do next from the status code.
     if let Some(api_key) = extract_api_key(&headers) {
-        return api_client
-            .get_json_with_api_key(&api_key, path)
-            .await
-            .map(Json)
-            .map_err(|e| {
-                tracing::error!(path = %path, auth = "api_key", error = %e, "proxy_product_get_dual_auth: bot service GET failed");
-                StatusCode::INTERNAL_SERVER_ERROR
-            });
+        return match api_client.get_json_with_api_key(&api_key, path).await {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => passthrough_upstream_error(
+                &format!("proxy_product_get_dual_auth[api_key,{}]", path),
+                &e,
+            ),
+        };
     }
-    let token = extract_auth_token(&headers)?;
-    api_client
-        .get_json(&token, path)
-        .await
-        .map(Json)
-        .map_err(|e| {
-            tracing::error!(path = %path, auth = "bearer", error = %e, "proxy_product_get_dual_auth: bot service GET failed");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.get_json(&token, path).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error(
+            &format!("proxy_product_get_dual_auth[bearer,{}]", path),
+            &e,
+        ),
+    }
 }
 
 async fn proxy_product_post_dual_auth(
@@ -8451,6 +8519,52 @@ pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|part| part.trim())
         .find_map(|part| part.strip_prefix(&format!("{name}=")))
         .map(|value| value.to_string())
+}
+
+/// Everything but `upgrade-insecure-requests`, which is decided per request.
+macro_rules! csp_directives {
+    () => {
+        "default-src 'self'; \
+         script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com https://challenges.cloudflare.com https://static.cloudflareinsights.com; \
+         style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data: https:; \
+         font-src 'self'; \
+         connect-src 'self' https://api.binance.com wss://stream.binance.com \
+         wss://ws.kraken.com wss://ws-feed.exchange.coinbase.com wss://ws.bitstamp.net \
+         https://www.googletagmanager.com https://www.google-analytics.com \
+         https://*.google-analytics.com https://*.analytics.google.com \
+         https://challenges.cloudflare.com https://cloudflareinsights.com; \
+         object-src 'none'; \
+         base-uri 'self'; \
+         form-action 'self'; \
+         frame-src https://www.googletagmanager.com https://challenges.cloudflare.com; \
+         frame-ancestors 'none'"
+    };
+}
+
+/// Sets the Content-Security-Policy, adding `upgrade-insecure-requests` only
+/// when the request reached us over HTTPS (Traefik sets X-Forwarded-Proto).
+///
+/// The directive makes the browser rewrite every subresource URL to https://.
+/// On a plain-HTTP origin such as http://<host>:5000 or :8080 there is no TLS
+/// listener, so every stylesheet, script and the wasm failed to load and the
+/// page rendered as bare unstyled HTML.
+async fn content_security_policy(request: Request<Body>, next: Next) -> Response {
+    let over_https = request
+        .headers()
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|proto| proto.eq_ignore_ascii_case("https"));
+    let mut response = next.run(request).await;
+    let policy = if over_https {
+        concat!(csp_directives!(), "; upgrade-insecure-requests")
+    } else {
+        csp_directives!()
+    };
+    response
+        .headers_mut()
+        .insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(policy));
+    response
 }
 
 async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response, StatusCode> {

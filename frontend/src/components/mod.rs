@@ -25,6 +25,7 @@ pub mod metrics_glossary;
 pub mod captcha;
 pub mod sso_login_button;
 pub mod org_api_keys_panel;
+pub mod developer_api_keys_panel;
 pub mod org_branding_panel;
 pub mod org_webhooks_panel;
 pub mod org_saml_panel;
