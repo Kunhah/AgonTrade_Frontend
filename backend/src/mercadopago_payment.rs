@@ -110,7 +110,9 @@ impl MercadoPagoService {
         })?;
         let (_usd_cents, tier_name, tier_number) = get_tier_price(tier_key, billing_period);
         if tier_number <= 0 {
-            return Err(BillingError::bad_request(format!("Invalid tier {tier_key}")));
+            return Err(BillingError::bad_request(format!(
+                "Invalid tier {tier_key}"
+            )));
         }
 
         let external_reference = format!("{email}|{tier_number}|{billing_period}");
@@ -139,12 +141,13 @@ impl MercadoPagoService {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| BillingError::upstream(format!("MercadoPago preference request failed: {e}")))?;
+            .map_err(|e| {
+                BillingError::upstream(format!("MercadoPago preference request failed: {e}"))
+            })?;
         let status = resp.status();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| BillingError::upstream(format!("MercadoPago preference parse failed: {e}")))?;
+        let body: Value = resp.json().await.map_err(|e| {
+            BillingError::upstream(format!("MercadoPago preference parse failed: {e}"))
+        })?;
         if !status.is_success() {
             return Err(BillingError::upstream(format!(
                 "MercadoPago rejected the preference ({status}): {body}"
@@ -179,11 +182,12 @@ impl MercadoPagoService {
             .bearer_auth(&self.access_token)
             .send()
             .await
-            .map_err(|e| BillingError::upstream(format!("MercadoPago payment fetch failed: {e}")))?;
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| BillingError::upstream(format!("MercadoPago payment parse failed: {e}")))?;
+            .map_err(|e| {
+                BillingError::upstream(format!("MercadoPago payment fetch failed: {e}"))
+            })?;
+        let body: Value = resp.json().await.map_err(|e| {
+            BillingError::upstream(format!("MercadoPago payment parse failed: {e}"))
+        })?;
         let status = body
             .get("status")
             .and_then(Value::as_str)
@@ -403,7 +407,9 @@ mod tests {
         let manifest = "id:123456;request-id:req-9;ts:1718000000;";
         let v1 = sign(manifest, secret);
         let header = format!("ts=1718000000,v1={v1}");
-        assert!(verify_mercadopago_signature(&header, "123456", "req-9", secret));
+        assert!(verify_mercadopago_signature(
+            &header, "123456", "req-9", secret
+        ));
     }
 
     #[test]
@@ -412,7 +418,9 @@ mod tests {
         let manifest = "id:123456;request-id:req-9;ts:1718000000;";
         let v1 = sign(manifest, secret);
         let header = format!("ts=1718000000,v1={v1}");
-        assert!(!verify_mercadopago_signature(&header, "999999", "req-9", secret));
+        assert!(!verify_mercadopago_signature(
+            &header, "999999", "req-9", secret
+        ));
     }
 
     #[test]
@@ -421,7 +429,9 @@ mod tests {
         let manifest = "id:abc-def;request-id:req-1;ts:1718000000;";
         let v1 = sign(manifest, secret);
         let header = format!("ts=1718000000,v1={v1}");
-        assert!(verify_mercadopago_signature(&header, "ABC-DEF", "req-1", secret));
+        assert!(verify_mercadopago_signature(
+            &header, "ABC-DEF", "req-1", secret
+        ));
     }
 
     #[test]
@@ -432,7 +442,10 @@ mod tests {
     #[test]
     fn resolves_price_from_env() {
         std::env::set_var("MERCADOPAGO_PRICE_ADVANCED_MONTHLY", "499.00");
-        assert_eq!(resolve_mercadopago_price("advanced", "monthly"), Some(499.00));
+        assert_eq!(
+            resolve_mercadopago_price("advanced", "monthly"),
+            Some(499.00)
+        );
         assert_eq!(resolve_mercadopago_price("advanced", "annual"), None);
         std::env::remove_var("MERCADOPAGO_PRICE_ADVANCED_MONTHLY");
     }

@@ -654,12 +654,14 @@ impl MarketplaceService {
         }
 
         // Revoke the buyer's copy (access is gated on is_active downstream).
-        sqlx::query("UPDATE marketplace_copies SET is_active=false WHERE strategy_id=$1 AND user_id=$2")
-            .bind(strategy_id)
-            .bind(buyer_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| format!("refund: deactivate copy failed: {e}"))?;
+        sqlx::query(
+            "UPDATE marketplace_copies SET is_active=false WHERE strategy_id=$1 AND user_id=$2",
+        )
+        .bind(strategy_id)
+        .bind(buyer_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("refund: deactivate copy failed: {e}"))?;
 
         tx.commit()
             .await
@@ -714,7 +716,10 @@ impl MarketplaceService {
         // Paywall: the executable config is the product. Only the author or a
         // buyer/copier may see it — everyone else gets the public listing
         // (title, performance, price, …) with config_json blanked.
-        if !self.viewer_has_config_access(&strategy, viewer_user_id).await {
+        if !self
+            .viewer_has_config_access(&strategy, viewer_user_id)
+            .await
+        {
             strategy.config_json = String::new();
         }
         Ok(strategy)
@@ -893,7 +898,9 @@ impl MarketplaceService {
         // Paid strategies must go through purchase → payment → complete_purchase.
         // The author can always copy their own listing for free.
         if strategy.price_cents > 0 && strategy.author_id != user_id {
-            return Err("This is a paid strategy — purchase it to add it to your library".to_string());
+            return Err(
+                "This is a paid strategy — purchase it to add it to your library".to_string(),
+            );
         }
 
         let existing =
@@ -1178,12 +1185,16 @@ impl MarketplaceService {
         let hash = Self::config_hash(author_id, config_json);
         match self.get_verification(author_id, &hash).await? {
             Some(v) if matches!(v.verdict.as_str(), "live" | "validated") => Ok(()),
-            Some(_) => Err("This strategy did not pass validation, so it cannot be sold. \
+            Some(_) => Err(
+                "This strategy did not pass validation, so it cannot be sold. \
                  Only strategies verified live or by walk-forward validation may be priced."
-                .to_string()),
-            None => Err("Run validation on this strategy before listing it for sale. \
+                    .to_string(),
+            ),
+            None => Err(
+                "Run validation on this strategy before listing it for sale. \
                  Paid listings require an engine-verified track record."
-                .to_string()),
+                    .to_string(),
+            ),
         }
     }
 
@@ -1347,11 +1358,13 @@ impl MarketplaceService {
         .await
         .map_err(|e| format!("Failed to grant copy: {e}"))?;
 
-        sqlx::query("UPDATE marketplace_strategies SET total_copies = total_copies + 1 WHERE id=$1")
-            .bind(strategy_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| format!("Failed to bump copy count: {e}"))?;
+        sqlx::query(
+            "UPDATE marketplace_strategies SET total_copies = total_copies + 1 WHERE id=$1",
+        )
+        .bind(strategy_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to bump copy count: {e}"))?;
 
         sqlx::query(
             r#"

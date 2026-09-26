@@ -46,6 +46,8 @@ mod tests {
     #[test]
     fn both_surfaces_point_to_kraken() {
         assert!(guide("Acme", Surface::Pro).deep_link.contains("kraken.com"));
-        assert!(guide("Acme", Surface::Classic).deep_link.contains("kraken.com"));
+        assert!(guide("Acme", Surface::Classic)
+            .deep_link
+            .contains("kraken.com"));
     }
 }

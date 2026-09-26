@@ -30,6 +30,9 @@
     18  Forced colors — Windows High Contrast had no baseline at all
     19  Print — nothing styled the printed page, including the routes people
         actually print: research notes, legal pages, statements
+    20  Section grounds and chapter markers — every band varied the page ground
+        by ~1.5 L*, so the landing page scrolled as one undifferentiated dark
+        surface, and every header on it was centred
    ================================================================================ */
 
 /* ================================================================================
@@ -1109,4 +1112,217 @@ pre code,
   @page {
     margin: 18mm 16mm;
   }
+}
+
+/* ================================================================================
+   20  SECTION GROUNDS AND CHAPTER MARKERS
+
+   The page had one ground. Every band varied it by two or three percent of
+   white — measured, `--tape` and `--quiet` differed by about 1.5 L*, which is
+   under the threshold where a boundary reads as a boundary at all. So the
+   landing page scrolled as one continuous dark surface with headings floating
+   on it, and the only thing telling you a new chapter had started was the
+   spacing. That is the specific quality that makes a page look machine-made:
+   not the colours, the absence of decisions about them.
+
+   This gives the bands a real tonal ladder and two genuine hue breaks. The
+   page opens at its darkest, steps up as it argues, turns violet where it
+   asks for money and teal where it asks for the click, and drops back to base
+   for the epilogue. Each band also gets a chapter rule — one hairline in its
+   own accent across the top edge — so the seam between two sections is a line
+   you can see rather than a gradient you cannot.
+
+   These rules sit here rather than in landing.css because they are corrections
+   to that file's grounds, and this is the layer that is allowed to make them.
+   ================================================================================ */
+
+:root {
+  /* The ladder. Steps are ~3-4 L* apart, which is the smallest difference that
+     still reads as a step on a dark screen at typical brightness. */
+  --eq-ground-sunk: #03060b;
+  --eq-ground-base: #05080d;
+  --eq-ground-rise-1: #090f18;
+  --eq-ground-rise-2: #0d1524;
+
+  /* The two hue breaks. Both are held to roughly the same lightness as the
+     ladder steps they sit between, so they read as a change of colour and not
+     as a change of level. */
+  --eq-ground-violet: #15111f;
+  --eq-ground-teal: #06171a;
+
+  /* Chapter accents. One per band, used only for the top rule. */
+  --eq-chapter-neutral: rgba(211, 223, 236, 0.16);
+  --eq-chapter-mint: rgba(63, 207, 155, 0.42);
+  --eq-chapter-blue: rgba(106, 166, 255, 0.38);
+  --eq-chapter-violet: rgba(167, 139, 250, 0.40);
+  --eq-chapter-gold: rgba(208, 176, 106, 0.44);
+}
+
+/* The chapter rule. `.eq-band--tape` and `--plate` already declared a
+   `border-top` of their own at the same specificity; this file loads after
+   landing.css, so these win, and the variants below only have to name a
+   colour. */
+.eq-band {
+  border-top: 1px solid var(--eq-chapter, var(--eq-chapter-neutral));
+}
+
+.eq-band--tape {
+  --eq-chapter: var(--eq-chapter-neutral);
+  background: linear-gradient(180deg, var(--eq-ground-sunk), #05090f);
+}
+
+.eq-band--engine {
+  --eq-chapter: var(--eq-chapter-mint);
+  background: linear-gradient(180deg, var(--eq-ground-rise-1), #070d16);
+}
+
+.eq-band--rail {
+  --eq-chapter: var(--eq-chapter-blue);
+  background: var(--eq-ground-sunk);
+}
+
+.eq-band--mesh {
+  --eq-chapter: var(--eq-chapter-mint);
+  background: linear-gradient(180deg, var(--eq-ground-rise-2), #0a1120);
+}
+
+.eq-band--vault {
+  --eq-chapter: var(--eq-chapter-blue);
+  background: linear-gradient(180deg, #0a1018, #070c14);
+}
+
+/* Pricing. The commercial section is the one place on the page where a
+   different hue is doing work rather than decorating: it marks the moment the
+   page stops explaining and starts selling.
+
+   It is also the tallest section on the page — nearly 2000px — and a single
+   linear gradient across that distance resolves to one flat muddy field, which
+   is what it was. It is now lit like a stage: a violet key over the heading, a
+   gold counter-light on the opposite side because this is the section about
+   money, a raised plateau under the plans themselves, and a fall-off to near
+   black at the foot so the section has a floor. Four cheap layers, no pattern,
+   and the depth comes from the light rather than from a texture. */
+.eq-band--plate {
+  --eq-chapter: var(--eq-chapter-gold);
+  background:
+    radial-gradient(120% 38% at 16% 0%, rgba(167, 139, 250, 0.22), transparent 72%),
+    radial-gradient(78% 30% at 94% 4%, rgba(208, 176, 106, 0.14), transparent 74%),
+    radial-gradient(130% 44% at 50% 44%, rgba(124, 92, 255, 0.10), transparent 78%),
+    linear-gradient(180deg, #17131f 0%, #120f1b 34%, #0a0812 72%, #05040b 100%);
+}
+
+/* The dot field that used to sit on top of the slab is gone. A tiled dot or
+   line grid over a marketing surface is the same generated-UI signature the
+   hero lattice was, and here it was also fighting the pricing table's own
+   rules. What replaces it is a single broad beam from above — a spotlight on
+   the plans, which is the one thing this section wants you looking at. */
+.eq-band--plate::before {
+  border-radius: inherit;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012) 30%, transparent 62%);
+  background-size: auto;
+  -webkit-mask-image: radial-gradient(ellipse 82% 62% at 50% -6%, #000, transparent 74%);
+  mask-image: radial-gradient(ellipse 82% 62% at 50% -6%, #000, transparent 74%);
+  opacity: 1;
+}
+
+/* The closing call to action, lit from below in the brand mint so the eye is
+   pulled down into the button. */
+.eq-band--glow {
+  --eq-chapter: var(--eq-chapter-mint);
+  background: linear-gradient(180deg, #05080d 0%, var(--eq-ground-teal) 100%);
+}
+
+.eq-band--quiet {
+  --eq-chapter: var(--eq-chapter-neutral);
+  background: var(--eq-ground-base);
+}
+
+/* The business page runs its own band class. It had the same problem — a 1.6%
+   white wash over the page ground — and gets the same treatment. */
+.biz-band {
+  border-top: 1px solid var(--eq-chapter-mint);
+  border-bottom: 1px solid var(--eq-chapter-neutral);
+  background: linear-gradient(180deg, var(--eq-ground-rise-1), #070c14);
+}
+
+.biz-band.biz-funds {
+  border-top-color: var(--eq-chapter-violet);
+  background: linear-gradient(180deg, var(--eq-ground-violet), #0a0913);
+}
+
+.biz-pricing {
+  background: linear-gradient(180deg, #05080d, #080e17);
+}
+
+.biz-cta {
+  border-top: 1px solid var(--eq-chapter-mint);
+  background: linear-gradient(180deg, #05080d 0%, var(--eq-ground-teal) 100%);
+}
+
+/* Bands sit flush against each other, so a rounded top on the pricing slab
+   leaves two dark triangles against the band above it. The slab reads as its
+   own surface from the tone change alone now. */
+.eq-band--plate {
+  margin-top: 0;
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Nothing animated here — the grounds are static by design. The block exists
+     so a future author does not add a drifting gradient to a chapter marker. */
+}
+
+/* -- Chapter markers -------------------------------------------------------
+   Every section header on the landing page was centred: a numbered kicker
+   with a symmetric rule on each side, a centred display heading, a centred
+   lede. It is a competent arrangement and it is also the single most
+   recognisable shape a generated marketing page has, because centring is what
+   you reach for when you have not decided where the reader's eye should
+   start.
+
+   Left-aligning them gives the page a consistent left edge to read down — the
+   same edge the container, the grids and the cards already sit on — and turns
+   the numbered kicker into a masthead rather than an ornament. The leading
+   rule goes with it: a rule on the left of a left-aligned line is pointing at
+   nothing.
+
+   The closing call to action is deliberately exempt. It is one short line and
+   two buttons with nothing to scan, and centring is the right answer there. */
+.eq-section__header {
+  margin-left: 0;
+  margin-right: 0;
+  text-align: left;
+}
+
+.eq-section__header .eq-lede,
+.eq-section .eq-section__header .eq-lede {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.eq-index {
+  justify-content: flex-start;
+}
+
+.eq-index .eq-index__rule:first-child {
+  display: none;
+}
+
+/* The trailing rule now runs from the label out towards the margin, so it
+   reads as a masthead rule rather than as one half of a pair of brackets. */
+.eq-index .eq-index__rule:last-child {
+  flex: 1;
+  max-width: 12rem;
+}
+
+/* The CTA keeps its centre. */
+.cta-section .eq-index,
+.eq-cta .eq-index {
+  justify-content: center;
+}
+
+.cta-section .eq-section__header,
+.eq-cta {
+  text-align: center;
 }

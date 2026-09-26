@@ -105,8 +105,25 @@ fn encode(value: &str) -> String {
         .collect()
 }
 
+/// The reader, wherever it is mounted.
+///
+/// `endpoint` exists because the same panel serves two callers: the signed-in
+/// workspace, which posts to the metered `/api/chart-reader/analyze`, and the
+/// free online tool, which posts to `/api/free-tools/chart-reader/analyze` and
+/// is counted per browser instead of per account. Everything else about a
+/// reading is identical, so the screen is one component rather than two that
+/// drift.
 #[component]
-pub fn ChartReaderPanel() -> Element {
+pub fn ChartReaderPanel(
+    /// Defaults to the authenticated route.
+    #[props(default)]
+    endpoint: Option<String>,
+    /// Fired after every completed request, successful or not, so a metered
+    /// caller can refresh the allowance it just spent.
+    #[props(default)]
+    on_finished: Option<EventHandler<()>>,
+) -> Element {
+    let endpoint = endpoint.unwrap_or_else(|| "/api/chart-reader/analyze".to_string());
     let mut symbol = use_signal(String::new);
     let mut timeframe = use_signal(String::new);
     let mut price_high = use_signal(String::new);
@@ -146,6 +163,7 @@ pub fn ChartReaderPanel() -> Element {
                         &price_high.read(),
                         &price_low.read(),
                     );
+                    let endpoint = endpoint.clone();
                     spawn(async move {
                         let query = match query {
                             Ok(query) => query,
@@ -171,7 +189,7 @@ pub fn ChartReaderPanel() -> Element {
                         {
                             match file.read_bytes().await {
                                 Ok(bytes) => {
-                                    let url = format!("/api/chart-reader/analyze{query}");
+                                    let url = format!("{endpoint}{query}");
                                     // `read_bytes` hands back a `Bytes`; the
                                     // upload helper takes an owned buffer.
                                     match rest_upload_binary(&url, bytes.to_vec(), content_type).await {
@@ -193,6 +211,13 @@ pub fn ChartReaderPanel() -> Element {
                             let _ = (content_type, query);
                         }
                         busy.set(false);
+                        // Fires on every outcome, including a refusal: the
+                        // quota moved either way, and a badge that only
+                        // updates on success is a badge that lies after the
+                        // last read.
+                        if let Some(handler) = on_finished {
+                            handler.call(());
+                        }
                     });
                 },
             }

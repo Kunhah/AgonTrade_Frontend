@@ -45,7 +45,11 @@ mod tests {
 
     #[test]
     fn testnet_url_uses_testnet_subdomain() {
-        assert!(guide("Acme", Environment::Testnet).deep_link.starts_with("https://testnet."));
-        assert!(guide("Acme", Environment::Mainnet).deep_link.starts_with("https://www."));
+        assert!(guide("Acme", Environment::Testnet)
+            .deep_link
+            .starts_with("https://testnet."));
+        assert!(guide("Acme", Environment::Mainnet)
+            .deep_link
+            .starts_with("https://www."));
     }
 }

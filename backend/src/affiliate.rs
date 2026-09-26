@@ -328,10 +328,7 @@ impl AffiliateService {
 
     /// Returns the 3-level downline rooted at `affiliate_address` (children, grandchildren,
     /// great-grandchildren). Each node carries its own referral count and lifetime payouts.
-    pub async fn get_downline(
-        &self,
-        affiliate_address: &str,
-    ) -> AffiliateDownlineResponse {
+    pub async fn get_downline(&self, affiliate_address: &str) -> AffiliateDownlineResponse {
         let rows = sqlx::query(
             r#"
             WITH RECURSIVE downline AS (
@@ -664,7 +661,8 @@ impl AffiliateService {
         };
         // Only reverse the most recent commission batch (one payment), not the
         // affiliate's entire un-reversed history for this customer.
-        let batch_cutoff = latest - chrono::Duration::seconds(COMMISSION_REVERSAL_BATCH_WINDOW_SECS);
+        let batch_cutoff =
+            latest - chrono::Duration::seconds(COMMISSION_REVERSAL_BATCH_WINDOW_SECS);
 
         let now = Utc::now();
         let mut total_reversed = 0i64;
@@ -1453,9 +1451,10 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
 
     // Coin each affiliate is paid in, added for the per-coin "amount owed"
     // treasury view. IF NOT EXISTS keeps this safe on pre-existing DBs.
-    let _ = sqlx::query("ALTER TABLE affiliate_whitelist ADD COLUMN IF NOT EXISTS payout_coin TEXT")
-        .execute(pool)
-        .await;
+    let _ =
+        sqlx::query("ALTER TABLE affiliate_whitelist ADD COLUMN IF NOT EXISTS payout_coin TEXT")
+            .execute(pool)
+            .await;
 
     // Idempotency/abuse ledger for commission reversals on refund/chargeback.
     // The UNIQUE on original_payout_id guarantees a single commission row is

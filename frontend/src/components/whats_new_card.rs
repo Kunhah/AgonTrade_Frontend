@@ -3,9 +3,9 @@
 
 //! Dashboard "What's new" card — the announcement surface for signed-in users.
 //!
-//! The site banner is marketing-only, so without this a logged-in user working in the dashboard
-//! would never see an announcement; their only cue would be the navbar dot. This reads the same
-//! `/api/announcements` feed and shows the latest few headlines.
+//! The site banner is an immediate, single-item alert; this card complements it with a compact
+//! dashboard archive. It reads the same `/api/announcements` feed and shows the latest few
+//! headlines.
 //!
 //! Bodies are deliberately not rendered here: this is a pointer to /news, not a second feed.
 //! Renders nothing at all when there are no announcements — an empty card is pure clutter on a

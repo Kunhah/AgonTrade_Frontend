@@ -26,6 +26,18 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
+# The server is not the wasm bundle and should not be optimized like one.
+# `opt-level = "s"` above tells LLVM to prefer smaller code wherever it trades
+# against speed — it declines most inlining and will not unroll or vectorize.
+# That is exactly right for a download the browser has to fetch and compile, and
+# exactly wrong for a long-running process on a 0.30-CPU budget, where the same
+# request handlers, JSON (de)serialization and TLS work run millions of times and
+# nothing about the binary's size is on the critical path. The workspace default
+# stays "s" so the wasm build (which narrows further to "z" via the Dockerfile)
+# is untouched.
+[profile.release.package.epochalquant_backend]
+opt-level = 3
+
 [patch.crates-io]
 # Use a local copy of tray-icon with libxdo disabled to avoid needing the system library.
 tray-icon = { path = "vendor/tray-icon" }

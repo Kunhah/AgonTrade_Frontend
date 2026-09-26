@@ -572,7 +572,11 @@ pub async fn apply_billing_event(
             // Start the grace window; don't revoke access yet (Stripe keeps
             // retrying). The dunning worker downgrades if the window elapses.
             if let Some(email) = email.as_ref().filter(|v| !v.is_empty()) {
-                match svc.auth.mark_subscription_past_due(email, *grace_days).await {
+                match svc
+                    .auth
+                    .mark_subscription_past_due(email, *grace_days)
+                    .await
+                {
                     Ok(true) => {
                         svc.auth
                             .record_subscription_event_public(email, "payment_failed", source)
@@ -584,7 +588,9 @@ pub async fn apply_billing_event(
                         );
                     }
                     Ok(false) => {}
-                    Err(err) => tracing::error!("dunning: mark past-due failed for {}: {}", email, err),
+                    Err(err) => {
+                        tracing::error!("dunning: mark past-due failed for {}: {}", email, err)
+                    }
                 }
             }
         }
@@ -817,7 +823,8 @@ pub async fn apply_billing_event(
                     Ok(Some(tier)) => {
                         tracing::info!("dispute won: restored {} to tier {}", email, tier);
                         if let Some(sync) = svc.bot_sync {
-                            if let Err(err) = sync.set_subscription_tier_by_email(email, tier).await {
+                            if let Err(err) = sync.set_subscription_tier_by_email(email, tier).await
+                            {
                                 tracing::error!(
                                     "dispute won: bot tier restore failed for {}: {}",
                                     email,
@@ -835,9 +842,9 @@ pub async fn apply_billing_event(
                         return Err(StatusCode::INTERNAL_SERVER_ERROR);
                     }
                 },
-                None => tracing::warn!(
-                    "dispute won: no email found to restore; manual review needed"
-                ),
+                None => {
+                    tracing::warn!("dispute won: no email found to restore; manual review needed")
+                }
             }
         }
         BillingEvent::Ignored => {}
@@ -925,9 +932,9 @@ pub fn build_gateway_registry(
         "fastspring" => match crate::fastspring_payment::FastSpringService::new() {
             Ok(service) => {
                 println!("✅ Default card gateway: FastSpring");
-                gateways.push(Arc::new(crate::fastspring_payment::FastSpringProvider::new(
-                    Arc::new(service),
-                )));
+                gateways.push(Arc::new(
+                    crate::fastspring_payment::FastSpringProvider::new(Arc::new(service)),
+                ));
                 Some("fastspring".to_string())
             }
             Err(e) => {
@@ -1173,8 +1180,13 @@ mod tests {
         )
     }
 
-    fn name_for(reg: &GatewayRegistry, region: PricingRegion, method: PaymentMethod) -> Option<&'static str> {
-        reg.for_checkout(&GatewaySelector { region, method }).map(|g| g.name())
+    fn name_for(
+        reg: &GatewayRegistry,
+        region: PricingRegion,
+        method: PaymentMethod,
+    ) -> Option<&'static str> {
+        reg.for_checkout(&GatewaySelector { region, method })
+            .map(|g| g.name())
     }
 
     #[test]
@@ -1220,7 +1232,10 @@ mod tests {
             })],
             Some("stripe".to_string()),
         );
-        assert_eq!(name_for(&reg, PricingRegion::GlobalUsd, PaymentMethod::Crypto), None);
+        assert_eq!(
+            name_for(&reg, PricingRegion::GlobalUsd, PaymentMethod::Crypto),
+            None
+        );
     }
 
     #[test]

@@ -994,12 +994,43 @@ const PAGE_CSS: &str = r#"
     .arb-empty { padding: 2.4rem; margin: 1rem 0 1.4rem; line-height: 1.6; }
     .arb-card-actions { margin-top: 1rem; gap: 0.6rem; }
     .arb-sub { line-height: 1.65; }
+
+    /* Strategy presets, bot focus and workspace panels. */
+    .arb-preset.active { border-color: var(--arb-accent); color: var(--arb-text-1); background: color-mix(in srgb, var(--arb-accent) 14%, transparent); }
+    .arb-preset.run { border-color: var(--arb-accent-2); color: var(--arb-accent-2); }
+    .arb-preset:disabled { opacity: 0.45; cursor: not-allowed; }
+    .arb-preset-group { display: inline-flex; gap: 0.25rem; }
+    .arb-preset-row { border: 1px solid var(--arb-line-1); background: var(--arb-bg-1); padding: 0.75rem 0.95rem; margin: 0.6rem 0; }
+    .arb-preset-row > summary { cursor: pointer; font-family: var(--arb-mono); font-size: 0.74rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--arb-accent-strong); }
+    .arb-preset-row .hint, .arb-venue-pairs .hint { display: block; font-size: 0.76rem; color: var(--arb-text-3); margin: 0.45rem 0; line-height: 1.5; }
+    .arb-venue-pairs { margin-top: 0.6rem; }
+    .arb-venue-pairs > summary { cursor: pointer; font-size: 0.78rem; color: var(--arb-text-3); }
+    .arb-focus { margin-bottom: 1.2rem; }
+    .arb-focus-side { display: grid; gap: 0.6rem; min-width: 12rem; }
+    .arb-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.8rem 0; }
+    .arb-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.55rem; background: var(--arb-text-4); vertical-align: middle; }
+    .arb-dot.on { background: var(--arb-good); }
+    .arb-dot.warn { background: var(--arb-warn); }
+    .arb-bar { height: 6px; background: var(--arb-line-1); margin: 0.6rem 0 0.2rem; overflow: hidden; }
+    .arb-bar .fill { height: 100%; }
+    .arb-bar .fill.good { background: var(--arb-good); }
+    .arb-bar .fill.warn { background: var(--arb-warn); }
+    .arb-stat .sv.warn { color: var(--arb-warn); }
+    .arb-opp-sub.warn { color: var(--arb-warn); }
+    .arb-note.err { border-color: var(--arb-bad); color: var(--arb-bad); }
+    .arb-btn.danger { border-color: var(--arb-bad); color: var(--arb-bad); background: transparent; }
 "#;
+
+mod prediction_extra;
+mod presets;
+mod scanners;
+mod workspace;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ArbTab {
     Overview,
     Bots,
+    Scanners,
     Accounts,
     Feed,
     Prediction,
@@ -1009,6 +1040,32 @@ enum ArbTab {
     Sweep,
 }
 
+/// Page-wide state shared by the tabs, so they read as one workspace: which bot
+/// is in focus (Overview, Bots, Live Feed and History all follow it), what the
+/// bot editor is showing, and hand-offs into the editor from other tabs
+/// (scanner candidates, presets, duplicate).
+#[derive(Clone, Copy)]
+struct ArbCtx {
+    tab: Signal<ArbTab>,
+    /// Focused bot (`profile_id`); "" = none.
+    selected: Signal<String>,
+    /// Bot loaded in the editor; "" = a new bot.
+    editing: Signal<String>,
+    /// A full profile body the editor should open instead of the saved bot
+    /// (scanner seed, preset stack, duplicate). Remounts the editor.
+    draft: Signal<Option<Value>>,
+    /// Bumped to remount the editor with a fresh seed.
+    draft_version: Signal<u64>,
+    /// Preset-style field set to stack onto the editor's current form.
+    pending_fields: Signal<Option<Value>>,
+    /// Save the freshly seeded editor immediately ("run now").
+    autosave: Signal<bool>,
+    /// A message for the editor to show (e.g. preset venues with no account).
+    notice: Signal<Option<String>>,
+    profiles: Resource<Option<Value>>,
+    accounts: Resource<Option<Value>>,
+}
+
 #[component]
 pub fn ArbitragePage(lang: Language) -> Element {
     let seo = dashboard_seo(lang);
@@ -1016,6 +1073,44 @@ pub fn ArbitragePage(lang: Language) -> Element {
 
     let tab = use_signal(|| ArbTab::Overview);
     let entitlement = use_resource(|| async move { fetch("/api/arbitrage/api/v1/entitlement").await });
+    let profiles = use_resource(|| async move { fetch("/api/arbitrage/api/v1/profiles").await });
+    let accounts = use_resource(|| async move { fetch("/api/arbitrage/api/v1/accounts").await });
+    let ctx = use_context_provider(|| ArbCtx {
+        tab,
+        selected: Signal::new(String::new()),
+        editing: Signal::new(String::new()),
+        draft: Signal::new(None),
+        draft_version: Signal::new(0),
+        pending_fields: Signal::new(None),
+        autosave: Signal::new(false),
+        notice: Signal::new(None),
+        profiles,
+        accounts,
+    });
+    // Keep a bot in focus: the first running one, else the first saved one,
+    // and drop a selection whose bot was deleted.
+    use_effect(move || {
+        let mut selected = ctx.selected;
+        let bots: Vec<Value> = profiles
+            .read()
+            .as_ref()
+            .and_then(|o| o.as_ref())
+            .map(top_array)
+            .unwrap_or_default();
+        let current = selected.peek().clone();
+        if !current.is_empty() && bots.iter().any(|b| str_field(b, "profile_id") == current) {
+            return;
+        }
+        let pick = bots
+            .iter()
+            .find(|b| bool_field(b, "is_active"))
+            .or_else(|| bots.first())
+            .map(|b| str_field(b, "profile_id"))
+            .unwrap_or_default();
+        if pick != current {
+            selected.set(pick);
+        }
+    });
 
     rsx! {
         style { {PAGE_CSS} }
@@ -1032,6 +1127,7 @@ pub fn ArbitragePage(lang: Language) -> Element {
             nav { class: "arb-tabs",
                 ArbTabButton { tab, this: ArbTab::Overview, label: t(lang, "arbitrage.tab.overview").to_string() }
                 ArbTabButton { tab, this: ArbTab::Bots, label: t(lang, "arbitrage.tab.bots").to_string() }
+                ArbTabButton { tab, this: ArbTab::Scanners, label: "Scanners".to_string() }
                 ArbTabButton { tab, this: ArbTab::Accounts, label: t(lang, "arbitrage.tab.accounts").to_string() }
                 ArbTabButton { tab, this: ArbTab::Feed, label: t(lang, "arbitrage.tab.feed").to_string() }
                 ArbTabButton { tab, this: ArbTab::Prediction, label: t(lang, "arbitrage.tab.prediction").to_string() }
@@ -1045,6 +1141,7 @@ pub fn ArbitragePage(lang: Language) -> Element {
                 match tab() {
                     ArbTab::Overview => rsx!( OverviewTab { lang } ),
                     ArbTab::Bots => rsx!( BotsTab { lang } ),
+                    ArbTab::Scanners => rsx!( scanners::ScannersTab { lang } ),
                     ArbTab::Accounts => rsx!( AccountsTab { lang } ),
                     ArbTab::Feed => rsx!( LiveFeedTab { lang } ),
                     ArbTab::Prediction => rsx!( PredictionTab { lang } ),
@@ -1073,6 +1170,10 @@ fn ArbTabButton(mut tab: Signal<ArbTab>, this: ArbTab, label: String) -> Element
 #[component]
 fn OverviewTab(lang: Language) -> Element {
     rsx! {
+        // Live workspace status for the bot in focus.
+        workspace::OverviewStatus { lang }
+
+        h3 { class: "arb-section-h", "Strategies" }
         div { class: "arb-grid",
             div { class: "arb-card",
                 h3 { { t(lang, "arbitrage.overview.crossvenue.title") } }
@@ -1341,6 +1442,11 @@ fn PredictionTab(lang: Language) -> Element {
         p { class: "arb-sub", { t(lang, "arbitrage.prediction.subtitle") } }
         div { class: "arb-note", { t(lang, "arbitrage.prediction.paper") } }
 
+        // Does the recorded scanner data show a real, fillable edge - and the
+        // non-custodial wallet a live bot would trade.
+        prediction_extra::EdgeVerdict {}
+        prediction_extra::DelegationCard {}
+
         // Per-user bots: create/configure/activate. Paper-first.
         PredictionBotsPanel { lang }
 
@@ -1432,7 +1538,8 @@ fn PredictionTab(lang: Language) -> Element {
 /// picker. `slug` is the snake_case broker id stored in the shared EpochalQuant
 /// Vault — it works for the trading bot AND, via the arbitrage service's
 /// `canonical_exchange_type` normalization, for the arbitrage engine. The bool
-/// flags venues that require an API passphrase (Coinbase, OKX, KuCoin).
+/// flags venues that require an API passphrase (Coinbase, OKX, KuCoin, Bitget,
+/// BloFin, and BitMart's key "memo").
 const ARB_CEX_VENUES: &[(&str, &str, bool)] = &[
     ("binance_spot", "Binance Spot", false),
     ("binance_futures", "Binance Futures", false),
@@ -1444,6 +1551,19 @@ const ARB_CEX_VENUES: &[(&str, &str, bool)] = &[
     ("mexc", "MEXC", false),
     ("coinex", "CoinEx", false),
     ("coinw", "CoinW", false),
+    ("gate", "Gate", false),
+    ("bitget", "Bitget", true),
+    ("htx", "HTX", false),
+    ("bitfinex", "Bitfinex", false),
+    ("bitstamp", "Bitstamp", false),
+    ("gemini", "Gemini", false),
+    ("cryptocom", "Crypto.com", false),
+    ("bingx", "BingX", false),
+    ("bitmart", "BitMart", true),
+    ("poloniex", "Poloniex", false),
+    ("xt", "XT", false),
+    ("whitebit", "WhiteBIT", false),
+    ("blofin", "BloFin (USDT-M perps)", true),
 ];
 
 /// Sentinel venue value that switches the add-account form to the non-custodial
@@ -1821,431 +1941,91 @@ fn AccountCard(lang: Language, account: Value, on_changed: EventHandler<()>) -> 
 
 #[component]
 fn BotsTab(lang: Language) -> Element {
-    let mut profiles = use_resource(|| async move { fetch("/api/arbitrage/api/v1/profiles").await });
-    let accounts = use_resource(|| async move { fetch("/api/arbitrage/api/v1/accounts").await });
-    let mut stablecoin_screen = use_resource(|| async move {
-        fetch("/api/arbitrage/api/v1/stablecoin-screen").await
-    });
-
-    // Which bot is loaded in the always-open editor. "" = a fresh new bot.
-    let mut selected_id = use_signal(String::new);
-    let mut scanner_search = use_signal(String::new);
-    let mut scanner_min_history = use_signal(|| "365".to_string());
-    let mut scanner_min_range = use_signal(|| "25".to_string());
-    let mut scanner_max_breach = use_signal(|| "5".to_string());
-    let mut scanner_min_supports = use_signal(|| "2".to_string());
-    let mut scanner_seed = use_signal(|| Option::<Value>::None);
-    let mut scanner_seed_version = use_signal(|| 0u64);
+    let mut ctx = use_context::<ArbCtx>();
 
     // `None` = the accounts fetch hasn't resolved yet (still loading); the form
     // shows a spinner instead of a misleading "no exchanges" empty state.
-    let accounts_loading = accounts.read().is_none();
-    let accts: Vec<Value> = accounts
-        .read()
-        .as_ref()
-        .and_then(|o| o.as_ref())
-        .map(top_array)
-        .unwrap_or_default();
-    let bots: Vec<Value> = profiles
-        .read()
-        .as_ref()
-        .and_then(|o| o.as_ref())
-        .map(top_array)
-        .unwrap_or_default();
+    let accounts_loading = ctx.accounts.read().is_none();
+    let accts = workspace::account_list(&ctx);
+    let bots = workspace::profile_list(&ctx);
 
-    // Seed the editor from the picked bot (None → new). Keyed by `selected_id`
-    // so switching bots remounts the form with the new seed.
-    let current = selected_id();
-    let seed = if current.is_empty() {
-        scanner_seed()
-    } else {
-        bots.iter()
-            .find(|b| str_field(b, "profile_id") == current)
-            .cloned()
+    // What the editor shows: a hand-off draft (preset stack, scanner seed,
+    // duplicate) wins; else the bot being edited; else a blank new bot.
+    let editing_id = (ctx.editing)();
+    let seed = match (ctx.draft)() {
+        Some(draft) => Some(draft),
+        None if !editing_id.is_empty() => bots
+            .iter()
+            .find(|b| str_field(b, "profile_id") == editing_id)
+            .cloned(),
+        None => None,
     };
-    let sel_active = seed.as_ref().map(|b| bool_field(b, "is_active")).unwrap_or(false);
-    let editing = !current.is_empty();
-    let form_key = if current.is_empty() {
-        format!("new:{}", scanner_seed_version())
-    } else {
-        current.clone()
-    };
-    let screen_value = stablecoin_screen
-        .read()
+    let editing_name = seed
         .as_ref()
-        .and_then(|result| result.as_ref())
-        .cloned();
-    let screen_candidates = screen_value
+        .filter(|s| s.get("profile_id").is_some())
+        .map(|s| str_field(s, "name"));
+    // Remount the editor when its subject changes, and once when the accounts
+    // list arrives so seeded venues pick up their labels.
+    // The saved bot's `updated_at_ms` is part of the key so the editor reseeds
+    // once a save's refreshed profile arrives.
+    let seed_stamp = seed
         .as_ref()
-        .and_then(|value| value.get("candidates"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let search = scanner_search().trim().to_ascii_uppercase();
-    let min_history = scanner_min_history().parse::<usize>().unwrap_or(365);
-    let min_range = scanner_min_range().parse::<f64>().unwrap_or(25.0);
-    let max_breach = scanner_max_breach().parse::<usize>().unwrap_or(5);
-    let min_supports = scanner_min_supports().parse::<usize>().unwrap_or(2);
-    let shown_candidates = screen_candidates
-        .into_iter()
-        .filter(|candidate| {
-            let pair = format!(
-                "{}/{} {}",
-                str_field(candidate, "base"),
-                str_field(candidate, "quote"),
-                str_field(candidate, "venue")
-            )
-            .to_ascii_uppercase();
-            let assessment = candidate.get("grid_assessment");
-            let number = |key: &str| {
-                assessment
-                    .and_then(|value| value.get(key))
-                    .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
-                    .unwrap_or(0.0)
-            };
-            let supports = assessment
-                .and_then(|value| value.get("support_levels"))
-                .and_then(Value::as_array)
-                .map(Vec::len)
-                .unwrap_or(0);
-            (search.is_empty() || pair.contains(&search))
-                && number("history_days") as usize >= min_history
-                && number("average_daily_range_bps") >= min_range
-                // The worst run anywhere in the audited window, not just the
-                // one still open on the last bar: a pair that recovered from a
-                // three-week depeg still broke.
-                && number("max_consecutive_below_peg_days") as usize <= max_breach
-                && number("max_consecutive_above_peg_days") as usize <= max_breach
-                && supports >= min_supports
-        })
-        .collect::<Vec<_>>();
+        .and_then(|s| s.get("updated_at_ms"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let form_key = format!(
+        "{}:{}:{}:{}",
+        editing_id,
+        (ctx.draft_version)(),
+        seed_stamp,
+        if accounts_loading { "loading" } else { "ready" }
+    );
 
     rsx! {
         h2 { class: "arb-section-h", { t(lang, "arbitrage.bots.title") } }
         p { class: "arb-sub", { t(lang, "arbitrage.bots.subtitle") } }
 
-        div { class: "arb-card", style: "margin-bottom: 1rem;",
-            div { class: "arb-opp-head",
-                div {
-                    h3 { "Video strategy · recurring stablecoin deviations" }
-                    p { class: "arb-opp-sub", "Finds lesser-known pairs with at least one year of recurring 0.25%+ daily movement. A pair does not need to be cheap at this exact moment." }
-                }
-                button { class: "arb-btn ghost", onclick: move |_| stablecoin_screen.restart(), "Refresh" }
-            }
-            div { class: "arb-form-grid",
-                div { class: "arb-field",
-                    label { "Search pair / venue" }
-                    input { value: "{scanner_search}", placeholder: "PYUSD or Bybit", oninput: move |e| scanner_search.set(e.value()) }
-                }
-                div { class: "arb-field",
-                    label { "Minimum history days" }
-                    input { r#type: "number", min: "1", value: "{scanner_min_history}", oninput: move |e| scanner_min_history.set(e.value()) }
-                }
-                div { class: "arb-field",
-                    label { "Minimum daily range (bps)" }
-                    input { r#type: "number", min: "0", value: "{scanner_min_range}", oninput: move |e| scanner_min_range.set(e.value()) }
-                }
-                div { class: "arb-field",
-                    label { "Maximum peg-breach days" }
-                    input { r#type: "number", min: "0", value: "{scanner_max_breach}", oninput: move |e| scanner_max_breach.set(e.value()) }
-                }
-                div { class: "arb-field",
-                    label { "Minimum supports" }
-                    input { r#type: "number", min: "2", max: "4", value: "{scanner_min_supports}", oninput: move |e| scanner_min_supports.set(e.value()) }
-                }
-            }
-            if screen_value.is_none() {
-                div { class: "arb-empty", "Loading stablecoin scanner…" }
-            } else if screen_value.as_ref().map(|value| str_field(value, "status") == "unavailable").unwrap_or(false) {
-                div { class: "arb-empty",
-                    strong { "Scanner has no exchange data. This is a connectivity/deployment failure, not a filter result." }
-                    if let Some(venues) = screen_value.as_ref().and_then(|value| value.get("venues")).and_then(Value::as_array) {
-                        for venue in venues {
-                            {
-                                let venue_name = str_field(venue, "venue");
-                                let venue_detail = str_field(venue, "detail");
-                                rsx! { p { class: "arb-opp-sub", "{venue_name}: {venue_detail}" } }
-                            }
-                        }
-                    }
-                }
-            } else if shown_candidates.is_empty() {
-                div { class: "arb-empty", "No qualified pair matches these filters. Tighten/loosen the shortlist or inspect rejected rows." }
-            } else {
-                div { class: "arb-card", style: "margin-top: 0.8rem;",
-                    strong { "How to run the method" }
-                    p { class: "arb-opp-sub", "Choose a qualified pair below and click “Use video strategy in paper.” The form is filled from that pair's detected supports. After save, the bot divides capital across 2–4 live buy walls, bids one tick ahead of a wall, and exits immediately before a live sell wall. Coins outside 0.99–1.01 for more than five daily closes are removed." }
-                }
-                div { class: "arb-grid", style: "margin-top: 0.8rem;",
-                    for candidate in shown_candidates.iter().cloned() {
-                        {
-                            let base = str_field(&candidate, "base");
-                            let quote = str_field(&candidate, "quote");
-                            let venue = str_field(&candidate, "venue");
-                            let pair = format!("{base}/{quote}");
-                            let assessment = candidate.get("grid_assessment").cloned().unwrap_or(Value::Null);
-                            let history = seed_str(&Some(assessment.clone()), &["history_days"]);
-                            let range = seed_str(&Some(assessment.clone()), &["average_daily_range_bps"]);
-                            let net_range = seed_str(&Some(assessment.clone()), &["net_daily_range_bps"]);
-                            let support_window = seed_str(&Some(assessment.clone()), &["support_window_days"]);
-                            let round_trip_cost = seed_str(&Some(candidate.clone()), &["round_trip_cost_bps"]);
-                            let maker_fee = seed_str(&Some(candidate.clone()), &["maker_fee_bps"]);
-                            let taker_fee = seed_str(&Some(candidate.clone()), &["taker_fee_bps_each_side"]);
-                            let current_discount = seed_str(&Some(candidate.clone()), &["gross_discount_bps"]);
-                            let matching_venues = seed_str(&Some(candidate.clone()), &["venues_observed"]);
-                            let risk_text = candidate.get("risk_flags").and_then(Value::as_array)
-                                .map(|rows| rows.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" · "))
-                                .unwrap_or_default();
-                            let supports = assessment.get("support_levels").and_then(Value::as_array).cloned().unwrap_or_default();
-                            let support_text = supports.iter().map(|support| {
-                                format!("{} ({}×)", seed_str(&Some(support.clone()), &["price"]), seed_str(&Some(support.clone()), &["touches"]))
-                            }).collect::<Vec<_>>().join(", ");
-                            let accts_for_seed = accts.clone();
-                            let supports_for_seed = supports.clone();
-                            let candidate_for_seed = candidate.clone();
-                            let venue_for_seed = venue.clone();
-                            rsx! {
-                                div { class: "arb-card",
-                                    div { class: "arb-opp-head",
-                                        h3 { "{pair}" }
-                                        span { class: "arb-pill", "{venue}" }
-                                    }
-                                    p { class: "arb-opp-sub", "{history} days · historical average range {range} bps/day" }
-                                    p { class: "arb-opp-sub", "{net_range} bps/day left after the {round_trip_cost} bps round trip ({maker_fee} maker + {taker_fee} taker)" }
-                                    p { class: "arb-opp-sub", "Current discount: {current_discount} bps · {matching_venues} matching venues" }
-                                    p { class: "arb-opp-sub", "Supports (last {support_window} days): {support_text}" }
-                                    if !risk_text.is_empty() {
-                                        p { class: "arb-opp-sub", "Warnings: {risk_text}" }
-                                    }
-                                    button {
-                                        class: "arb-btn",
-                                        r#type: "button",
-                                        onclick: move |_| {
-                                            let mut support_discounts = supports_for_seed.iter().filter_map(|support| {
-                                                support.get("price")
-                                                    .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
-                                                    .map(|price| ((1.0 - price) * 10_000.0).max(0.0))
-                                                    .filter(|discount| *discount > 0.0)
-                                            }).collect::<Vec<_>>();
-                                            support_discounts.sort_by(|left, right| left.total_cmp(right));
-                                            let min_discount = support_discounts.first().copied().unwrap_or(25.0).round().clamp(10.0, 500.0);
-                                            let max_discount = support_discounts.last().copied().unwrap_or((min_discount * 4.0).max(100.0)).round().clamp(min_discount, 500.0);
-                                            let volume = candidate_for_seed.get("volume_24h_quote")
-                                                .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
-                                                .unwrap_or(0.0);
-                                            let spread = candidate_for_seed.get("spread_bps")
-                                                .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
-                                                .unwrap_or(0.0);
-                                            let wall_floor = (volume * 0.005).round().clamp(100.0, 10_000.0);
-                                            let max_spread = (spread * 1.5).ceil().clamp(25.0, 100.0);
-                                            let grid_levels = supports_for_seed.len().clamp(2, 4);
-                                            // Carry the pair's resolved fees into the profile. Zero-fee
-                                            // stablecoin promotions are per-market, never venue-wide, so a
-                                            // bot seeded with a flat venue default prices this pair up to
-                                            // 20 bps more expensively than it trades — more than the whole
-                                            // edge of a peg dip, which leaves the entry gate permanently
-                                            // unsatisfiable and the bot silent.
-                                            let candidate_fee = |key: &str| candidate_for_seed.get(key)
-                                                .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()));
-                                            let detected_type = match venue_for_seed.to_lowercase().as_str() {
-                                                "binance" => "BinanceSpot",
-                                                "bybit" => "Bybit",
-                                                "mexc" => "MEXC",
-                                                "okx" => "OKX",
-                                                "kucoin" => "KuCoin",
-                                                "kraken" => "Kraken",
-                                                "coinex" => "CoinEx",
-                                                _ => "",
-                                            };
-                                            // The scanner now covers KuCoin, Kraken and CoinEx too, so a
-                                            // candidate found there must be able to seed a paper profile.
-                                            let exchanges = accts_for_seed.iter().filter(|account| {
-                                                matches!(
-                                                    str_field(account, "exchange_type").as_str(),
-                                                    "BinanceSpot" | "Bybit" | "MEXC" | "OKX" | "KuCoin" | "Kraken" | "CoinEx"
-                                                )
-                                            }).map(|account| {
-                                                let is_detected = str_field(account, "exchange_type") == detected_type;
-                                                serde_json::json!({
-                                                    "account_id": str_field(account, "account_id"),
-                                                    "taker_fee_bps": if is_detected {
-                                                        candidate_fee("taker_fee_bps_each_side").unwrap_or(10.0)
-                                                    } else { 10.0 },
-                                                    "maker_fee_bps": if is_detected {
-                                                        candidate_fee("maker_fee_bps").unwrap_or(10.0)
-                                                    } else { 10.0 },
-                                                    "poll_every_ms": 250,
-                                                    "symbols": []
-                                                })
-                                            }).collect::<Vec<_>>();
-                                            // The peg-health gate counts venues quoting *in this bot's own
-                                            // book*, so asking for more venues than the profile streams
-                                            // rejects every tick forever.
-                                            let consensus_venues = candidate_for_seed.get("venues_observed")
-                                                .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()))
-                                                .unwrap_or(1)
-                                                .min(exchanges.len().max(1) as u64)
-                                                .clamp(1, 3);
-                                            let seed = serde_json::json!({
-                                                "name": format!("Grid paper {pair}"),
-                                                "description": format!("Scanner candidate from {venue}"),
-                                                "is_active": true,
-                                                "metadata": { "paper_trading": true, "mode": "simulation" },
-                                                "symbols": [{
-                                                    "symbol": pair,
-                                                    "min_edge_bps": 12,
-                                                    "trade_notional_usd": 50,
-                                                    "max_quote_age_ms": 500,
-                                                    "price_scale": 4,
-                                                    "quantity_scale": 4,
-                                                    "slippage_tolerance_bps": 5,
-                                                    "trade_size": 0
-                                                }],
-                                                "exchanges": exchanges,
-                                                "execution": {
-                                                    "execution_style": "taker",
-                                                    "max_concurrent_executions": 3,
-                                                    "stablecoin_repeg_enabled": true,
-                                                    "delayed_exit_enabled": false,
-                                                    "auto_resell_held_breakeven": true,
-                                                    "hold_on_failed_sell": true,
-                                                    "require_breakeven_edge": true,
-                                                    "stablecoin_min_consensus_venues": consensus_venues,
-                                                    "stablecoin_max_consensus_deviation_bps": 100,
-                                                    "stablecoin_grid_levels": grid_levels,
-                                                    "stablecoin_wall_multiple": 3,
-                                                    "stablecoin_min_wall_notional": wall_floor,
-                                                    "stablecoin_grid_order_ttl_secs": 300,
-                                                    "delayed_min_entry_discount_bps": min_discount,
-                                                    "delayed_max_entry_discount_bps": max_discount,
-                                                    "delayed_persistence_ticks": 3,
-                                                    "delayed_max_local_spread_bps": max_spread,
-                                                    "max_held_positions": 3,
-                                                    "hold_stop_loss_bps": 75,
-                                                    "max_hold_secs": 432000,
-                                                    "breakeven_safety_bps": 3
-                                                },
-                                                "scoring": { "min_success_rate": 0.4, "min_expected_edge_bps": 12, "miss_penalty_bps": 25, "warmup_attempts": 5 }
-                                            });
-                                            selected_id.set(String::new());
-                                            scanner_seed.set(Some(seed));
-                                            scanner_seed_version.set(scanner_seed_version().saturating_add(1));
-                                        },
-                                        "Use video strategy in paper"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if let Some(rejected) = screen_value.as_ref().and_then(|value| value.get("rejected_preview")).and_then(Value::as_array) {
-                details { style: "margin-top: 0.8rem;",
-                    summary { "Rejected preview ({rejected.len()})" }
-                    for candidate in rejected.iter().take(20) {
-                        {
-                            let rejected_pair = format!("{}/{}", str_field(candidate, "base"), str_field(candidate, "quote"));
-                            let rejected_venue = str_field(candidate, "venue");
-                            let rejected_reasons = candidate.get("rejection_reasons")
-                                .and_then(Value::as_array)
-                                .map(|rows| rows.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
-                                .unwrap_or_default();
-                            rsx! {
-                                p { class: "arb-opp-sub", "{rejected_pair} · {rejected_venue}: {rejected_reasons}" }
-                            }
-                        }
-                    }
-                }
-            }
-            p { class: "arb-opp-sub", "Filters rank historical watchlist candidates; they do not manufacture an entry. Thin depth, low volume, single-venue coverage and broad depeg remain warnings and are rechecked before each order." }
-        }
+        // The focused bot's saved configuration and actions.
+        workspace::BotWorkspace { lang }
 
-        // Bot picker + per-bot actions. Selecting a bot loads it into the editor
-        // below; "New bot" starts a blank one. Mirrors the original dashboard's
-        // bot dropdown.
+        // The editor is ALWAYS open, below the workspace. `key` remounts it
+        // when its subject changes so the fields reseed.
         div { class: "arb-botbar",
-            div { class: "arb-field",
-                label { { t(lang, "arbitrage.bots.picker") } }
-                select {
-                    value: "{current}",
-                    onchange: move |e| selected_id.set(e.value()),
-                    option { value: "", { t(lang, "arbitrage.bots.new") } }
-                    for b in bots.iter().cloned() {
-                        {
-                            let id = str_field(&b, "profile_id");
-                            let name = {
-                                let n = str_field(&b, "name");
-                                if n == "—" || n.is_empty() { id.clone() } else { n }
-                            };
-                            let tag = if bool_field(&b, "is_active") { " ●" } else { " ○" };
-                            rsx!( option { value: "{id}", "{name}{tag}" } )
-                        }
-                    }
-                }
-            }
-            if editing {
-                div { class: "arb-botbar-actions",
-                    span {
-                        class: if sel_active { "arb-pill" } else { "arb-pill warn" },
-                        { if sel_active { t(lang, "arbitrage.bots.active") } else { t(lang, "arbitrage.bots.paused") } }
-                    }
-                    {
-                        let id = current.clone();
-                        rsx! {
-                            button {
-                                class: if sel_active { "arb-btn ghost" } else { "arb-btn" },
-                                onclick: move |_| {
-                                    let body = serde_json::json!({ "is_active": !sel_active }).to_string();
-                                    let path = format!("/api/arbitrage/api/v1/profiles/{id}/activation");
-                                    spawn(async move {
-                                        if post_json(&path, body).await.is_ok() {
-                                            profiles.restart();
-                                        }
-                                    });
-                                },
-                                { if sel_active { t(lang, "arbitrage.bots.pause") } else { t(lang, "arbitrage.bots.start") } }
-                            }
-                        }
-                    }
-                    {
-                        let id = current.clone();
-                        rsx! {
-                            button {
-                                class: "arb-btn ghost",
-                                onclick: move |_| {
-                                    let path = format!("/api/arbitrage/api/v1/profiles/{id}");
-                                    spawn(async move {
-                                        if send_json("DELETE", &path, String::new()).await.is_ok() {
-                                            selected_id.set(String::new());
-                                            profiles.restart();
-                                        }
-                                    });
-                                },
-                                { t(lang, "arbitrage.bots.delete") }
-                            }
-                        }
-                    }
+            p { class: "arb-sub", style: "margin: 0;",
+                match editing_name {
+                    Some(name) => rsx! { "Editing " b { "{name}" } " - save to update the bot, or cancel to start a new one." },
+                    None => rsx! { "New bot - pick a strategy preset or fill in the fields, then create it. Credentials are managed in Accounts." },
                 }
             }
         }
-
-        // The editor is ALWAYS open. `key` remounts it when the picked bot
-        // changes so its fields reseed from the selected profile.
+        // Its own block so the key sits on the block's first node (Dioxus
+        // ignores a key anywhere else, and the editor would never reseed).
+        {rsx! {
         BotForm {
             key: "{form_key}",
             lang,
             accounts: accts.clone(),
             accounts_loading,
             seed,
-            on_done: move |saved: bool| {
-                if saved {
-                    profiles.restart();
-                } else {
-                    // Cancel → drop back to a fresh new bot.
-                    selected_id.set(String::new());
+            on_done: move |saved: Option<String>| {
+                ctx.draft.set(None);
+                match saved {
+                    Some(id) => {
+                        if !id.is_empty() && id != "—" {
+                            ctx.selected.set(id.clone());
+                            ctx.editing.set(id);
+                        }
+                        ctx.profiles.restart();
+                    }
+                    None => {
+                        // Cancel → drop back to a fresh new bot.
+                        ctx.editing.set(String::new());
+                    }
                 }
+                ctx.draft_version += 1;
             },
         }
+        }}
     }
 }
 
@@ -2398,6 +2178,10 @@ struct ExchCfg {
     maker_fee: String,
     poll: String,
     latency: String,
+    /// Canonical pairs NOT traded on this venue (per-exchange opt-out). Every
+    /// pair trades on every venue by default; unticking one here stops it on
+    /// this venue only, e.g. a thin or phantom feed, while keeping the rest.
+    excluded: Vec<String>,
 }
 
 /// A string field from a JSON object, falling back to `dflt` when absent/blank.
@@ -2422,8 +2206,29 @@ fn pair_from_json(o: &Value) -> PairCfg {
 }
 
 /// Build an `ExchCfg` from a seeded `exchanges[]` entry, pulling the human
-/// label/type from the connected-accounts list (edit mode).
-fn exch_from_json(e: &Value, accounts: &[Value]) -> ExchCfg {
+/// label/type from the connected-accounts list (edit mode). A venue whose
+/// symbol bindings omit some of the profile's pairs had those pairs opted out;
+/// an empty binding list means "every pair" (how scanner seeds arrive).
+fn exch_from_json(e: &Value, accounts: &[Value], all_symbols: &[String]) -> ExchCfg {
+    let bound: Vec<String> = e
+        .get("symbols")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .map(|b| str_field(b, "canonical_symbol").to_uppercase())
+                .filter(|s| !s.is_empty() && s != "—")
+                .collect()
+        })
+        .unwrap_or_default();
+    let excluded = if bound.is_empty() {
+        Vec::new()
+    } else {
+        all_symbols
+            .iter()
+            .filter(|s| !bound.iter().any(|b| b.eq_ignore_ascii_case(s)))
+            .cloned()
+            .collect()
+    };
     let account_id = str_field(e, "account_id");
     let acc = accounts
         .iter()
@@ -2441,6 +2246,89 @@ fn exch_from_json(e: &Value, accounts: &[Value]) -> ExchCfg {
         maker_fee: vfield(e, "maker_fee_bps", ""),
         poll: vfield(e, "poll_every_ms", "250"),
         latency: vfield(e, "shadow_latency_ms", ""),
+        excluded,
+    }
+}
+
+/// REST fallback cadence per exchange. The quote streams carry a bot; REST only
+/// refills a pair whose stream has gone quiet, one pair after another. At 250 ms
+/// that is harmless for a handful of pairs and a rate-limit ban for a hundred
+/// quiet alts, so the interval grows with the pair count - ~1.4 s at 120 pairs -
+/// while small bots keep the snappy default.
+fn rest_poll_every_ms(pair_count: usize) -> u64 {
+    (pair_count as u64 * 12).clamp(250, 3000)
+}
+
+/// Canonical exchange type for an account's `exchange_type`, matching the
+/// arbitrage service's `canonical_exchange_type` so a vault slug
+/// (`binance_spot`, `gateio`, `crypto_com`) and a bot type (`BinanceSpot`) name
+/// the same venue.
+fn canonical_exchange_type(raw: &str) -> String {
+    let key = raw.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    let canonical = match key.as_str() {
+        "binancespot" | "binance_spot" | "binance" => "BinanceSpot",
+        "binancefutures" | "binance_futures" => "BinanceFutures",
+        "bybit" => "Bybit",
+        "bybitfutures" | "bybit_futures" | "bybit_linear" => "BybitFutures",
+        "coinbase" | "coinbase_pro" | "coinbase_advanced" => "Coinbase",
+        "mexc" => "MEXC",
+        "okx" => "OKX",
+        "blofin" => "BloFin",
+        "kraken" | "kraken_spot" => "Kraken",
+        "krakenfutures" | "kraken_futures" => "KrakenFutures",
+        "kucoin" => "KuCoin",
+        "coinex" => "CoinEx",
+        "coinw" => "CoinW",
+        "gate" | "gateio" | "gate_io" => "Gate",
+        "bitget" | "bitget_spot" => "Bitget",
+        "htx" | "huobi" => "HTX",
+        "bitfinex" => "Bitfinex",
+        "bitstamp" => "Bitstamp",
+        "gemini" => "Gemini",
+        "cryptocom" | "crypto_com" | "crypto.com" => "CryptoCom",
+        "bingx" => "BingX",
+        "bitmart" => "BitMart",
+        "poloniex" => "Poloniex",
+        "xt" | "xt_com" | "xt.com" => "XT",
+        "whitebit" => "WhiteBIT",
+        "onchain" | "on_chain" => "OnChain",
+        "gmxv2" | "gmx_v2" | "gmx" => "GmxV2",
+        _ => return raw.trim().to_string(),
+    };
+    canonical.to_string()
+}
+
+/// Base-tier retail taker fee (bps) per venue - no VIP tier, no token discount.
+fn default_taker_fee_bps(exchange_type: &str) -> f64 {
+    match canonical_exchange_type(exchange_type).as_str() {
+        "BinanceSpot" | "OKX" | "Bybit" | "Bitget" | "BingX" | "WhiteBIT" => 10.0,
+        "BinanceFutures" => 7.5,
+        "Coinbase" | "CryptoCom" | "BitMart" => 25.0,
+        "MEXC" => 5.0,
+        "KuCoin" | "GmxV2" => 8.0,
+        "CoinEx" | "CoinW" | "Gate" | "HTX" | "Bitfinex" | "Poloniex" | "XT" => 20.0,
+        "Bitstamp" | "Gemini" => 40.0,
+        "BloFin" => 6.0,
+        "Kraken" | "KrakenFutures" => 26.0,
+        "OnChain" => 0.0,
+        _ => 10.0,
+    }
+}
+
+/// Base-tier retail maker fee (bps) per venue. Only MEXC is a durable 0% maker;
+/// CoinEx's 0% applies to its AMM stablecoin market, not the order book.
+fn default_maker_fee_bps(exchange_type: &str) -> f64 {
+    match canonical_exchange_type(exchange_type).as_str() {
+        "BinanceSpot" | "BinanceFutures" => 7.5,
+        "OKX" | "KuCoin" | "GmxV2" => 8.0,
+        "Bybit" | "Bitget" | "BingX" | "WhiteBIT" | "Bitfinex" => 10.0,
+        "Coinbase" | "CryptoCom" | "BitMart" | "Kraken" | "KrakenFutures" => 25.0,
+        "MEXC" | "OnChain" => 0.0,
+        "CoinEx" => 16.0,
+        "CoinW" | "Gate" | "HTX" | "Poloniex" | "XT" | "Gemini" => 20.0,
+        "Bitstamp" => 30.0,
+        "BloFin" => 2.0,
+        _ => 8.0,
     }
 }
 
@@ -2516,7 +2404,8 @@ fn BotForm(
     accounts: Vec<Value>,
     #[props(default = false)] accounts_loading: bool,
     seed: Option<Value>,
-    on_done: EventHandler<bool>,
+    /// `Some(profile_id)` after a successful save, `None` on cancel.
+    on_done: EventHandler<Option<String>>,
 ) -> Element {
     let editing = seed.as_ref().and_then(|s| s.get("profile_id")).is_some();
 
@@ -2601,13 +2490,19 @@ fn BotForm(
 
     // --- Exchanges: one card per selected account, each with its own fees, poll
     //     cadence and shadow latency. The account chips toggle membership here. ---
+    let seed_symbols: Vec<String> = seed
+        .as_ref()
+        .and_then(|s| s.get("symbols"))
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().map(|r| str_field(r, "symbol").to_uppercase()).collect())
+        .unwrap_or_default();
     let mut exchanges = use_signal(|| {
         seed.as_ref()
             .and_then(|s| s.get("exchanges"))
             .and_then(|a| a.as_array())
             .map(|arr| {
                 arr.iter()
-                    .map(|e| exch_from_json(e, &accounts))
+                    .map(|e| exch_from_json(e, &accounts, &seed_symbols))
                     .collect::<Vec<ExchCfg>>()
             })
             .unwrap_or_default()
@@ -2631,8 +2526,13 @@ fn BotForm(
 
     // --- Execution ---
     let mut exec_style = use_signal(|| {
+        // Maker-then-hedge by default: on any venue pair it pays one taker fee
+        // and one slippage cushion instead of two, and earns the resting
+        // venue's spread instead of paying it, so it clears every gap taker
+        // clears and more. Only the new-bot default - saved profiles keep
+        // their stored style.
         let s = seed_str(&seed, &["execution", "execution_style"]);
-        if s.is_empty() { "taker".to_string() } else { s }
+        if s.is_empty() { "maker".to_string() } else { s }
     });
     let mut max_concurrent = use_signal(|| {
         let s = seed_str(&seed, &["execution", "max_concurrent_executions"]);
@@ -2716,12 +2616,27 @@ fn BotForm(
         let s = seed_str(&seed, &["execution", "hold_ladder_tranches"]);
         if s.is_empty() { "0".to_string() } else { s }
     });
+    // The grid exit rests in front of the resistance wall rather than waiting
+    // for the bid to climb to it, with a day to fill - matching the bot's
+    // shipped defaults so a fresh form and a retuned one describe the same
+    // strategy.
     let mut stablecoin_maker_exit =
-        use_signal(|| seed_bool(&seed, &["execution", "stablecoin_maker_exit"], false));
+        use_signal(|| seed_bool(&seed, &["execution", "stablecoin_maker_exit"], true));
     let mut stablecoin_maker_exit_age = use_signal(|| {
         let s = seed_str(&seed, &["execution", "stablecoin_maker_exit_max_age_secs"]);
-        if s.is_empty() { "900".to_string() } else { s }
+        if s.is_empty() { "86400".to_string() } else { s }
     });
+    // Separate age cap for stablecoin inventory: a peg position needs days, not
+    // the hour a volatile hold gets. Default 3 days.
+    let mut stablecoin_max_hold = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_max_hold_secs"]);
+        if s.is_empty() { "259200".to_string() } else { s }
+    });
+    // Route-aware sizing: scale each pair+venue route 0.1x-5x from its own
+    // clean-fill and retained-edge history. Off by default - enable once there
+    // is a meaningful base-size sample.
+    let mut adaptive_alloc =
+        use_signal(|| seed_bool(&seed, &["execution", "adaptive_allocation_enabled"], false));
     // Intentional volatile mean-reversion entries. Explicit opt-in because
     // these hold directional inventory instead of closing both legs now.
     let mut delayed_enabled =
@@ -2750,7 +2665,13 @@ fn BotForm(
     });
     let mut stablecoin_grid_ttl = use_signal(|| {
         let s = seed_str(&seed, &["execution", "stablecoin_grid_order_ttl_secs"]);
-        if s.is_empty() { "300".to_string() } else { s }
+        if s.is_empty() { "3600".to_string() } else { s }
+    });
+    // The grid's own touch-spread limit. It used to share the volatile path's
+    // 25 bps limit, which refused exactly the wide-spread books it earns most on.
+    let mut stablecoin_max_local_spread = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "stablecoin_max_local_spread_bps"]);
+        if s.is_empty() { "60".to_string() } else { s }
     });
     let mut delayed_min_discount = use_signal(|| {
         let s = seed_str(&seed, &["execution", "delayed_min_entry_discount_bps"]);
@@ -2772,22 +2693,29 @@ fn BotForm(
     let mut saving = use_signal(|| false);
     let mut msg = use_signal(|| None::<(bool, String)>);
 
-    let profile_id = seed
-        .as_ref()
-        .and_then(|s| s.get("profile_id"))
-        .and_then(|v| v.as_str())
-        .map(String::from);
+    // Kept in signals (which are `Copy`) so `build_body` below is a `Copy`
+    // closure that both Save and the preset stacker can call.
+    let profile_id_sig = use_signal(|| {
+        seed.as_ref()
+            .and_then(|s| s.get("profile_id"))
+            .and_then(|v| v.as_str())
+            .map(String::from)
+    });
+    let seed_metadata = use_signal(|| {
+        seed.as_ref()
+            .and_then(|s| s.get("metadata"))
+            .and_then(|m| m.as_object())
+            .cloned()
+            .unwrap_or_default()
+    });
     let is_maker = exec_style() == "maker";
     let is_tri = exec_style() == "triangular";
     let is_carry = exec_style() == "carry";
 
-    let save = move |_| {
-        let style = exec_style();
-        let is_tri = style == "triangular";
-        let is_carry = style == "carry";
-
-        // Build and validate the payload from the per-pair / per-exchange cards.
-        // Blank-symbol pair cards are dropped; symbols are canonicalized upper.
+    // The pair cards to persist: blank-symbol cards dropped, symbols
+    // canonicalized upper, and (triangular) any leg symbol not already its own
+    // card merged in with the current pair defaults so every venue streams it.
+    let collect_pairs = move || -> Vec<PairCfg> {
         let mut pair_list: Vec<PairCfg> = pairs()
             .into_iter()
             .filter(|p| !p.symbol.trim().is_empty())
@@ -2796,18 +2724,12 @@ fn BotForm(
                 p
             })
             .collect();
-        let tri_legs = [
-            (tri_l1_sym().trim().to_uppercase(), tri_l1_side()),
-            (tri_l2_sym().trim().to_uppercase(), tri_l2_side()),
-            (tri_l3_sym().trim().to_uppercase(), tri_l3_side()),
-        ];
-        // For triangular, merge any leg symbols not already configured as their
-        // own pair card (using the current pair defaults) so every venue streams them.
-        if is_tri {
-            for (sym, _) in &tri_legs {
-                if !sym.is_empty() && !pair_list.iter().any(|p| p.symbol.eq_ignore_ascii_case(sym)) {
+        if exec_style() == "triangular" {
+            for sym in [tri_l1_sym(), tri_l2_sym(), tri_l3_sym()] {
+                let sym = sym.trim().to_uppercase();
+                if !sym.is_empty() && !pair_list.iter().any(|p| p.symbol.eq_ignore_ascii_case(&sym)) {
                     pair_list.push(PairCfg {
-                        symbol: sym.clone(),
+                        symbol: sym,
                         min_edge: min_edge_bps(),
                         notional: trade_notional_usd(),
                         quote_age: max_quote_age_ms(),
@@ -2819,37 +2741,29 @@ fn BotForm(
                 }
             }
         }
+        pair_list
+    };
+
+    // The full `CreateArbitrageProfileRequest` body for the form as it stands,
+    // unvalidated. Save validates first; the preset stacker uses it as the
+    // "current form" a preset folds into.
+    let build_body = move || -> Value {
+        let style = exec_style();
+        let is_tri = style == "triangular";
+        let is_carry = style == "carry";
+        let pair_list = collect_pairs();
+        let tri_legs = [
+            (tri_l1_sym().trim().to_uppercase(), tri_l1_side()),
+            (tri_l2_sym().trim().to_uppercase(), tri_l2_side()),
+            (tri_l3_sym().trim().to_uppercase(), tri_l3_side()),
+        ];
         let exch_list = exchanges();
-        if name().trim().is_empty() {
-            msg.set(Some((false, t(lang, "arb_botform.err.name_required").to_string())));
-            return;
-        }
-        // Triangular legs supply their own symbols; other styles need a pair.
-        if pair_list.is_empty() {
-            msg.set(Some((false, t(lang, "arb_botform.err.symbol_required").to_string())));
-            return;
-        }
-        // Triangular is single-venue (≥1 account); taker/maker/carry need ≥2.
-        let min_accounts = if is_tri { 1 } else { 2 };
-        if exch_list.len() < min_accounts {
-            let key = if is_tri { "arb_botform.err.one_account" } else { "arb_botform.err.two_accounts" };
-            msg.set(Some((false, t(lang, key).to_string())));
-            return;
-        }
-        if is_tri && tri_legs.iter().any(|(s, _)| s.is_empty()) {
-            msg.set(Some((false, t(lang, "arb_botform.err.tri_legs").to_string())));
-            return;
-        }
-        if is_tri && tri_venue().is_empty() {
-            msg.set(Some((false, t(lang, "arb_botform.err.tri_venue").to_string())));
-            return;
-        }
         let maker = style == "maker";
 
-        // Per-symbol request objects (each pair's own params) + the binding list
-        // reused by every venue (exchange_symbol = canonical without the slash).
+        // Per-symbol request objects (each pair's own params). Venue bindings
+        // are built per exchange below so a pair can be opted out per venue
+        // (exchange_symbol = canonical without the slash).
         let mut symbol_objs: Vec<Value> = Vec::new();
-        let mut bindings: Vec<Value> = Vec::new();
         for p in &pair_list {
             let mut o = serde_json::Map::new();
             o.insert("symbol".into(), Value::from(p.symbol.clone()));
@@ -2867,10 +2781,6 @@ fn BotForm(
                 o.insert("slippage_tolerance_bps".into(), n);
             }
             symbol_objs.push(Value::Object(o));
-            bindings.push(serde_json::json!({
-                "canonical_symbol": p.symbol,
-                "exchange_symbol": p.symbol.replace('/', ""),
-            }));
         }
 
         // One exchange entry per selected account, each with its own fees, poll
@@ -2880,6 +2790,7 @@ fn BotForm(
         let mut used_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut slug_by_account: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
+        let default_poll = rest_poll_every_ms(pair_list.len());
         for ex in &exch_list {
             let ex_type = if ex.exchange_type.is_empty() { "exchange" } else { ex.exchange_type.as_str() };
             let mut slug = ex_type.to_lowercase();
@@ -2896,15 +2807,36 @@ fn BotForm(
             o.insert("exchange_id".into(), Value::from(slug));
             o.insert("taker_fee_bps".into(), jdec(&ex.taker_fee).unwrap_or(Value::from(10)));
             if maker {
-                if let Some(n) = jdec(&ex.maker_fee) {
+                // Blank in maker mode sends the venue's realistic maker rate
+                // rather than nothing: absent, the bot falls back to the (much
+                // higher) taker fee, which silently defeats maker mode on tight
+                // stablecoin spreads.
+                let fee = jdec(&ex.maker_fee).or_else(|| {
+                    serde_json::Number::from_f64(default_maker_fee_bps(&ex.exchange_type))
+                        .map(Value::Number)
+                });
+                if let Some(n) = fee {
                     o.insert("maker_fee_bps".into(), n);
                 }
             }
-            o.insert("poll_every_ms".into(), jint(&ex.poll).unwrap_or(Value::from(250)));
+            o.insert(
+                "poll_every_ms".into(),
+                jint(&ex.poll).unwrap_or(Value::from(default_poll)),
+            );
             if let Some(n) = jint(&ex.latency) {
                 o.insert("shadow_latency_ms".into(), n);
             }
-            o.insert("symbols".into(), Value::Array(bindings.clone()));
+            let bindings: Vec<Value> = pair_list
+                .iter()
+                .filter(|p| !ex.excluded.iter().any(|x| x.eq_ignore_ascii_case(&p.symbol)))
+                .map(|p| {
+                    serde_json::json!({
+                        "canonical_symbol": p.symbol,
+                        "exchange_symbol": p.symbol.replace('/', ""),
+                    })
+                })
+                .collect();
+            o.insert("symbols".into(), Value::Array(bindings));
             exchange_objs.push(Value::Object(o));
         }
 
@@ -2937,6 +2869,10 @@ fn BotForm(
         execution.insert(
             "allow_derivative_instant_arb".into(),
             Value::from(allow_derivative_arb()),
+        );
+        execution.insert(
+            "adaptive_allocation_enabled".into(),
+            Value::from(adaptive_alloc()),
         );
         if let Some(n) = jdec(&breakeven_safety()) {
             execution.insert("breakeven_safety_bps".into(), n);
@@ -2974,6 +2910,9 @@ fn BotForm(
         if let Some(n) = jint(&stablecoin_maker_exit_age()) {
             execution.insert("stablecoin_maker_exit_max_age_secs".into(), n);
         }
+        if let Some(n) = jint(&stablecoin_max_hold()) {
+            execution.insert("stablecoin_max_hold_secs".into(), n);
+        }
         execution.insert(
             "delayed_exit_enabled".into(),
             Value::from(delayed_enabled() && style == "taker"),
@@ -3005,6 +2944,9 @@ fn BotForm(
         }
         if let Some(n) = jint(&stablecoin_grid_ttl()) {
             execution.insert("stablecoin_grid_order_ttl_secs".into(), n);
+        }
+        if let Some(n) = jdec(&stablecoin_max_local_spread()) {
+            execution.insert("stablecoin_max_local_spread_bps".into(), n);
         }
         if let Some(n) = jdec(&delayed_min_discount()) {
             execution.insert("delayed_min_entry_discount_bps".into(), n);
@@ -3056,18 +2998,13 @@ fn BotForm(
         // fills, NO real orders. Live places real orders. We preserve any other
         // metadata the profile already carries (e.g. risk limits) on edit.
         let paper = trade_mode() == "paper";
-        let mut metadata = seed
-            .as_ref()
-            .and_then(|s| s.get("metadata"))
-            .and_then(|m| m.as_object())
-            .cloned()
-            .unwrap_or_default();
+        let mut metadata = seed_metadata();
         metadata.insert("paper_trading".into(), Value::from(paper));
         metadata.insert("mode".into(), Value::from(if paper { "simulation" } else { "live" }));
 
         let mut body = serde_json::Map::new();
-        if let Some(id) = &profile_id {
-            body.insert("profile_id".into(), Value::from(id.clone()));
+        if let Some(id) = profile_id_sig() {
+            body.insert("profile_id".into(), Value::from(id));
         }
         body.insert("name".into(), Value::from(name().trim().to_string()));
         let desc = description();
@@ -3080,16 +3017,51 @@ fn BotForm(
         body.insert("execution".into(), Value::Object(execution));
         body.insert("scoring".into(), scoring);
         body.insert("metadata".into(), Value::Object(metadata));
-        let payload = Value::Object(body).to_string();
+        Value::Object(body)
+    };
+
+    let mut save = move |_: ()| {
+        let style = exec_style();
+        let is_tri = style == "triangular";
+        let pair_list = collect_pairs();
+        let tri_legs = [tri_l1_sym(), tri_l2_sym(), tri_l3_sym()];
+        let exch_list = exchanges();
+        if name().trim().is_empty() {
+            msg.set(Some((false, t(lang, "arb_botform.err.name_required").to_string())));
+            return;
+        }
+        // Triangular legs supply their own symbols; other styles need a pair.
+        if pair_list.is_empty() {
+            msg.set(Some((false, t(lang, "arb_botform.err.symbol_required").to_string())));
+            return;
+        }
+        // Triangular and the stablecoin grid are single-venue (≥1 account);
+        // cross-venue taker/maker/carry need ≥2.
+        let single_venue = is_tri || (stablecoin_repeg_enabled() && (style == "taker" || style == "maker"));
+        let min_accounts = if single_venue { 1 } else { 2 };
+        if exch_list.len() < min_accounts {
+            let key = if single_venue { "arb_botform.err.one_account" } else { "arb_botform.err.two_accounts" };
+            msg.set(Some((false, t(lang, key).to_string())));
+            return;
+        }
+        if is_tri && tri_legs.iter().any(|s| s.trim().is_empty()) {
+            msg.set(Some((false, t(lang, "arb_botform.err.tri_legs").to_string())));
+            return;
+        }
+        if is_tri && tri_venue().is_empty() {
+            msg.set(Some((false, t(lang, "arb_botform.err.tri_venue").to_string())));
+            return;
+        }
+        let payload = build_body().to_string();
 
         saving.set(true);
         msg.set(None);
         spawn(async move {
             match post_json("/api/arbitrage/api/v1/profiles", payload).await {
-                Ok(_) => {
+                Ok(saved) => {
                     saving.set(false);
                     msg.set(Some((true, t(lang, "arb_botform.status.saved").to_string())));
-                    on_done.call(true);
+                    on_done.call(Some(str_field(&saved, "profile_id")));
                 }
                 Err(e) => {
                     saving.set(false);
@@ -3099,6 +3071,69 @@ fn BotForm(
         });
     };
 
+    // Whole-strategy presets and scanner hand-offs fold into the form as it
+    // stands (`build_body`) and remount it from the merged draft, so stacking
+    // several presets builds one combined watchlist.
+    let ctx = try_use_context::<ArbCtx>();
+    let stack_fields = {
+        let accounts = accounts.clone();
+        move |fields: Value| {
+            if let Some(mut c) = ctx {
+                let (merged, missing) = presets::stack_preset(&build_body(), &fields, &accounts);
+                c.notice.set(presets::missing_note(&missing));
+                c.draft.set(Some(merged));
+                c.draft_version += 1;
+            }
+        }
+    };
+    // A scanner's "use in paper" lands here: consume it once accounts are known.
+    {
+        let stack_fields = stack_fields.clone();
+        use_effect(move || {
+            let Some(mut c) = ctx else { return };
+            if accounts_loading || c.pending_fields.read().is_none() {
+                return;
+            }
+            let taken = c.pending_fields.write().take();
+            if let Some(fields) = taken {
+                stack_fields(fields);
+            }
+        });
+    }
+    // "Run now" re-seeds the form from a blank one plus the preset, then saves
+    // it here so it goes through the same validation as a manual save.
+    use_effect(move || {
+        let Some(mut c) = ctx else { return };
+        if accounts_loading || !*c.autosave.read() {
+            return;
+        }
+        c.autosave.set(false);
+        save(());
+    });
+    let launch_preset = {
+        let accounts = accounts.clone();
+        move |preset: Value| {
+            let Some(mut c) = ctx else { return };
+            let blank = serde_json::json!({
+                "name": str_field(&preset, "label"),
+                "is_active": true,
+                "symbols": [],
+                "exchanges": [],
+                "execution": {},
+                "scoring": {},
+                "metadata": { "paper_trading": true, "mode": "simulation" },
+            });
+            let fields = preset.get("fields").cloned().unwrap_or(Value::Null);
+            let (merged, missing) = presets::stack_preset(&blank, &fields, &accounts);
+            c.notice.set(presets::missing_note(&missing));
+            c.editing.set(String::new());
+            c.draft.set(Some(merged));
+            c.autosave.set(true);
+            c.draft_version += 1;
+        }
+    };
+    let notice = ctx.and_then(|c| c.notice.read().clone());
+
     rsx! {
         div { class: "arb-form",
             h3 { class: "arb-section-h",
@@ -3107,6 +3142,74 @@ fn BotForm(
 
             if accounts.is_empty() && !accounts_loading {
                 div { class: "arb-empty", { t(lang, "arb_botform.empty.connect_accounts") } }
+            }
+            if let Some(note) = notice {
+                div { class: "arb-note warn",
+                    "{note} "
+                    button {
+                        class: "arb-btn ghost",
+                        r#type: "button",
+                        onclick: move |_| { if let Some(mut c) = ctx { c.notice.set(None); } },
+                        "Dismiss"
+                    }
+                }
+            }
+
+            // Whole-strategy presets, ported from the source dashboard. Each
+            // stacks onto the form (pairs and venues union, thresholds take the
+            // preset's value); venues map onto the accounts you have connected.
+            h4 { class: "arb-section-h", "Strategy presets" }
+            presets::PresetRow {
+                title: "Alt universe experiment · 120 pairs".to_string(),
+                help: "The wide cross-venue experiment: 120 USDT alts, each listed on 10+ exchanges and ranked by live 24h volume, paper-traded against the real books with adaptive allocation deciding where the capital goes. Fees are each exchange's base retail rate, with no VIP tier or token discount. The Maker preset only uses exchanges whose public trades feed the paper fill model, so a resting order fills against real prints rather than quote flicker. ▶ run now creates the bot from a blank form and starts it; clicking the name stacks it onto this form for editing. Exchanges you have no account for are skipped.".to_string(),
+                group: "alt_universe".to_string(),
+                open: true,
+                launchable: true,
+                on_apply: {
+                    let f = stack_fields.clone();
+                    move |fields: Value| f(fields)
+                },
+                on_launch: {
+                    let f = launch_preset.clone();
+                    move |preset: Value| f(preset)
+                },
+            }
+            presets::PresetRow {
+                title: "Stablecoin presets · exchange only".to_string(),
+                help: "No on-chain leg: these trade stablecoins between exchanges, or inside one. The maker-then-hedge pairs rest on MEXC (the one durable 0% maker on USDC/USDT) and hedge as a taker on Binance/OKX/Bybit. The grid arms buy a support and sell a resistance inside the peg band on one venue - A/B arms meant to be compared against each other.".to_string(),
+                group: "stablecoin_cex".to_string(),
+                on_apply: {
+                    let f = stack_fields.clone();
+                    move |fields: Value| f(fields)
+                },
+            }
+            {
+                let retune = presets::grid_retune();
+                let retune_fields = retune.get("fields").cloned().unwrap_or(Value::Null);
+                let retune_label = str_field(&retune, "label");
+                let retune_blurb = str_field(&retune, "blurb");
+                let f = stack_fields.clone();
+                let grid_on = stablecoin_repeg_enabled();
+                let retune_title = if grid_on {
+                    retune_blurb.clone()
+                } else {
+                    "Turn the stablecoin grid on first - these settings only affect grid entries.".to_string()
+                };
+                rsx! {
+                    details { class: "arb-preset-row",
+                        summary { "Stablecoin grid · retune" }
+                        p { class: "hint", "For a grid that already has its pairs and venues chosen: applies only the four settings that changed (entry TTL 1h · maker exit on, 1-day budget · grid spread limit 60 bps) and leaves everything else alone." }
+                        button {
+                            class: "arb-preset",
+                            r#type: "button",
+                            disabled: !grid_on,
+                            title: "{retune_title}",
+                            onclick: move |_| f(retune_fields.clone()),
+                            "{retune_label}"
+                        }
+                        p { class: "arb-note", "{retune_blurb}" }
+                    }
+                }
             }
 
             // Presets — one click fills the tuning fields with a tested profile.
@@ -3339,6 +3442,7 @@ fn BotForm(
                                             maker_fee: maker_fee(),
                                             poll: poll_every_ms(),
                                             latency: def_latency(),
+                                            excluded: Vec::new(),
                                         });
                                     }
                                     exchanges.set(cur);
@@ -3388,21 +3492,68 @@ fn BotForm(
                             span { class: "hint", { t(lang, "arb_botform.hint.latency_blank") } }
                         }
                     }
+                    // Per-exchange pair opt-out: every pair trades on every venue
+                    // by default; untick one to stop it here only (e.g. a thin or
+                    // phantom feed) while keeping it on the others.
+                    {
+                        let form_pairs: Vec<String> = pairs()
+                            .iter()
+                            .map(|p| p.symbol.trim().to_uppercase())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        let excluded_count = ex.excluded.iter().filter(|x| form_pairs.contains(x)).count();
+                        rsx! {
+                            if form_pairs.len() > 1 {
+                                details { class: "arb-venue-pairs",
+                                    summary {
+                                        "Pairs on this venue: {form_pairs.len() - excluded_count}/{form_pairs.len()}"
+                                    }
+                                    div { class: "arb-presets",
+                                        for sym in form_pairs.iter().cloned() {
+                                            {
+                                                let on = !ex.excluded.iter().any(|x| x.eq_ignore_ascii_case(&sym));
+                                                let sym_toggle = sym.clone();
+                                                rsx! {
+                                                    button {
+                                                        class: if on { "arb-preset active" } else { "arb-preset" },
+                                                        r#type: "button",
+                                                        onclick: move |_| {
+                                                            let mut v = exchanges();
+                                                            let list = &mut v[idx].excluded;
+                                                            if let Some(pos) = list.iter().position(|x| x.eq_ignore_ascii_case(&sym_toggle)) {
+                                                                list.remove(pos);
+                                                            } else {
+                                                                list.push(sym_toggle.clone());
+                                                            }
+                                                            exchanges.set(v);
+                                                        },
+                                                        if on { "✓ {sym}" } else { "✕ {sym}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    p { class: "hint", "A pair needs at least two enabled venues to ever produce a cross-venue arbitrage." }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
             // Execution
             h4 { class: "arb-section-h", { t(lang, "arb_botform.section.execution") } }
             div { class: "arb-filters",
-                button {
-                    class: if exec_style() == "taker" { "arb-filter active" } else { "arb-filter" },
-                    onclick: move |_| exec_style.set("taker".to_string()),
-                    { t(lang, "arb_botform.exec.taker") }
-                }
+                // Maker first: it is the new-bot default.
                 button {
                     class: if exec_style() == "maker" { "arb-filter active" } else { "arb-filter" },
                     onclick: move |_| exec_style.set("maker".to_string()),
                     { t(lang, "arb_botform.exec.maker") }
+                }
+                button {
+                    class: if exec_style() == "taker" { "arb-filter active" } else { "arb-filter" },
+                    onclick: move |_| exec_style.set("taker".to_string()),
+                    { t(lang, "arb_botform.exec.taker") }
                 }
                 button {
                     class: if exec_style() == "triangular" { "arb-filter active" } else { "arb-filter" },
@@ -3521,6 +3672,15 @@ fn BotForm(
             // Not shown for carry, which runs its own delta-neutral risk gate.
             if !is_carry {
                 h4 { class: "arb-section-h", { t(lang, "arb_botform.section.risk") } }
+                presets::PresetRow {
+                    title: "Hold / exit A/B arms".to_string(),
+                    help: "One-click hold-strategy experiments. Each arm changes exactly one knob against the Baseline so a win is attributable; they only touch the hold/exit settings below, never pairs, sizing or venues. The vol-stop arm makes the flat stop inert, and the decay arm is driven by max hold - don't combine them with the tight-stop or patient arms if you want to read the effect cleanly.".to_string(),
+                    group: "hold_exit".to_string(),
+                    on_apply: {
+                        let f = stack_fields.clone();
+                        move |fields: Value| f(fields)
+                    },
+                }
                 div { class: "arb-form-grid",
                     div { class: "arb-field",
                         label {
@@ -3556,6 +3716,13 @@ fn BotForm(
                             { t(lang, "arb_botform.risk.allow_derivative_arb") }
                         }
                         span { class: "hint", { t(lang, "arb_botform.risk.allow_derivative_arb.hint") } }
+                    }
+                    div { class: "arb-field",
+                        label {
+                            input { r#type: "checkbox", checked: adaptive_alloc(), oninput: move |e| adaptive_alloc.set(e.checked()) }
+                            "Adaptive route allocation"
+                        }
+                        span { class: "hint", "Size each pair + venue route between 0.1× and 5× the base amount from its own clean fills, retained edge and bps earned per fill, once it is past warm-up. Enable after you have a meaningful base-size sample." }
                     }
                     div { class: "arb-field",
                         { label_help(lang, "arb_botform.risk.breakeven_safety") }
@@ -3615,11 +3782,20 @@ fn BotForm(
                         input { value: "{stablecoin_maker_exit_age}", oninput: move |e| stablecoin_maker_exit_age.set(e.value()) }
                     }
                     div { class: "arb-field",
+                        label { "Stablecoin max hold (seconds)" }
+                        input { value: "{stablecoin_max_hold}", oninput: move |e| stablecoin_max_hold.set(e.value()) }
+                        span { class: "hint", "Age cap for stablecoin inventory, separate from the volatile hold cap above: a peg position needs days, not an hour. Default 259200 (3 days)." }
+                    }
+                    div { class: "arb-field",
                         { label_help(lang, "arb_botform.risk.hold_ladder") }
                         input { value: "{hold_ladder}", oninput: move |e| hold_ladder.set(e.value()) }
                         span { class: "hint", { t(lang, "arb_botform.risk.hold_ladder.hint") } }
                     }
-                    if !is_maker && !is_tri && !is_carry {
+                    // The stablecoin grid runs under taker AND maker style (it is
+                    // itself a post-only strategy); the directional delayed exit
+                    // is taker-only.
+                    if !is_tri && !is_carry {
+                        if !is_maker {
                         div { class: "arb-field",
                             label {
                                 input {
@@ -3648,6 +3824,7 @@ fn BotForm(
                                 { t(lang, "arb_botform.delayed.enabled") }
                             }
                             span { class: "hint", { t(lang, "arb_botform.delayed.enabled.hint") } }
+                        }
                         }
                         div { class: "arb-field",
                             label {
@@ -3699,6 +3876,11 @@ fn BotForm(
                                 label { "Support order TTL (seconds)" }
                                 input { r#type: "number", min: "1", step: "1", value: "{stablecoin_grid_ttl}", oninput: move |e| stablecoin_grid_ttl.set(e.value()) }
                                 span { class: "hint", "Unfilled post-only entries are cancelled and re-screened after this time." }
+                            }
+                            div { class: "arb-field",
+                                label { "Grid spread limit (bps)" }
+                                input { r#type: "number", min: "1", step: "1", value: "{stablecoin_max_local_spread}", oninput: move |e| stablecoin_max_local_spread.set(e.value()) }
+                                span { class: "hint", "Widest touch spread the grid will still post into. Separate from the volatile path's limit, which refused the wide-spread books the grid earns most on. Default 60." }
                             }
                         }
                         if delayed_enabled() || stablecoin_repeg_enabled() {
@@ -3760,12 +3942,12 @@ fn BotForm(
             }
 
             div { class: "arb-form-actions",
-                button { class: "arb-btn", disabled: saving(), onclick: save,
+                button { class: "arb-btn", disabled: saving(), onclick: move |_| save(()),
                     if saving() { { t(lang, "arb_botform.btn.saving") } } else if editing { { t(lang, "arb_botform.btn.save_changes") } } else { { t(lang, "arb_botform.btn.create") } }
                 }
                 button {
                     class: "arb-btn ghost",
-                    onclick: move |_| on_done.call(false),
+                    onclick: move |_| on_done.call(None),
                     { t(lang, "arb_botform.btn.cancel") }
                 }
                 if let Some((ok, text)) = msg() {
@@ -3801,14 +3983,22 @@ fn LiveFeedTab(lang: Language) -> Element {
             tick += 1;
         }
     });
-    let snapshot = use_resource(move || async move {
+    // Scoped to the bot in focus, so every figure below is that bot's alone.
+    let ctx = use_context::<ArbCtx>();
+    let snapshot = use_resource(move || {
+        let profile = (ctx.selected)();
         let _ = tick();
-        fetch("/api/arbitrage/api/v1/state").await
+        async move { fetch(&workspace::scoped(workspace::STATE_PATH, &profile)).await }
     });
+    let profile = workspace::find_profile(&ctx, &(ctx.selected)());
 
     rsx! {
         h2 { class: "arb-section-h", { t(lang, "arbitrage.feed.title") } }
         p { class: "arb-sub", { t(lang, "arbitrage.feed.subtitle") } }
+        workspace::BotScopePicker {
+            label: "Showing bot".to_string(),
+            hint: "Quotes, opportunities, balances and performance below are this bot's only.".to_string(),
+        }
         {
             match snapshot.read().as_ref() {
                 None => rsx!( div { class: "arb-empty", { t(lang, "arbitrage.feed.loading") } } ),
@@ -3816,7 +4006,10 @@ fn LiveFeedTab(lang: Language) -> Element {
                 Some(Some(Value::Null)) => {
                     rsx!( div { class: "arb-empty", { t(lang, "arbitrage.feed.idle") } } )
                 }
-                Some(Some(v)) => render_live_feed(lang, v),
+                Some(Some(v)) => rsx! {
+                    workspace::FeedBotHero { lang, state: v.clone() }
+                    { render_live_feed(lang, v, profile.as_ref()) }
+                },
             }
         }
     }
@@ -3860,81 +4053,8 @@ fn held_positions_grid(lang: Language, held: &[Value]) -> Element {
     }
 }
 
-/// Route-level view of the same performance allocator used by the arbitrage
-/// engine. It keeps pair and venue direction together, so a good BTC route on
-/// one exchange combination cannot hide a weak one elsewhere.
-fn route_allocation_panel(executions: &[Value]) -> Element {
-    let mut routes: BTreeMap<String, (u32, u32, f64, f64)> = BTreeMap::new();
-    for execution in executions {
-        let label = format!(
-            "{} · {} → {}",
-            str_field(execution, "symbol"),
-            str_field(execution, "buy_exchange"),
-            str_field(execution, "sell_exchange"),
-        );
-        let entry = routes.entry(label).or_insert((0, 0, 0.0, 0.0));
-        entry.0 += 1;
-        if str_field(execution, "status") == "success" {
-            entry.1 += 1;
-            entry.2 += num_opt(execution, "expected_edge_bps").unwrap_or(0.0);
-            entry.3 += num_opt(execution, "realized_edge_bps").unwrap_or(0.0);
-        }
-    }
-    let mut rows: Vec<_> = routes
-        .into_iter()
-        .map(|(label, (attempts, successes, expected, realized))| {
-            // Pre-allocation Redis entries did not carry expected edge. Keep
-            // those routes neutral instead of mislabeling them as weak.
-            let warmed = attempts >= 3 && successes > 0 && expected > 0.0;
-            let retained = if expected > 0.0 {
-                (realized / expected).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let multiplier = if warmed {
-                0.5 + ((successes as f64 / attempts as f64) * retained).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            (label, attempts, successes, warmed, retained, multiplier)
-        })
-        .collect();
-    rows.sort_by(|a, b| b.5.total_cmp(&a.5));
-
-    rsx! {
-        h3 { class: "arb-section-h", "Adaptive route allocation" }
-        p { class: "arb-sub", "Each pair and exchange direction is sized from 0.5× to 1.5× after three attempts. Reliable fills that retain their detected edge receive more capital; depth and risk limits still cap every order." }
-        if rows.is_empty() {
-            div { class: "arb-empty", "Waiting for route history. New routes start at 1.0× base amount." }
-        } else {
-            div { class: "arb-grid",
-                for (label, attempts, successes, warmed, retained, multiplier) in rows.into_iter().take(6) {
-                    {
-                        let cls = if multiplier >= 1.0 { "arb-opp-edge pos" } else { "arb-opp-edge" };
-                        let detail = if warmed {
-                            format!("{successes}/{attempts} clean fills · {:.0}% edge retained", retained * 100.0)
-                        } else {
-                            format!("{successes}/{attempts} clean fills · warming up")
-                        };
-                        rsx! {
-                            div { class: "arb-card",
-                                h3 { class: "arb-route", "{label}" }
-                                p { class: "arb-opp-sub", "{detail}" }
-                                div { class: "arb-kpi",
-                                    span { "Allocation" }
-                                    span { class: "{cls}", "{multiplier:.2}× amount" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Render a resolved `/state` snapshot into the full live-feed layout.
-fn render_live_feed(lang: Language, v: &Value) -> Element {
+fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>) -> Element {
     let mode = str_field(v, "mode");
     let status = str_field(v, "status");
     let updated = fmt_time(&str_field(v, "updated_at"));
@@ -3944,9 +4064,6 @@ fn render_live_feed(lang: Language, v: &Value) -> Element {
     let exchanges = array_at(v, "exchanges");
     let opportunities = array_at(v, "opportunities");
     let executions = array_at(v, "executions");
-    let held = array_at(v, "held_positions");
-    let near_misses = array_at(v, "near_misses");
-    let logs = array_at(v, "logs");
 
     let live_mode = mode.eq_ignore_ascii_case("live");
     let running = status.eq_ignore_ascii_case("running") || status.eq_ignore_ascii_case("active");
@@ -3981,7 +4098,7 @@ fn render_live_feed(lang: Language, v: &Value) -> Element {
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.metrics.title") } }
         { feed_market_metrics(lang, &quotes, &executions, &totals) }
 
-        { route_allocation_panel(&executions) }
+        { workspace::route_allocation_panel_v2(&executions, profile) }
 
         // Quotes the bot is watching — with each venue's distance from the best
         // price and how fresh the quote is.
@@ -4095,69 +4212,8 @@ fn render_live_feed(lang: Language, v: &Value) -> Element {
             }
         }
 
-        // Money locked up in pending holds — rendered as cards (reference style)
-        // with the unrealized P&L up top and the price details below.
-        if !held.is_empty() {
-            h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.held.title") } }
-            p { class: "arb-sub", { t(lang, "arbitrage.feed.held.subtitle") } }
-            { held_positions_grid(lang, &held) }
-        }
-
-        // Near-misses — why a pair isn't trading.
-        h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.nearmiss.title") } }
-        p { class: "arb-sub", { t(lang, "arbitrage.feed.nearmiss.subtitle") } }
-        if near_misses.is_empty() {
-            div { class: "arb-empty", { t(lang, "arbitrage.feed.nearmiss.empty") } }
-        } else {
-            table { class: "arb-table",
-                thead { tr {
-                    th { { t(lang, "arbitrage.feed.col.symbol") } }
-                    th { { t(lang, "arbitrage.feed.col.mode") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.feed.col.grossspread") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.feed.col.netedge") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.feed.col.required") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.feed.col.shortby") } }
-                    th { { t(lang, "arbitrage.feed.col.reason") } }
-                    th { { t(lang, "arbitrage.feed.col.detected") } }
-                } }
-                tbody {
-                    for m in near_misses {
-                        tr {
-                            td { { str_field(&m, "symbol") } }
-                            td { { str_field(&m, "execution_style") } }
-                            td { class: "arb-num", { str_field(&m, "gross_spread_bps") } }
-                            td { class: "arb-num", { str_field(&m, "net_edge_bps") } }
-                            td { class: "arb-num", { str_field(&m, "required_edge_bps") } }
-                            td { class: "arb-num neg", { str_field(&m, "short_by_bps") } }
-                            td { { str_field(&m, "reason") } }
-                            td { { fmt_time(&str_field(&m, "detected_at")) } }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Raw log tail.
-        h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.logs.title") } }
-        if logs.is_empty() {
-            div { class: "arb-empty", { t(lang, "arbitrage.feed.logs.empty") } }
-        } else {
-            div { class: "arb-log",
-                for l in logs {
-                    {
-                        let level = str_field(&l, "level");
-                        let cls = format!("arb-log-line lvl-{}", level.to_lowercase());
-                        rsx! {
-                            div { class: "{cls}",
-                                span { class: "ts", { fmt_time(&str_field(&l, "timestamp")) } }
-                                span { class: "lvl", { level } }
-                                span { class: "msg", { str_field(&l, "message") } }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // Held positions, near-misses and the event log live in History,
+        // alongside the executed record they explain.
     }
 }
 
@@ -5323,10 +5379,21 @@ fn HistoryTab(lang: Language) -> Element {
     // The trade whose full calculation breakdown is open in the detail modal.
     let mut selected = use_signal(|| None::<Value>);
 
+    // Everything on this tab is the focused bot's: its ledger, holds,
+    // near-misses and log.
+    let ctx = use_context::<ArbCtx>();
+    let profile_sel = ctx.selected;
+    let bot_name = workspace::find_profile(&ctx, &profile_sel())
+        .map(|p| str_field(&p, "name"))
+        .unwrap_or_default();
+
     // Live snapshot — its current bids let us mark-to-market still-held lots
     // (status `buy_only_held`), whose realized P&L isn't booked yet. Absent /
     // unreachable → held rows simply show "—" in the P&L column.
-    let state = use_resource(|| async move { fetch("/api/arbitrage/api/v1/state").await });
+    let state = use_resource(move || {
+        let profile = profile_sel();
+        async move { fetch(&workspace::scoped(workspace::STATE_PATH, &profile)).await }
+    });
     let bid_map = state
         .read()
         .as_ref()
@@ -5351,13 +5418,14 @@ fn HistoryTab(lang: Language) -> Element {
     // filtering: the new status value is sent as the `status` query param.
     use_effect(move || {
         let status = status_filter();
+        let profile = profile_sel();
         let _ = reset_token(); // subscribe so a manual bump also re-runs
         rows.set(Vec::new());
         cursor.set(None);
         reached_end.set(false);
         loading.set(true);
         spawn(async move {
-            let page = fetch_trades(&status, None).await;
+            let page = fetch_trades(&status, None, &profile).await;
             apply_trades_page(page, true, rows, cursor, reached_end);
             loading.set(false);
         });
@@ -5375,7 +5443,16 @@ fn HistoryTab(lang: Language) -> Element {
     let at_end = reached_end();
     let has_more = cursor().is_some() && !at_end;
 
+    let snapshot = state.read().as_ref().and_then(|o| o.clone()).unwrap_or(Value::Null);
+    let near_misses = array_at(&snapshot, "near_misses");
+    let logs = array_at(&snapshot, "logs");
+    let opportunities = array_at(&snapshot, "opportunities");
+
     rsx! {
+        workspace::BotScopePicker {
+            label: "History bot".to_string(),
+            hint: "Switch which bot the history panels below summarize.".to_string(),
+        }
         h2 { class: "arb-section-h", { t(lang, "arbitrage.trades.title") } }
 
         // Status-filter chips — isolate a single execution status server-side.
@@ -5479,9 +5556,10 @@ fn HistoryTab(lang: Language) -> Element {
                         if loading() { return; }
                         let status = status_filter();
                         let before = cursor();
+                        let profile = profile_sel();
                         loading.set(true);
                         spawn(async move {
-                            let page = fetch_trades(&status, before).await;
+                            let page = fetch_trades(&status, before, &profile).await;
                             apply_trades_page(page, false, rows, cursor, reached_end);
                             loading.set(false);
                         });
@@ -5547,6 +5625,11 @@ fn HistoryTab(lang: Language) -> Element {
                 }
             }
         }
+
+        // Why the bot didn't trade, what it said, and what it saw.
+        workspace::NearMissPanel { lang, rows: near_misses }
+        workspace::ActivityLog { lang, logs, bot_name: bot_name.clone() }
+        { workspace::detected_opportunities(&opportunities, &bot_name) }
 
         // Per-trade calculation breakdown — opens when a row is clicked.
         if let Some(row) = selected() {
@@ -5666,6 +5749,10 @@ fn trade_detail_modal(
                     { kv(t(lang, "arbitrage.trades.detail.totalfee"), bps(total_fee), "") }
                     { kv(t(lang, "arbitrage.trades.col.expedge"), format_bps_as_percent(num_opt(row, "expected_edge_bps")), "") }
                     { kv(t(lang, "arbitrage.trades.col.realedge"), format_bps_as_percent(num_opt(row, "realized_edge_bps")), "") }
+                    // Expected net edge is not gross − fees: the engine also
+                    // subtracts gas and a slippage/volatility cushion (one leg's
+                    // worth for a resting entry, two for a crossing one).
+                    p { class: "arb-modal-phrase", "Expected net edge = gross − fees − gas − a slippage/volatility cushion, so it sits below gross − fees by the size of that cushion." }
                 }
 
                 section { class: "arb-modal-section",
@@ -5788,13 +5875,29 @@ fn PnlBreakdownPanel(lang: Language, #[props(default = false)] feed_variant: boo
     // Shared scope toggle for every section below.
     let mut scope = use_signal(|| "all".to_string());
 
+    // In the Live Feed these figures are the focused bot's; on Overview they
+    // stay account-wide.
+    let ctx = try_use_context::<ArbCtx>();
+    let scope_profile = move || -> String {
+        if feed_variant {
+            ctx.map(|c| (c.selected)()).unwrap_or_default()
+        } else {
+            String::new()
+        }
+    };
+
     // Walk the trades ledger back over a bounded number of pages on mount.
-    let ledger = use_resource(|| async move {
+    let ledger = use_resource(move || {
+        let profile = scope_profile();
+        async move {
         let mut collected: Vec<Value> = Vec::new();
         let mut before: Option<i64> = None;
         let mut reachable = false;
         for _ in 0..BREAKDOWN_MAX_PAGES {
-            let mut path = format!("/api/arbitrage/api/v1/trades?limit={BREAKDOWN_PAGE_LIMIT}");
+            let mut path = workspace::scoped(
+                &format!("/api/arbitrage/api/v1/trades?limit={BREAKDOWN_PAGE_LIMIT}"),
+                &profile,
+            );
             if let Some(c) = before {
                 path.push_str("&before=");
                 path.push_str(&c.to_string());
@@ -5817,11 +5920,15 @@ fn PnlBreakdownPanel(lang: Language, #[props(default = false)] feed_variant: boo
         } else {
             None
         }
+        }
     });
 
     // Live snapshot — only used for the projection denominator (deployed capital
     // = free balances valued in USD). Absent → projection degrades gracefully.
-    let state = use_resource(|| async move { fetch("/api/arbitrage/api/v1/state").await });
+    let state = use_resource(move || {
+        let profile = scope_profile();
+        async move { fetch(&workspace::scoped(workspace::STATE_PATH, &profile)).await }
+    });
 
     let ledger_read = ledger.read();
     let trades_all = match ledger_read.as_ref() {
@@ -6443,8 +6550,11 @@ fn stat_card(lang: Language, label: &str, usd: f64, count: Option<u32>, hint: &s
 /// optional `before` cursor as query params. An empty `status` sends no
 /// `status` param (the "All" chip). Returns the decoded page JSON, or `None`
 /// if the service was unreachable.
-async fn fetch_trades(status: &str, before: Option<i64>) -> Option<Value> {
-    let mut path = format!("/api/arbitrage/api/v1/trades?limit={TRADES_PAGE_LIMIT}");
+async fn fetch_trades(status: &str, before: Option<i64>, profile_id: &str) -> Option<Value> {
+    let mut path = workspace::scoped(
+        &format!("/api/arbitrage/api/v1/trades?limit={TRADES_PAGE_LIMIT}"),
+        profile_id,
+    );
     if !status.is_empty() {
         path.push_str("&status=");
         path.push_str(status);

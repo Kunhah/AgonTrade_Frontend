@@ -49,11 +49,17 @@ pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
             style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);",
             "{props.title}"
         }
-        div { class: "d-flex", style: "gap: 0.5rem;",
+        // `min-width` rather than `width`, and no wrapping. The fixed 118/150px
+        // widths broke the moment a label was longer than the box: "Yearly monthly"
+        // split across two lines inside its pill and read as a rendering fault
+        // rather than as one option. The pills still line up at their common
+        // minimum, and a longer label — every one of them is longer in pt-BR and
+        // es — grows its own pill instead of folding.
+        div { class: "d-flex flex-wrap", style: "gap: 0.5rem;",
             button {
                 r#type: "button",
                 class: format!("btn {}", if matches!(selected, BillingCycle::Monthly) { "btn-primary-custom" } else { "btn-outline-custom" }),
-                style: "width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;",
+                style: "min-width: 118px; white-space: nowrap; padding: 0.6rem 1rem; border-radius: 12px;",
                 onclick: on_change_monthly,
                 "{props.monthly_label}"
             }
@@ -61,7 +67,7 @@ pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
                 button {
                     r#type: "button",
                     class: format!("btn {}", if matches!(selected, BillingCycle::AnnualUpfront) { "btn-primary-custom" } else { "btn-outline-custom" }),
-                    style: "width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;",
+                    style: "min-width: 118px; white-space: nowrap; padding: 0.6rem 1rem; border-radius: 12px;",
                     onclick: on_change_annual_upfront,
                     "{props.annual_upfront_label}"
                 }
@@ -69,7 +75,7 @@ pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
             button {
                 r#type: "button",
                 class: format!("btn {}", if matches!(selected, BillingCycle::AnnualInstallments) { "btn-primary-custom" } else { "btn-outline-custom" }),
-                style: "width: 150px; padding: 0.6rem 0.7rem; border-radius: 12px;",
+                style: "min-width: 150px; white-space: nowrap; padding: 0.6rem 1rem; border-radius: 12px;",
                 onclick: on_change_annual_installments,
                 "{props.annual_installments_label}"
             }

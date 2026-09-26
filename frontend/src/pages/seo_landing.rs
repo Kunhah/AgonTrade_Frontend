@@ -791,40 +791,11 @@ pub const COMPARISONS: &[&str] = &[
 // Shared rendering helpers
 // ---------------------------------------------------------------------------
 
-const SEO_CSS: &str = r#"
-    .eq-seo-shell { position: relative; overflow: hidden; padding: 6.5rem 0 5rem; }
-    .eq-seo-inner { position: relative; z-index: 1; max-width: 1080px; }
-    .eq-seo-eyebrow { display: inline-flex; align-items: center; gap: .45rem; color: var(--accent-green-light); background: rgba(0,182,133,.12); border: 1px solid rgba(0,182,133,.3); padding: .35rem .8rem; border-radius: 999px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: .75rem; }
-    .eq-seo-h1 { color: var(--text-light); font-weight: 800; font-size: clamp(2.1rem, 4.4vw, 3.4rem); line-height: 1.06; margin: 1rem 0 .85rem; }
-    .eq-seo-lede { color: var(--text-muted); font-size: 1.08rem; line-height: 1.7; max-width: 60rem; }
-    .eq-seo-h2 { color: var(--text-light); font-weight: 700; font-size: clamp(1.4rem, 2.2vw, 1.85rem); margin: 2.75rem 0 .9rem; }
-    .eq-seo-p { color: var(--text-muted); line-height: 1.75; max-width: 60rem; }
-    .eq-seo-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .8rem; margin-top: 1.35rem; }
-    .eq-seo-fact { background: rgba(255,255,255,.03); border: 1px solid var(--glass-border); border-radius: 12px; padding: .8rem .95rem; }
-    .eq-seo-fact dt { color: rgba(255,255,255,.55); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; margin: 0; }
-    .eq-seo-fact dd { color: var(--text-light); margin: .35rem 0 0; font-weight: 600; line-height: 1.45; }
-    .eq-seo-fact a { color: var(--accent-green-light); text-decoration: none; }
-    .eq-seo-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.1rem; }
-    .eq-seo-chip { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-light); background: rgba(255,255,255,.04); border: 1px solid var(--glass-border); border-radius: 999px; padding: .42rem .85rem; font-size: .85rem; font-weight: 600; text-decoration: none; transition: border-color .15s ease, color .15s ease; }
-    .eq-seo-chip:hover { color: var(--accent-green-light); border-color: rgba(0,182,133,.45); }
-    .eq-seo-pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-top: 1.6rem; }
-    .eq-seo-pillar h3 { color: var(--text-light); font-size: 1.02rem; font-weight: 700; margin: 0 0 .4rem; }
-    .eq-seo-pillar p { color: var(--text-muted); line-height: 1.65; margin: 0; font-size: .95rem; }
-    .eq-seo-steps { color: var(--text-muted); line-height: 1.8; max-width: 60rem; padding-left: 1.15rem; }
-    .eq-seo-steps li { margin-bottom: .5rem; }
-    .eq-seo-verdicts { list-style: none; padding: 0; margin: 1.1rem 0 0; display: grid; gap: .7rem; }
-    .eq-seo-verdicts li { color: var(--text-muted); line-height: 1.7; background: rgba(255,255,255,.025); border: 1px solid var(--glass-border); border-left: 3px solid rgba(0,182,133,.5); border-radius: 10px; padding: .8rem 1rem; }
-    .eq-seo-faq { border: 1px solid var(--glass-border); border-radius: 12px; padding: .85rem 1rem; margin-bottom: .7rem; background: rgba(255,255,255,.02); }
-    .eq-seo-faq summary { color: var(--text-light); font-weight: 700; cursor: pointer; }
-    .eq-seo-faq p { color: var(--text-muted); line-height: 1.7; margin: .65rem 0 0; }
-    .eq-seo-cta { display: flex; gap: .8rem; flex-wrap: wrap; margin: 1.8rem 0 0; }
-    .eq-seo-note { color: rgba(255,255,255,.55); font-size: .86rem; line-height: 1.65; margin-top: 2.5rem; border-top: 1px solid var(--glass-border); padding-top: 1.1rem; max-width: 60rem; }
-    .eq-seo-table { width: 100%; border-collapse: collapse; margin-top: 1.3rem; }
-    .eq-seo-table th, .eq-seo-table td { text-align: left; padding: .75rem .85rem; border-bottom: 1px solid var(--glass-border); vertical-align: top; line-height: 1.6; }
-    .eq-seo-table th { color: var(--text-light); font-weight: 700; font-size: .9rem; }
-    .eq-seo-table td { color: var(--text-muted); font-size: .93rem; }
-    .eq-seo-table td:first-child { color: var(--text-light); font-weight: 600; }
-"#;
+// The `.eq-seo-*` rules live in `css/landing.css`, not here. They were an inline
+// `<style>` string until the Dioxus SSR hydration marker — written as the first
+// child of every element, `<style>` included — merged into the first selector and
+// silently deleted that rule's block on every prerendered page. See the
+// "SEO LANDING PAGES" section header in css/landing.css for the full account.
 
 /// One `<dt>/<dd>` fact. Values are plain text except `docs`, which links out.
 #[derive(Clone)]
@@ -1061,14 +1032,15 @@ fn disclaimer(lang: Language) -> Element {
 
 fn shell(lang: Language, badge: &'static str, h1: String, lede: String, body: Element) -> Element {
     rsx! {
-        style { {SEO_CSS} }
         section { class: "gradient-bg eq-seo-shell",
             div { class: "legal-bg-orb legal-bg-orb-left" }
             div { class: "legal-bg-orb legal-bg-orb-right" }
             div { class: "container eq-seo-inner",
-                span { class: "eq-seo-eyebrow", { sl(lang, badge) } }
-                h1 { class: "eq-seo-h1", "{h1}" }
-                p { class: "eq-seo-lede", "{lede}" }
+                header { class: "eq-seo-hero",
+                    span { class: "eq-seo-eyebrow", { sl(lang, badge) } }
+                    h1 { class: "eq-seo-h1", "{h1}" }
+                    p { class: "eq-seo-lede", "{lede}" }
+                }
                 {body}
             }
         }
@@ -1078,7 +1050,7 @@ fn shell(lang: Language, badge: &'static str, h1: String, lede: String, body: El
 fn primary_ctas(lang: Language) -> Element {
     rsx! {
         div { class: "eq-seo-cta",
-            Link { class: "btn btn-primary", to: Route::RegisterRoute { lang }, { sl(lang, "cta.start") } }
+            Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, { sl(lang, "cta.start") } }
             Link { class: "btn btn-outline-custom", to: Route::BrokerApiGuideRoute { lang }, { sl(lang, "cta.connect") } }
             Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
         }
@@ -1666,20 +1638,25 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
 
         h2 { class: "eq-seo-h2", "EpochalQuant vs {name}, line by line" }
         div { class: "table-responsive",
-            table { class: "eq-seo-table",
-                thead {
-                    tr {
-                        th { "Decision area" }
-                        th { "EpochalQuant" }
-                        th { "{name}" }
-                    }
-                }
-                tbody {
-                    for row in data.rows.iter() {
+            // The wrapper is what scrolls on a phone. Without it the three-column
+            // table either forced the whole document sideways or crushed its
+            // columns to one word per line.
+            div { class: "eq-seo-table-wrap",
+                table { class: "eq-seo-table",
+                    thead {
                         tr {
-                            td { "{row.axis}" }
-                            td { "{row.ours}" }
-                            td { "{row.theirs}" }
+                            th { "Decision area" }
+                            th { "EpochalQuant" }
+                            th { "{name}" }
+                        }
+                    }
+                    tbody {
+                        for row in data.rows.iter() {
+                            tr {
+                                td { "{row.axis}" }
+                                td { "{row.ours}" }
+                                td { "{row.theirs}" }
+                            }
                         }
                     }
                 }
@@ -1702,7 +1679,7 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
         }
 
         div { class: "eq-seo-cta",
-            Link { class: "btn btn-primary", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
+            Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
             Link { class: "btn btn-outline-custom", to: Route::BeginnerGuideRoute { lang }, { sl(lang, "cta.beginner") } }
             Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
         }
@@ -1768,7 +1745,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
         }
 
         div { class: "eq-seo-cta",
-            Link { class: "btn btn-primary", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
+            Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
             Link { class: "btn btn-outline-custom", to: Route::TradeHubRoute { lang }, { sl(lang, "cta.hub") } }
             Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
         }

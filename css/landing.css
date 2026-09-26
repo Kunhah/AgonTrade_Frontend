@@ -86,28 +86,6 @@ body {
   position: relative;
 }
 
-.gradient-bg::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background:
-    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px),
-    linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
-    radial-gradient(ellipse 80% 50% at 18% 36%, rgba(63, 207, 155, 0.11) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 40% at 82% 68%, rgba(106, 166, 255, 0.07) 0%, transparent 50%);
-  background-size: 80px 80px, 80px 80px, auto, auto;
-  pointer-events: none;
-  animation: ambientPulse 12s ease-in-out infinite;
-}
-
-@keyframes ambientPulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.7; }
-}
-
 .glass-card {
   background: var(--glass-bg);
   backdrop-filter: blur(20px);
@@ -1564,6 +1542,180 @@ body {
   margin: 0 auto;
 }
 
+/* ================================================================
+   OPENING — the coin scene section
+   ----------------------------------------------------------------
+   The landing page used to open on a split row: a claim on the left,
+   the live desk squeezed into the right half. Neither won. The claim
+   now owns the fold with the scene behind it, and the desk has a
+   full-width section of its own immediately below (`.eq-desk`), which
+   is where it can actually be read.
+
+   The copy column is capped well short of half the section so the
+   scene has somewhere to be. That asymmetry is the point: an even
+   arrangement of objects around a centred headline is the layout that
+   looks generated.
+   ================================================================ */
+.eq-open {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: min(92vh, 920px);
+  padding: clamp(7rem, 14vh, 10.5rem) 0 clamp(4.5rem, 9vh, 7.5rem);
+  /* Its own ground, a step darker than the page, with two cold blooms.
+     Everything below this section steps UP in tone, so the page opens at
+     its deepest point and lightens as it argues. */
+  background:
+    radial-gradient(90% 70% at 8% -10%, rgba(38, 74, 128, 0.20), transparent 62%),
+    radial-gradient(70% 60% at 96% 18%, rgba(124, 92, 255, 0.12), transparent 60%),
+    linear-gradient(180deg, #04070c 0%, #05080d 55%, #070c14 100%);
+}
+
+/* There was a tiled hairline grid here. It is gone.
+
+   A two-axis line field drawn with hairline gradients on a fixed pixel
+   cell is one of the most recognisable generated-UI signatures there is,
+   and it belongs on surfaces that are actually a canvas, a map or a
+   measurement plane — not behind a headline. It was also doing no work:
+   the coins are real solids now and they carry the whole opening. What
+   is left is the ground, which is enough. */
+.eq-open::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* A rake of light, not a lamp.
+
+     This was a radial bloom, and next to it the scene carried a visible
+     glowing orb as its "light source". Both were the same mistake: a
+     light rendered as a THING sitting on the background, which is what a
+     lens flare is, not what a light is. A light is known by what it
+     lands on. What is left is directional — one wide band running down
+     and to the right along exactly the axis every gradient on the coins
+     is built from (`KEY` in eq-fx.js) — so the section and the objects
+     in it agree about where the source is, and nothing in the picture is
+     the source. */
+  background-image:
+    linear-gradient(138deg,
+      rgba(151, 187, 255, 0.075) 0%,
+      rgba(151, 187, 255, 0.022) 26%,
+      transparent 52%);
+}
+
+/* The container sits above the scene so the copy is never behind a coin.
+   That also means its box — the full 1140px of it, most of which is
+   empty — was intercepting every pointer event aimed at the coins to its
+   right, so they could not be grabbed at all. Events fall through the
+   empty part and are re-enabled on the column that actually has
+   something in it. */
+.eq-open__inner {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.eq-open__copy {
+  max-width: 35rem;
+  pointer-events: auto;
+}
+
+.eq-open__copy .hero-title {
+  text-wrap: balance;
+}
+
+/* The coin scene is the second section now, not the opening, so it no
+   longer has to clear the fixed navbar or fill the whole fold. */
+.eq-open--below {
+  min-height: min(78vh, 780px);
+  padding-top: clamp(4.5rem, 9vh, 7rem);
+}
+
+/* ================================================================
+   OPENING — the live chart
+   ----------------------------------------------------------------
+   Copy on the left says what the chart is; the instrument takes the
+   larger share on the right. Stacks below 992px, copy first.
+   ================================================================ */
+.eq-live-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(7rem, 14vh, 9.5rem) 0 clamp(3.5rem, 7vh, 5.5rem);
+  background:
+    radial-gradient(80% 60% at 92% 12%, rgba(0, 182, 133, 0.10), transparent 60%),
+    radial-gradient(90% 70% at 8% -10%, rgba(38, 74, 128, 0.20), transparent 62%),
+    linear-gradient(180deg, #04070c 0%, #05080d 60%, #070c14 100%);
+}
+
+.eq-live-hero__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: center;
+  max-width: 1320px;
+}
+
+.eq-live-hero__copy .hero-title {
+  font-size: clamp(2.4rem, 3.8vw, 3.7rem);
+  max-width: 13ch;
+}
+
+.eq-live-hero__copy .hero-description {
+  margin-bottom: 1.6rem;
+}
+
+.eq-live-hero__rotate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: rgba(176, 198, 187, 0.72);
+}
+
+.eq-live-hero__stage {
+  min-width: 0;
+}
+
+.eq-live-hero__stage .hero-terminal {
+  margin-top: 0;
+}
+
+@media (max-width: 991px) {
+  .eq-open {
+    min-height: 0;
+    padding-top: clamp(6rem, 16vh, 8rem);
+    /* Room under the copy for the scene, which drops to the foot of the
+       section on narrow screens rather than sitting on the headline. */
+    padding-bottom: clamp(15rem, 42vw, 21rem);
+  }
+
+  .eq-open--below {
+    padding-top: clamp(3.5rem, 10vw, 5rem);
+  }
+
+  .eq-open__copy {
+    max-width: none;
+  }
+
+  .eq-live-hero {
+    padding-top: clamp(6rem, 16vh, 8rem);
+  }
+
+  .eq-live-hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .eq-live-hero__copy .hero-title {
+    max-width: none;
+  }
+}
+
 /* ============================================
    FOOTER
    ============================================ */
@@ -2175,6 +2327,118 @@ body {
 .freebies-submit {
   width: 100%;
   margin-top: 0.5rem;
+}
+
+/* The downloadable offer is intentionally presented as a small, complete
+   product. The path (capture → inspect → export) makes its narrow promise
+   immediately legible and avoids a generic wall of platform features. */
+.freebies-vision {
+  padding-top: 4.5rem;
+  padding-bottom: 4.5rem;
+}
+
+.freebies-vision-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(300px, 0.92fr);
+  gap: clamp(2rem, 5vw, 5rem);
+  align-items: center;
+}
+
+.freebies-vision-copy .eq-index {
+  margin-bottom: 1.15rem;
+}
+
+.freebies-vision-copy h2 {
+  margin-bottom: 1rem;
+}
+
+.freebies-vision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.65rem;
+}
+
+.freebies-vision-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.freebies-vision-note {
+  margin: 0.85rem 0 0;
+  color: var(--text-muted);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.freebies-vision-flow {
+  padding: clamp(1.25rem, 2.5vw, 1.8rem) !important;
+  display: grid;
+  gap: 0;
+}
+
+.freebies-vision-step {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  gap: 0.9rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.1));
+}
+
+.freebies-vision-step:first-child {
+  padding-top: 0;
+}
+
+.freebies-vision-step:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.freebies-vision-step__icon {
+  width: 2.4rem;
+  height: 2.4rem;
+  display: grid;
+  place-items: center;
+  color: var(--accent-green-light);
+  background: var(--eq-accent-wash, rgba(63, 207, 155, 0.08));
+  border: 1px solid var(--eq-accent-edge, rgba(141, 227, 187, 0.22));
+  border-radius: 0.7rem;
+}
+
+.freebies-vision-step__index {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--accent-green-light);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.freebies-vision-step h3 {
+  margin: 0 0 0.25rem;
+  color: var(--text-light);
+  font-size: 1rem;
+}
+
+.freebies-vision-step p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+@media (max-width: 760px) {
+  .freebies-vision-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .freebies-vision-actions .btn {
+    width: 100%;
+  }
 }
 
 /* The bypass. Deliberately a plain text button rather than a second outlined
@@ -9904,5 +10168,865 @@ div.founder-contact__link:hover::before {
 @media (prefers-reduced-motion: reduce) {
   .eq-blog-post-card:hover {
     transform: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Free online tools (/tools/...)
+
+   One layout for four tools that all have the same shape: a hero that states
+   what the tool answers, a form, a result block, and cross-links. The result
+   rows are a two-column grid rather than a table so a long label wraps under
+   itself instead of squeezing the number it belongs to.
+   --------------------------------------------------------------------------- */
+
+.tools-page {
+  min-height: 100vh;
+  padding-bottom: 4rem;
+}
+
+.tools-hero,
+.tool-hero {
+  padding: 4.5rem 0 2rem;
+}
+
+.tools-title {
+  font-size: clamp(1.9rem, 4vw, 2.9rem);
+  font-weight: 800;
+  color: #f8fafc;
+  margin: 0.5rem 0 0.9rem;
+  max-width: 22ch;
+}
+
+.tools-subtitle {
+  color: rgba(148, 163, 184, 0.85);
+  font-size: 1rem;
+  line-height: 1.65;
+  max-width: 70ch;
+  margin-bottom: 1rem;
+}
+
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.tool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.4rem;
+  text-decoration: none;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.tool-card:hover {
+  transform: translateY(-2px);
+  text-decoration: none;
+}
+
+.tool-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.tool-card-icon {
+  font-size: 1.3rem;
+  color: #38bdf8;
+}
+
+.tool-card-name {
+  font-size: 1.08rem;
+  font-weight: 750;
+  color: #f8fafc;
+  margin: 0;
+}
+
+.tool-card-blurb {
+  color: rgba(148, 163, 184, 0.8);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  margin: 0;
+  flex: 1;
+}
+
+.tool-card-cta {
+  color: #38bdf8;
+  font-weight: 650;
+  font-size: 0.85rem;
+}
+
+.tools-offline {
+  margin-top: 2rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+  color: rgba(148, 163, 184, 0.8);
+  font-size: 0.9rem;
+}
+
+/* The daily allowance, stated where the tool is used rather than in a modal
+   that appears once it is gone. */
+.tool-quota-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+  color: #7dd3fc;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.tool-quota-badge--low {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.1);
+  color: #fcd34d;
+}
+
+.tool-quota-badge--spent {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fca5a5;
+}
+
+.tool-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.2rem;
+}
+
+@media (min-width: 900px) {
+  .tool-body {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: start;
+  }
+}
+
+.tool-form,
+.tool-results {
+  padding: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.tool-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.tool-holding-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.tool-weight {
+  text-align: right;
+}
+
+.tool-row-remove,
+.tool-row-add {
+  background: none;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  color: rgba(226, 232, 240, 0.85);
+  font-size: 0.8rem;
+  padding: 0.4rem 0.7rem;
+  cursor: pointer;
+}
+
+.tool-row-remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.tool-row-add {
+  align-self: flex-start;
+}
+
+.tool-submit {
+  margin-top: 0.4rem;
+}
+
+.tool-error {
+  color: #fca5a5;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.tool-file {
+  color: rgba(148, 163, 184, 0.7);
+  font-size: 0.78rem;
+  margin: 0;
+}
+
+.tool-result {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.tool-result-label {
+  color: rgba(148, 163, 184, 0.85);
+  font-size: 0.87rem;
+}
+
+.tool-result-value {
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
+}
+
+.tool-result--strong .tool-result-value {
+  color: #f8fafc;
+  font-weight: 750;
+  font-size: 1.05rem;
+}
+
+.tool-subhead {
+  color: #f8fafc;
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin: 1rem 0 0.2rem;
+}
+
+.tool-note {
+  color: rgba(148, 163, 184, 0.68);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  margin: 0.4rem 0 0;
+}
+
+.tool-note--warn {
+  color: rgba(252, 211, 77, 0.82);
+}
+
+/* The wall. Deliberately the same weight as a result block: running out is a
+   normal outcome of a free tool, not an error state. */
+.tool-wall {
+  padding: 2rem;
+  text-align: center;
+  grid-column: 1 / -1;
+}
+
+.tool-wall-title {
+  color: #f8fafc;
+  font-size: 1.25rem;
+  font-weight: 780;
+  margin: 0 0 0.6rem;
+}
+
+.tool-wall-body {
+  color: rgba(148, 163, 184, 0.85);
+  font-size: 0.92rem;
+  line-height: 1.6;
+  max-width: 58ch;
+  margin: 0 auto 1.2rem;
+}
+
+.tool-wall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  justify-content: center;
+  align-items: center;
+}
+
+.tool-wall-login {
+  color: #7dd3fc;
+  font-size: 0.86rem;
+}
+
+.tool-wall-reset {
+  color: rgba(148, 163, 184, 0.6);
+  font-size: 0.78rem;
+  margin: 1rem 0 0;
+}
+
+.tool-more {
+  margin-top: 3rem;
+}
+
+.tool-more-title {
+  color: rgba(148, 163, 184, 0.85);
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin-bottom: 0.8rem;
+}
+
+.tool-more-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.8rem;
+}
+
+.tool-more-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 12px;
+  text-decoration: none;
+}
+
+.tool-more-card:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+  text-decoration: none;
+}
+
+.tool-more-name {
+  color: #e2e8f0;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.tool-more-blurb {
+  color: rgba(148, 163, 184, 0.72);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* ================================================================================
+   SEO LANDING PAGES  (.eq-seo-*)
+
+   These rules used to live in a `SEO_CSS` string constant rendered as an inline
+   `<style>` by `frontend/src/pages/seo_landing.rs`. They had to move, because
+   inline `<style>` and Dioxus server rendering do not survive each other: the
+   SSR pass writes a hydration marker as the first child of every element,
+   including `<style>`, so each prerendered page shipped
+
+       <style data-node-hydration="82"><!--node-id83-->
+           .eq-seo-shell { padding: 6.5rem 0 5rem; ... }
+
+   and the CSS parser read `node-id83--`, `>` and `.eq-seo-shell` as one selector,
+   swallowing the first rule's whole block. The visible cost was that every one of
+   the several hundred prerendered /trade and /compare pages lost exactly the
+   declarations in that first rule: the shell's top padding, so the eyebrow sat
+   entirely behind the fixed navbar and the `<h1>` was sliced in half by it, and
+   the shell's `overflow: hidden`, so the background orbs bled out of the section
+   at the foot of the page. As an external sheet there is no marker to eat, and
+   the ~3.5 KB stops being duplicated into every prerendered document.
+
+   The pass that came with the move is a polish pass, not a redesign. The dark
+   ground, the mint and gold accents and the type stay exactly as they are. What
+   changed is that the page now has structure you can see: the hero is a hero
+   rather than the first paragraph, each `<h2>` carries a chapter rule so the
+   sections read as sections, and the cards, chips and rows are built on the
+   `--eq-*` tokens from css/eq-system.css instead of on `--glass-border`, which
+   that file measures at 1.20:1 and therefore invisible.
+   ================================================================================ */
+
+.eq-seo-shell {
+  position: relative;
+  overflow: hidden;
+  /* Clears the fixed navbar, and tracks it if an announcement strip opens above
+     it — the same pair of variables the anchor offsets in eq-system.css read. */
+  padding:
+    calc(var(--eq-header-h, 5.5rem) + var(--eq-banner-h, 0px) + var(--eq-space-10, 2.5rem))
+    0
+    var(--eq-space-20, 5rem);
+}
+
+.eq-seo-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 1080px;
+
+  /* Two widths, used consistently: the grids (facts, chips, table, pillars) run
+     the full column, and everything you actually read sits in one narrower
+     measure. Card-shaped text adds its own padding back so its *text* lines up
+     with the bare paragraphs rather than its border doing. */
+  --eq-seo-read: var(--eq-measure, 68ch);
+  --eq-seo-read-card: calc(var(--eq-measure, 68ch) + 2.75rem);
+}
+
+/* --- The hero -----------------------------------------------------------------
+   Eyebrow, title and lede are one block with a closing hairline, so the page
+   opens with a masthead instead of running straight from the title into the
+   first body paragraph. */
+
+.eq-seo-hero {
+  padding-bottom: var(--eq-space-10, 2.5rem);
+  border-bottom: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+}
+
+.eq-seo-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--eq-accent-strong, #8de3bb);
+  background: rgba(63, 207, 155, 0.1);
+  border: 1px solid var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: var(--eq-tracking-label, 0.08em);
+  text-transform: uppercase;
+  font-size: var(--eq-text-xs, 0.75rem);
+}
+
+.eq-seo-h1 {
+  color: var(--text-light);
+  font-weight: 800;
+  font-size: clamp(2.1rem, 4.4vw, 3.4rem);
+  line-height: var(--eq-leading-display, 1.08);
+  letter-spacing: var(--eq-tracking-display, -0.028em);
+  text-wrap: balance;
+  margin: var(--eq-space-5, 1.25rem) 0 var(--eq-space-4, 1rem);
+  /* Held to a display measure rather than the 1080px column: at 3.4rem a full
+     column is a 45-character line, which is too long to scan as a title. 24ch
+     keeps the short asset titles to two lines and the longest hub title — "Every
+     market and exchange EpochalQuant automates" — from stacking into four. */
+  max-width: 24ch;
+}
+
+.eq-seo-lede {
+  color: var(--text-muted);
+  font-size: var(--eq-text-lg, 1.125rem);
+  line-height: var(--eq-leading-body, 1.6);
+  max-width: 60ch;
+  margin: 0;
+}
+
+/* --- Chapters -----------------------------------------------------------------
+   Every `<h2>` was the same size, the same weight and the same distance from the
+   paragraph above it, so a page of eight sections scrolled as one column of text.
+   The rule above each heading is the same device the home page uses for its
+   numbered chapter marks, without the numbers: these pages are assembled from a
+   variable set of blocks, so a fixed count would be a lie. */
+
+.eq-seo-h2 {
+  position: relative;
+  color: var(--text-light);
+  font-weight: 700;
+  font-size: clamp(1.4rem, 2.2vw, 1.85rem);
+  line-height: var(--eq-leading-heading, 1.2);
+  letter-spacing: var(--eq-tracking-heading, -0.015em);
+  text-wrap: balance;
+  margin: var(--eq-space-16, 4rem) 0 var(--eq-space-4, 1rem);
+  padding-top: var(--eq-space-5, 1.25rem);
+}
+
+.eq-seo-h2::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2.5rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--eq-accent, #3fcf9b);
+}
+
+.eq-seo-p {
+  color: var(--text-muted);
+  line-height: 1.75;
+  max-width: var(--eq-seo-read, 68ch);
+}
+
+/* --- Pillars ------------------------------------------------------------------
+   Three bare text columns under the hero read as a ragged block rather than as
+   three claims. They are cards now, on the same edge as the rest of the page. */
+
+.eq-seo-pillars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--eq-space-3, 0.75rem);
+  margin-top: var(--eq-space-10, 2.5rem);
+}
+
+.eq-seo-pillar {
+  background: rgba(255, 255, 255, 0.022);
+  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border-radius: var(--radius-md, 14px);
+  padding: var(--eq-space-5, 1.25rem);
+}
+
+.eq-seo-pillar h3 {
+  color: var(--text-light);
+  font-size: var(--eq-text-base, 1rem);
+  font-weight: 700;
+  line-height: var(--eq-leading-heading, 1.2);
+  margin: 0 0 var(--eq-space-2, 0.5rem);
+}
+
+.eq-seo-pillar p {
+  color: var(--text-muted);
+  line-height: 1.65;
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+/* --- Facts --------------------------------------------------------------------
+   Every facts list on these pages is exactly six items. `auto-fit` with a 190px
+   floor laid them out five across at desk widths, which left one card stranded
+   alone on a second row and squeezed the two longest values into three lines
+   while their neighbours used one. Three fixed columns divide six evenly and
+   give each value room to sit on one or two lines. */
+
+.eq-seo-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--eq-space-3, 0.75rem);
+  margin-top: var(--eq-space-6, 1.5rem);
+}
+
+.eq-seo-fact {
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border-radius: var(--radius-md, 14px);
+  padding: var(--eq-space-4, 1rem) var(--eq-space-5, 1.25rem);
+}
+
+.eq-seo-fact dt {
+  color: rgba(255, 255, 255, 0.58);
+  font-size: var(--eq-text-2xs, 0.6875rem);
+  text-transform: uppercase;
+  letter-spacing: var(--eq-tracking-label, 0.08em);
+  font-weight: 600;
+  margin: 0;
+}
+
+.eq-seo-fact dd {
+  color: var(--text-light);
+  margin: var(--eq-space-2, 0.5rem) 0 0;
+  font-weight: 600;
+  line-height: 1.45;
+  /* Tickers, dates and quote pairs are figures; align them like figures. */
+  font-variant-numeric: tabular-nums;
+}
+
+.eq-seo-fact a {
+  color: var(--eq-accent-strong, #8de3bb);
+  text-decoration: none;
+}
+
+.eq-seo-fact a:hover {
+  text-decoration: underline;
+}
+
+/* --- Chips --------------------------------------------------------------------
+   Venue and related-market links. The hover was a border and text colour change
+   only, which on a dark ground is almost no feedback at all; it now also lifts
+   the fill. */
+
+.eq-seo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eq-space-2, 0.5rem);
+  margin-top: var(--eq-space-5, 1.25rem);
+}
+
+.eq-seo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-light);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  font-size: var(--eq-text-sm, 0.8125rem);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease),
+    border-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease),
+    color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease);
+}
+
+.eq-seo-chip:hover,
+.eq-seo-chip:focus-visible {
+  color: var(--eq-accent-strong, #8de3bb);
+  background: rgba(63, 207, 155, 0.1);
+  border-color: var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+  text-decoration: none;
+}
+
+/* --- Steps --------------------------------------------------------------------
+   A browser-default decimal list was the only numbered sequence on the site not
+   using the mint counters the rest of the product does. */
+
+.eq-seo-steps {
+  list-style: none;
+  counter-reset: eq-seo-step;
+  color: var(--text-muted);
+  line-height: 1.75;
+  /* The counters hang in a 2.75rem gutter, so the text itself still lands on
+     the shared measure. */
+  max-width: calc(var(--eq-seo-read, 68ch) + 2.75rem);
+  padding: 0;
+  margin: var(--eq-space-5, 1.25rem) 0 0;
+  display: grid;
+  gap: var(--eq-space-4, 1rem);
+}
+
+.eq-seo-steps li {
+  counter-increment: eq-seo-step;
+  position: relative;
+  padding-left: 2.75rem;
+  margin: 0;
+}
+
+.eq-seo-steps li::before {
+  content: counter(eq-seo-step);
+  position: absolute;
+  left: 0;
+  top: 0.1em;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: rgba(63, 207, 155, 0.12);
+  border: 1px solid var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+  color: var(--eq-accent-strong, #8de3bb);
+  font-size: var(--eq-text-xs, 0.75rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* --- Research verdicts --------------------------------------------------------- */
+
+.eq-seo-verdicts {
+  list-style: none;
+  padding: 0;
+  margin: var(--eq-space-5, 1.25rem) 0 0;
+  max-width: var(--eq-seo-read-card, 68ch);
+  display: grid;
+  gap: var(--eq-space-3, 0.75rem);
+}
+
+.eq-seo-verdicts li {
+  color: var(--text-muted);
+  line-height: 1.7;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border-left: 3px solid var(--eq-accent, #3fcf9b);
+  border-radius: var(--radius-sm, 8px);
+  padding: var(--eq-space-4, 1rem) var(--eq-space-5, 1.25rem);
+}
+
+/* --- FAQ ----------------------------------------------------------------------
+   `<details>` shipped with the UA's black disclosure triangle, which is the one
+   piece of unstyled browser chrome on the page. It is replaced by a chevron that
+   turns with the state, and the row now reacts to the pointer so it reads as
+   something you can open. */
+
+.eq-seo-faq {
+  max-width: var(--eq-seo-read-card, 68ch);
+  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border-radius: var(--radius-md, 14px);
+  background: rgba(255, 255, 255, 0.022);
+  margin-bottom: var(--eq-space-2, 0.5rem);
+  transition:
+    border-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease),
+    background-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease);
+}
+
+.eq-seo-faq:hover {
+  border-color: var(--eq-edge-strong, rgba(211, 223, 236, 0.26));
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.eq-seo-faq[open] {
+  border-color: var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+  background: rgba(63, 207, 155, 0.04);
+}
+
+.eq-seo-faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--eq-space-4, 1rem);
+  color: var(--text-light);
+  font-weight: 700;
+  cursor: pointer;
+  padding: var(--eq-space-4, 1rem) var(--eq-space-5, 1.25rem);
+  list-style: none;
+}
+
+.eq-seo-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.eq-seo-faq summary::after {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.2rem;
+  border-right: 2px solid var(--eq-accent, #3fcf9b);
+  border-bottom: 2px solid var(--eq-accent, #3fcf9b);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease);
+}
+
+.eq-seo-faq[open] summary::after {
+  transform: rotate(-135deg) translate(-2px, -2px);
+}
+
+.eq-seo-faq p {
+  color: var(--text-muted);
+  line-height: 1.7;
+  margin: 0;
+  padding: 0 var(--eq-space-5, 1.25rem) var(--eq-space-5, 1.25rem);
+}
+
+/* --- Closing actions ----------------------------------------------------------- */
+
+.eq-seo-cta {
+  display: flex;
+  gap: var(--eq-space-3, 0.75rem);
+  flex-wrap: wrap;
+  align-items: center;
+  margin: var(--eq-space-12, 3rem) 0 0;
+  padding-top: var(--eq-space-8, 2rem);
+  border-top: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+}
+
+.eq-seo-note {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.86rem;
+  line-height: 1.65;
+  margin-top: var(--eq-space-8, 2rem);
+  max-width: var(--eq-seo-read, 68ch);
+}
+
+/* --- Comparison table -----------------------------------------------------------
+   Three columns with no widths declared let the browser size them off content,
+   so the axis column came out narrow and the two answer columns came out uneven
+   and different on every competitor page. They are declared here instead. The
+   middle column is ours: a quiet mint wash marks which side of the comparison
+   the reader is on, and does the job the bold-face alone was not doing. */
+
+.eq-seo-table-wrap {
+  margin-top: var(--eq-space-6, 1.5rem);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  /* A sideways swipe on the table should not walk the browser back a page. */
+  overscroll-behavior-x: contain;
+
+  /* Scroll shadows, so a phone reader can tell there is a third column off to
+     the right. The two `local` layers are painted in the section ground and
+     travel with the content; the two `scroll` layers are the shadows, pinned to
+     the box. At either end the cover sits over the shadow and hides it, so each
+     edge only darkens while there is actually something past it — and on a desk
+     screen, where the table fits, neither ever shows. */
+  background:
+    linear-gradient(to right, var(--eq-ground-rise-1, #090f18) 28%, rgba(9, 15, 24, 0))
+      left center / 34px 100% no-repeat local,
+    linear-gradient(to left, var(--eq-ground-rise-1, #090f18) 28%, rgba(9, 15, 24, 0))
+      right center / 34px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0))
+      left center / 16px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0))
+      right center / 16px 100% no-repeat scroll;
+}
+
+.eq-seo-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.eq-seo-table th,
+.eq-seo-table td {
+  text-align: left;
+  padding: var(--eq-space-4, 1rem) var(--eq-space-4, 1rem);
+  border-bottom: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  vertical-align: top;
+  line-height: 1.6;
+}
+
+.eq-seo-table th {
+  color: var(--text-light);
+  font-weight: 700;
+  font-size: var(--eq-text-2xs, 0.6875rem);
+  text-transform: uppercase;
+  letter-spacing: var(--eq-tracking-label, 0.08em);
+  border-bottom-color: var(--eq-edge-strong, rgba(211, 223, 236, 0.26));
+  white-space: nowrap;
+}
+
+.eq-seo-table td {
+  color: var(--text-muted);
+  font-size: 0.93rem;
+}
+
+.eq-seo-table th:first-child,
+.eq-seo-table td:first-child {
+  width: 26%;
+  color: var(--text-light);
+  font-weight: 600;
+}
+
+/* Column two is EpochalQuant on every comparison page. */
+.eq-seo-table th:nth-child(2),
+.eq-seo-table td:nth-child(2) {
+  width: 37%;
+  background: rgba(63, 207, 155, 0.05);
+  box-shadow:
+    inset 1px 0 0 var(--eq-edge-accent, rgba(141, 227, 187, 0.34)),
+    inset -1px 0 0 var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+}
+
+.eq-seo-table th:nth-child(2) {
+  color: var(--eq-accent-strong, #8de3bb);
+}
+
+.eq-seo-table th:nth-child(3),
+.eq-seo-table td:nth-child(3) {
+  width: 37%;
+}
+
+.eq-seo-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.eq-seo-table tbody tr:hover td:nth-child(2) {
+  background: rgba(63, 207, 155, 0.08);
+}
+
+/* --- Narrow viewports ----------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  .eq-seo-shell {
+    padding-bottom: var(--eq-space-12, 3rem);
+  }
+
+  .eq-seo-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .eq-seo-h2 {
+    margin-top: var(--eq-space-12, 3rem);
+  }
+
+  /* Both buttons full width beats two ragged half-rows of pill. */
+  .eq-seo-cta .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 460px) {
+  .eq-seo-facts {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

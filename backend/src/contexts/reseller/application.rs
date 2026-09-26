@@ -64,13 +64,16 @@ impl ResellerApplication {
 
     pub async fn register(
         &self,
+        identity: &UserIdentity,
         payload: ResellerRegisterRequest,
     ) -> Result<ResellerAccount, (StatusCode, String)> {
         let validated = ValidatedRegistration::try_from(payload).map_err(map_domain_error)?;
         let request = ResellerRegisterRequest {
             reseller_id: validated.reseller_id,
-            username: validated.username,
-            email: validated.email,
+            // Identity is authoritative. Never allow a caller to create or claim a
+            // reseller account for someone else's email address.
+            username: identity.username.clone(),
+            email: identity.email.clone(),
         };
         self.reseller.register(request).await
     }
@@ -241,10 +244,18 @@ impl ResellerApplication {
         &self,
         identity: &UserIdentity,
     ) -> Result<ResellerAccount, (StatusCode, String)> {
-        self.reseller
+        let account = self
+            .reseller
             .get_by_email(&identity.email)
             .await
-            .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))
+            .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+        if !account.approved {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "Reseller account is not approved".to_string(),
+            ));
+        }
+        Ok(account)
     }
 }
 

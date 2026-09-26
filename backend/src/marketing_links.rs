@@ -13,10 +13,22 @@
 //!      the campaign target.
 //!   2. An `eq_ref={code}` cookie is dropped so a later *signup* is attributed
 //!      to the link (`attribute_signup`, called from the register handler).
+//!   3. The destination carries `?eqref={code}`, and the SPA posts a *landing*
+//!      beacon (`track_landing`) once it has actually rendered. A click is only
+//!      a redirect being served; a landing is a human whose browser ran our
+//!      JavaScript on the target page. The gap between the two is the traffic
+//!      lost to bots, prefetchers and abandoned loads, so the two are counted
+//!      separately and never conflated.
 //!
 //! Conversions and their tier are derived live by joining the per-link
 //! attributions against `users.tier`, so the dashboard always reflects the
-//! visitor's *current* subscription tier without a second write path.
+//! visitor's *current* subscription tier without a second write path. Per-link
+//! MRR values those same accounts with `analytics::monthly_price_cents`, the
+//! one price ladder the rest of the admin dashboard uses.
+//!
+//! Every link therefore reports one four-step funnel — clicks → landings →
+//! signups → paid — with the drop-off between consecutive steps and the
+//! end-to-end rate against the top of the funnel.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -89,6 +101,60 @@ pub struct TierCount {
     pub count: i64,
 }
 
+/// One step of the acquisition funnel, for a single link, a channel or the
+/// whole account. `step_rate` is the conversion against the *previous* step
+/// (where visitors are lost); `overall_rate` is against the *first* step
+/// (end-to-end yield).
+#[derive(Debug, Serialize)]
+pub struct FunnelStep {
+    /// Stable key: `click` | `landing` | `signup` | `paid`.
+    pub key: String,
+    pub label: String,
+    pub count: i64,
+    pub step_rate: f64,
+    pub overall_rate: f64,
+}
+
+/// Build the canonical four-step funnel. Steps are always emitted, including
+/// zeroes, so the dashboard renders a stable shape for a brand-new link.
+fn build_funnel(clicks: i64, landings: i64, signups: i64, paid: i64) -> Vec<FunnelStep> {
+    let steps = [
+        ("click", "Clicks", clicks),
+        ("landing", "Reached page", landings),
+        ("signup", "Signed up", signups),
+        ("paid", "Paid", paid),
+    ];
+    let first = clicks;
+    steps
+        .iter()
+        .enumerate()
+        .map(|(i, (key, label, count))| FunnelStep {
+            key: (*key).to_string(),
+            label: (*label).to_string(),
+            count: *count,
+            step_rate: if i == 0 {
+                if first > 0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            } else {
+                ratio(*count, steps[i - 1].2)
+            },
+            overall_rate: ratio(*count, first),
+        })
+        .collect()
+}
+
+/// Monthly recurring revenue implied by a set of attributed accounts at their
+/// *current* tier, using the same price ladder as the analytics dashboard.
+fn mrr_from_tiers(tiers: &[TierCount]) -> i64 {
+    tiers
+        .iter()
+        .map(|t| t.count * crate::analytics::monthly_price_cents(t.tier))
+        .sum()
+}
+
 /// Per-link click engagement folded from `marketing_link_clicks`.
 #[derive(Default)]
 struct ClickStats {
@@ -99,6 +165,17 @@ struct ClickStats {
     desktop_clicks: i64,
     bot_clicks: i64,
     last_click_ms: Option<i64>,
+}
+
+/// Per-link page-arrival engagement folded from `marketing_link_landings` —
+/// the visitors whose browser actually rendered the campaign target.
+#[derive(Default)]
+struct LandingStats {
+    landing_count: i64,
+    unique_landings: i64,
+    landings_7d: i64,
+    landings_30d: i64,
+    last_landing_ms: Option<i64>,
 }
 
 /// Per-link signup momentum folded from `marketing_link_attributions`.
@@ -134,6 +211,16 @@ pub struct LinkSummary {
     pub top_referrer: Option<String>,
     /// Epoch-ms of the most recent click, if any.
     pub last_click_ms: Option<i64>,
+    /// Page arrivals: clicks whose browser actually rendered the target and
+    /// posted the landing beacon. Always <= `click_count` in practice.
+    pub landing_count: i64,
+    /// Distinct browsers (client-minted visitor id, else IP) that arrived.
+    pub unique_landings: i64,
+    /// Arrivals in the trailing 7 / 30 days.
+    pub landings_7d: i64,
+    pub landings_30d: i64,
+    /// Epoch-ms of the most recent arrival, if any.
+    pub last_landing_ms: Option<i64>,
     /// Registered accounts attributed to this link.
     pub signup_count: i64,
     /// Attributed signups in the trailing 7 / 30 days.
@@ -149,6 +236,24 @@ pub struct LinkSummary {
     pub unique_rate: f64,
     /// subscriptions / signups.
     pub conversion_rate: f64,
+    /// landings / clicks — the share of clicks that became a real page view.
+    pub landing_rate: f64,
+    /// 1 - `landing_rate`: clicks that never rendered the page (bots,
+    /// prefetches, abandoned loads). Zero while no landings are recorded at
+    /// all, so a link predating the beacon does not read as 100% lost.
+    pub drop_off_rate: f64,
+    /// signups / landings — of the people who *reached the page*, how many
+    /// registered. The headline page-level conversion rate.
+    pub visitor_conversion_rate: f64,
+    /// subscriptions / clicks — end-to-end yield of the ad spend.
+    pub click_to_paid_rate: f64,
+    /// Monthly / annual recurring revenue from this link's paid accounts.
+    pub mrr_cents: i64,
+    pub arr_cents: i64,
+    /// MRR per click — the per-click value of this link's traffic.
+    pub revenue_per_click_cents: i64,
+    /// The four-step funnel with per-step drop-off.
+    pub funnel: Vec<FunnelStep>,
     /// Per-tier breakdown of the attributed accounts.
     pub tier_breakdown: Vec<TierCount>,
     pub created_at_ms: i64,
@@ -159,8 +264,12 @@ pub struct OriginSummary {
     pub origin: String,
     pub link_count: i64,
     pub click_count: i64,
+    pub landing_count: i64,
     pub signup_count: i64,
     pub subscription_count: i64,
+    pub mrr_cents: i64,
+    /// Funnel for the whole channel, same four steps as a single link.
+    pub funnel: Vec<FunnelStep>,
 }
 
 /// A single acquisition source within a channel — one origin slug, one
@@ -171,6 +280,9 @@ pub struct ChannelEntry {
     pub label: String,
     pub signup_count: i64,
     pub subscription_count: i64,
+    /// subscriptions / signups for this one source.
+    pub conversion_rate: f64,
+    pub mrr_cents: i64,
 }
 
 /// A broad acquisition channel: marketing links, affiliates, or resellers.
@@ -183,8 +295,38 @@ pub struct ChannelSummary {
     pub label: String,
     pub signup_count: i64,
     pub subscription_count: i64,
+    /// Traffic counts, only meaningful for the tracked-link channel — the
+    /// affiliate and reseller programs have no click log, so these stay 0 and
+    /// their funnel starts at the signup step.
+    pub click_count: i64,
+    pub landing_count: i64,
+    pub mrr_cents: i64,
+    /// subscriptions / signups.
+    pub conversion_rate: f64,
     pub tier_breakdown: Vec<TierCount>,
     pub entries: Vec<ChannelEntry>,
+}
+
+/// Account-wide rollup across every tracked link — the numbers the admin
+/// wants before drilling into an individual campaign.
+#[derive(Debug, Serialize, Default)]
+pub struct LinksTotals {
+    pub link_count: i64,
+    pub active_link_count: i64,
+    pub click_count: i64,
+    pub unique_visitors: i64,
+    pub landing_count: i64,
+    pub unique_landings: i64,
+    pub signup_count: i64,
+    pub subscription_count: i64,
+    pub mrr_cents: i64,
+    pub arr_cents: i64,
+    pub landing_rate: f64,
+    pub visitor_conversion_rate: f64,
+    pub conversion_rate: f64,
+    pub click_to_paid_rate: f64,
+    pub funnel: Vec<FunnelStep>,
+    pub tier_breakdown: Vec<TierCount>,
 }
 
 #[derive(Debug, Serialize)]
@@ -193,6 +335,48 @@ pub struct LinksOverview {
     pub origins: Vec<OriginSummary>,
     /// Cross-program rollup: marketing links + affiliates + resellers.
     pub channels: Vec<ChannelSummary>,
+    /// Aggregate funnel over every link.
+    pub totals: LinksTotals,
+}
+
+/// One calendar day of a link's funnel. Days with no activity are emitted as
+/// zeroes so the trend chart has no gaps.
+#[derive(Debug, Serialize)]
+pub struct DailyPoint {
+    /// `YYYY-MM-DD`, UTC.
+    pub day: String,
+    pub day_ms: i64,
+    pub clicks: i64,
+    pub unique_visitors: i64,
+    pub landings: i64,
+    pub signups: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LinkTimeseries {
+    pub code: String,
+    pub name: String,
+    pub days: i64,
+    pub points: Vec<DailyPoint>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TimeseriesParams {
+    /// Trailing window in days. Defaults to 30, clamped to 1..=180.
+    pub days: Option<i64>,
+}
+
+/// Body of the public landing beacon posted by the SPA once the campaign
+/// target has rendered.
+#[derive(Debug, Deserialize)]
+pub struct LandingRequest {
+    pub code: String,
+    /// The path the visitor actually landed on.
+    pub path: Option<String>,
+    /// Opaque per-browser id minted client-side. Counting unique arrivals by
+    /// browser rather than by IP keeps carrier NAT and office networks from
+    /// collapsing many real visitors into one.
+    pub visitor: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -293,6 +477,41 @@ pub async fn admin_list_links(
         );
     }
 
+    // Per-link page arrivals. Unique arrivals prefer the client-minted visitor
+    // id and fall back to IP for beacons that predate it. Best-effort: the
+    // dashboard must still render if the landings table is missing.
+    let landing_rows = sqlx::query(
+        r#"
+        SELECT link_id,
+               COUNT(*)                                                                    AS landing_count,
+               COUNT(DISTINCT COALESCE(NULLIF(visitor, ''), ip))                           AS unique_landings,
+               COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')              AS landings_7d,
+               COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '30 days')             AS landings_30d,
+               (EXTRACT(EPOCH FROM MAX(created_at)) * 1000)::BIGINT                        AS last_landing_ms
+        FROM marketing_link_landings
+        GROUP BY link_id
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_else(|err| {
+        tracing::warn!("marketing links: landing stats rollup failed: {err}");
+        Vec::new()
+    });
+    let mut landing_stats: HashMap<Uuid, LandingStats> = HashMap::new();
+    for row in &landing_rows {
+        landing_stats.insert(
+            row.get("link_id"),
+            LandingStats {
+                landing_count: row.get("landing_count"),
+                unique_landings: row.get("unique_landings"),
+                landings_7d: row.get("landings_7d"),
+                landings_30d: row.get("landings_30d"),
+                last_landing_ms: row.try_get("last_landing_ms").ok(),
+            },
+        );
+    }
+
     // Top referrer per link (most clicks; empty/NULL referrers count as `direct`).
     let referrer_rows = sqlx::query(
         r#"
@@ -351,6 +570,9 @@ pub async fn admin_list_links(
     let mut origins: HashMap<String, OriginSummary> = HashMap::new();
     // origin slug -> tier -> attributed-account count (for the channel rollup).
     let mut ml_by_origin: HashMap<String, HashMap<i32, i64>> = HashMap::new();
+    let mut totals = LinksTotals::default();
+    // Account-wide tier -> attributed-account count, folded into the totals.
+    let mut totals_tiers: HashMap<i32, i64> = HashMap::new();
 
     for row in rows {
         let id: Uuid = row.get("id");
@@ -382,22 +604,73 @@ pub async fn admin_list_links(
         }
 
         let clicks = click_stats.remove(&id).unwrap_or_default();
+        let landings = landing_stats.remove(&id).unwrap_or_default();
         let signup_timing = signup_stats.remove(&id).unwrap_or_default();
         let signup_rate = ratio(signup_count, click_count);
         let unique_rate = ratio(clicks.unique_visitors, click_count);
         let conversion_rate = ratio(subscription_count, signup_count);
+        let landing_rate = ratio(landings.landing_count, click_count);
+        // A link created before the beacon shipped has clicks but no landings.
+        // Reporting that as "100% lost" would be a lie about the traffic, so
+        // drop-off is only meaningful once arrivals exist at all.
+        let drop_off_rate = if landings.landing_count > 0 {
+            (1.0 - landing_rate).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // Prefer deduplicated arrivals as the denominator: the question is what
+        // share of *people* who saw the page signed up, not what share of page
+        // loads. Fall back to raw arrivals, then to clicks, so the rate stays
+        // populated for links with only legacy data.
+        let visitor_conversion_rate = if landings.unique_landings > 0 {
+            ratio(signup_count, landings.unique_landings)
+        } else if landings.landing_count > 0 {
+            ratio(signup_count, landings.landing_count)
+        } else {
+            signup_rate
+        };
+        let click_to_paid_rate = ratio(subscription_count, click_count);
+        let mrr_cents = mrr_from_tiers(&tier_breakdown);
+        let funnel = build_funnel(
+            click_count,
+            landings.landing_count,
+            signup_count,
+            subscription_count,
+        );
 
-        let entry = origins.entry(origin.clone()).or_insert_with(|| OriginSummary {
-            origin: origin.clone(),
-            link_count: 0,
-            click_count: 0,
-            signup_count: 0,
-            subscription_count: 0,
-        });
+        let entry = origins
+            .entry(origin.clone())
+            .or_insert_with(|| OriginSummary {
+                origin: origin.clone(),
+                link_count: 0,
+                click_count: 0,
+                landing_count: 0,
+                signup_count: 0,
+                subscription_count: 0,
+                mrr_cents: 0,
+                funnel: Vec::new(),
+            });
         entry.link_count += 1;
         entry.click_count += click_count;
+        entry.landing_count += landings.landing_count;
         entry.signup_count += signup_count;
         entry.subscription_count += subscription_count;
+        entry.mrr_cents += mrr_cents;
+
+        totals.link_count += 1;
+        if row.get::<bool, _>("is_active") {
+            totals.active_link_count += 1;
+        }
+        totals.click_count += click_count;
+        totals.unique_visitors += clicks.unique_visitors;
+        totals.landing_count += landings.landing_count;
+        totals.unique_landings += landings.unique_landings;
+        totals.signup_count += signup_count;
+        totals.subscription_count += subscription_count;
+        totals.mrr_cents += mrr_cents;
+        for tc in &tier_breakdown {
+            *totals_tiers.entry(tc.tier).or_default() += tc.count;
+        }
 
         links.push(LinkSummary {
             tracking_url: tracking_url(&base_url, &code),
@@ -418,6 +691,11 @@ pub async fn admin_list_links(
             bot_clicks: clicks.bot_clicks,
             top_referrer: top_referrer.remove(&id),
             last_click_ms: clicks.last_click_ms,
+            landing_count: landings.landing_count,
+            unique_landings: landings.unique_landings,
+            landings_7d: landings.landings_7d,
+            landings_30d: landings.landings_30d,
+            last_landing_ms: landings.last_landing_ms,
             signup_count,
             signups_7d: signup_timing.signups_7d,
             signups_30d: signup_timing.signups_30d,
@@ -426,12 +704,63 @@ pub async fn admin_list_links(
             signup_rate,
             unique_rate,
             conversion_rate,
+            landing_rate,
+            drop_off_rate,
+            visitor_conversion_rate,
+            click_to_paid_rate,
+            mrr_cents,
+            arr_cents: mrr_cents * 12,
+            revenue_per_click_cents: if click_count > 0 {
+                mrr_cents / click_count
+            } else {
+                0
+            },
+            funnel,
             tier_breakdown,
             created_at_ms: row.get("created_at_ms"),
         });
     }
 
+    // Account-wide rollup, computed once the per-link pass has accumulated.
+    totals.arr_cents = totals.mrr_cents * 12;
+    totals.landing_rate = ratio(totals.landing_count, totals.click_count);
+    totals.visitor_conversion_rate = if totals.unique_landings > 0 {
+        ratio(totals.signup_count, totals.unique_landings)
+    } else if totals.landing_count > 0 {
+        ratio(totals.signup_count, totals.landing_count)
+    } else {
+        ratio(totals.signup_count, totals.click_count)
+    };
+    totals.conversion_rate = ratio(totals.subscription_count, totals.signup_count);
+    totals.click_to_paid_rate = ratio(totals.subscription_count, totals.click_count);
+    totals.funnel = build_funnel(
+        totals.click_count,
+        totals.landing_count,
+        totals.signup_count,
+        totals.subscription_count,
+    );
+    totals.tier_breakdown = {
+        let mut breakdown: Vec<TierCount> = totals_tiers
+            .into_iter()
+            .map(|(tier, count)| TierCount {
+                tier,
+                tier_name: tier_name(tier).to_string(),
+                count,
+            })
+            .collect();
+        breakdown.sort_by_key(|t| t.tier);
+        breakdown
+    };
+
     let mut origins: Vec<OriginSummary> = origins.into_values().collect();
+    for origin in &mut origins {
+        origin.funnel = build_funnel(
+            origin.click_count,
+            origin.landing_count,
+            origin.signup_count,
+            origin.subscription_count,
+        );
+    }
     origins.sort_by(|a, b| b.subscription_count.cmp(&a.subscription_count));
 
     // ---- Cross-program channel rollup ------------------------------------
@@ -442,7 +771,13 @@ pub async fn admin_list_links(
         .into_iter()
         .flat_map(|(origin, tiers)| tiers.into_iter().map(move |(t, c)| (origin.clone(), t, c)))
         .collect();
-    channels.push(build_channel("marketing_link", "Marketing links", &ml_rows));
+    channels.push(build_channel(
+        "marketing_link",
+        "Marketing links",
+        &ml_rows,
+        totals.click_count,
+        totals.landing_count,
+    ));
 
     // Affiliates: one attribution row per signup, joined to the user's current
     // tier. Best-effort — a missing table must not break the dashboard.
@@ -461,7 +796,7 @@ pub async fn admin_list_links(
         Vec::new()
     });
     let affiliate_rows = tier_rows_to_tuples(&affiliate_rows);
-    channels.push(build_channel("affiliate", "Affiliates", &affiliate_rows));
+    channels.push(build_channel("affiliate", "Affiliates", &affiliate_rows, 0, 0));
 
     // Resellers: distinct buyers per reseller from the sales ledger, joined to
     // the user's current tier.
@@ -482,12 +817,13 @@ pub async fn admin_list_links(
         Vec::new()
     });
     let reseller_rows = tier_rows_to_tuples(&reseller_rows);
-    channels.push(build_channel("reseller", "Resellers", &reseller_rows));
+    channels.push(build_channel("reseller", "Resellers", &reseller_rows, 0, 0));
 
     Ok(Json(LinksOverview {
         links,
         origins,
         channels,
+        totals,
     }))
 }
 
@@ -505,12 +841,24 @@ fn tier_rows_to_tuples(rows: &[sqlx::postgres::PgRow]) -> Vec<(String, i32, i64)
 }
 
 /// Fold `(key, tier, count)` rows into a channel summary: a per-key entry list
-/// plus the channel-wide totals and tier breakdown.
-fn build_channel(channel: &str, label: &str, rows: &[(String, i32, i64)]) -> ChannelSummary {
+/// plus the channel-wide totals and tier breakdown. `click_count` and
+/// `landing_count` are only known for the tracked-link channel; the affiliate
+/// and reseller programs pass 0 and their funnel therefore starts at signups.
+fn build_channel(
+    channel: &str,
+    label: &str,
+    rows: &[(String, i32, i64)],
+    click_count: i64,
+    landing_count: i64,
+) -> ChannelSummary {
     let mut by_key: HashMap<String, HashMap<i32, i64>> = HashMap::new();
     let mut total: HashMap<i32, i64> = HashMap::new();
     for (key, tier, cnt) in rows {
-        *by_key.entry(key.clone()).or_default().entry(*tier).or_default() += *cnt;
+        *by_key
+            .entry(key.clone())
+            .or_default()
+            .entry(*tier)
+            .or_default() += *cnt;
         *total.entry(*tier).or_default() += *cnt;
     }
 
@@ -520,11 +868,22 @@ fn build_channel(channel: &str, label: &str, rows: &[(String, i32, i64)]) -> Cha
             let signup_count: i64 = tiers.values().copied().sum();
             let subscription_count: i64 =
                 tiers.iter().filter(|(t, _)| **t > 0).map(|(_, c)| *c).sum();
+            let mut entry_tiers: Vec<TierCount> = tiers
+                .into_iter()
+                .map(|(tier, count)| TierCount {
+                    tier,
+                    tier_name: tier_name(tier).to_string(),
+                    count,
+                })
+                .collect();
+            entry_tiers.sort_by_key(|t| t.tier);
             ChannelEntry {
                 label: key.clone(),
                 key,
                 signup_count,
                 subscription_count,
+                conversion_rate: ratio(subscription_count, signup_count),
+                mrr_cents: mrr_from_tiers(&entry_tiers),
             }
         })
         .collect();
@@ -551,6 +910,10 @@ fn build_channel(channel: &str, label: &str, rows: &[(String, i32, i64)]) -> Cha
         label: label.to_string(),
         signup_count,
         subscription_count,
+        click_count,
+        landing_count,
+        mrr_cents: mrr_from_tiers(&tier_breakdown),
+        conversion_rate: ratio(subscription_count, signup_count),
         tier_breakdown,
         entries,
     }
@@ -586,7 +949,12 @@ pub async fn admin_create_link(
     let medium = optional_slug(request.medium.as_deref(), 60);
     let campaign = optional_slug(request.campaign.as_deref(), 80);
 
-    let code = match request.code.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+    let code = match request
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
         Some(custom) => {
             if !is_valid_code(custom) {
                 return Ok(Json(serde_json::json!({
@@ -647,6 +1015,11 @@ pub async fn admin_create_link(
         bot_clicks: 0,
         top_referrer: None,
         last_click_ms: None,
+        landing_count: 0,
+        unique_landings: 0,
+        landings_7d: 0,
+        landings_30d: 0,
+        last_landing_ms: None,
         signup_count: 0,
         signups_7d: 0,
         signups_30d: 0,
@@ -655,11 +1028,21 @@ pub async fn admin_create_link(
         signup_rate: 0.0,
         unique_rate: 0.0,
         conversion_rate: 0.0,
+        landing_rate: 0.0,
+        drop_off_rate: 0.0,
+        visitor_conversion_rate: 0.0,
+        click_to_paid_rate: 0.0,
+        mrr_cents: 0,
+        arr_cents: 0,
+        revenue_per_click_cents: 0,
+        funnel: build_funnel(0, 0, 0, 0),
         tier_breakdown: Vec::new(),
         created_at_ms: row.get("created_at_ms"),
     };
 
-    Ok(Json(serde_json::json!({ "success": true, "link": summary })))
+    Ok(Json(
+        serde_json::json!({ "success": true, "link": summary }),
+    ))
 }
 
 pub async fn admin_delete_link(
@@ -725,6 +1108,100 @@ pub async fn admin_link_visitors(
         .collect();
 
     Ok(Json(visitors))
+}
+
+/// `GET /marketing-links/{code}/timeseries?days=30` — one row per calendar day
+/// with that day's clicks, unique visitors, page arrivals and attributed
+/// signups, so the admin can see whether a campaign is building or decaying.
+///
+/// The day spine is generated in SQL and left-joined, so quiet days come back
+/// as explicit zeroes rather than gaps the chart would have to interpolate.
+pub async fn admin_link_timeseries(
+    Extension(svc): Extension<Arc<MarketingLinkService>>,
+    Path(code): Path<String>,
+    Query(params): Query<TimeseriesParams>,
+) -> Result<Json<LinkTimeseries>, (StatusCode, String)> {
+    if !is_valid_code(&code) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid code".to_string()));
+    }
+    let days = params.days.unwrap_or(30).clamp(1, 180);
+    let pool = svc.pool();
+
+    let link = sqlx::query("SELECT id, name FROM marketing_links WHERE code = $1")
+        .bind(&code)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)?
+        .ok_or((StatusCode::NOT_FOUND, "Link not found".to_string()))?;
+    let link_id: Uuid = link.get("id");
+    let name: String = link.get("name");
+
+    let rows = sqlx::query(
+        r#"
+        WITH spine AS (
+            SELECT generate_series(
+                DATE_TRUNC('day', NOW()) - MAKE_INTERVAL(days => ($2::INT - 1)),
+                DATE_TRUNC('day', NOW()),
+                INTERVAL '1 day'
+            ) AS day
+        ),
+        clicks AS (
+            SELECT DATE_TRUNC('day', created_at) AS day,
+                   COUNT(*) AS clicks,
+                   COUNT(DISTINCT ip) AS unique_visitors
+            FROM marketing_link_clicks
+            WHERE link_id = $1
+            GROUP BY 1
+        ),
+        landings AS (
+            SELECT DATE_TRUNC('day', created_at) AS day, COUNT(*) AS landings
+            FROM marketing_link_landings
+            WHERE link_id = $1
+            GROUP BY 1
+        ),
+        signups AS (
+            SELECT DATE_TRUNC('day', attributed_at) AS day, COUNT(*) AS signups
+            FROM marketing_link_attributions
+            WHERE link_id = $1
+            GROUP BY 1
+        )
+        SELECT TO_CHAR(s.day, 'YYYY-MM-DD') AS day,
+               (EXTRACT(EPOCH FROM s.day) * 1000)::BIGINT AS day_ms,
+               COALESCE(c.clicks, 0)           AS clicks,
+               COALESCE(c.unique_visitors, 0)  AS unique_visitors,
+               COALESCE(l.landings, 0)         AS landings,
+               COALESCE(g.signups, 0)          AS signups
+        FROM spine s
+        LEFT JOIN clicks   c ON c.day = s.day
+        LEFT JOIN landings l ON l.day = s.day
+        LEFT JOIN signups  g ON g.day = s.day
+        ORDER BY s.day
+        "#,
+    )
+    .bind(link_id)
+    .bind(days as i32)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+
+    let points = rows
+        .into_iter()
+        .map(|row| DailyPoint {
+            day: row.get("day"),
+            day_ms: row.get("day_ms"),
+            clicks: row.get("clicks"),
+            unique_visitors: row.get("unique_visitors"),
+            landings: row.get("landings"),
+            signups: row.get("signups"),
+        })
+        .collect();
+
+    Ok(Json(LinkTimeseries {
+        code,
+        name,
+        days,
+        points,
+    }))
 }
 
 // --------------------------------------------------------------------------
@@ -817,6 +1294,91 @@ pub async fn redirect_and_track(
     redirect_response(&location, Some(&code))
 }
 
+/// `POST /api/public/marketing-links/landing` — record that a visitor's browser
+/// actually rendered the campaign target. Posted by the SPA on first mount when
+/// it sees `?eqref={code}` or the `eq_ref` cookie.
+///
+/// A click is a redirect we served; a landing is a page a human saw. Bots,
+/// link prefetchers and loads abandoned mid-flight inflate the former and
+/// never reach the latter, so recording arrivals separately is what makes the
+/// "people who reached the page" number trustworthy.
+///
+/// Deliberately permissive and silent: it always answers `204`, even for an
+/// unknown code or a failed insert. This is fire-and-forget telemetry on a
+/// public endpoint — it must never surface an error to a visitor, and must
+/// never confirm to a prober whether a given code exists.
+pub async fn track_landing(
+    Extension(svc): Extension<Arc<MarketingLinkService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(request): Json<LandingRequest>,
+) -> StatusCode {
+    let code = request.code.trim().to_string();
+    if !is_valid_code(&code) {
+        return StatusCode::NO_CONTENT;
+    }
+
+    let link_id: Option<Uuid> = match sqlx::query_scalar(
+        "SELECT id FROM marketing_links WHERE code = $1 AND is_active = TRUE",
+    )
+    .bind(&code)
+    .fetch_optional(svc.pool())
+    .await
+    {
+        Ok(value) => value,
+        Err(err) => {
+            tracing::warn!("marketing link landing lookup failed for {code}: {err}");
+            return StatusCode::NO_CONTENT;
+        }
+    };
+    let Some(link_id) = link_id else {
+        return StatusCode::NO_CONTENT;
+    };
+
+    // The path is visitor-controlled, so cap it and keep only the path part —
+    // a query string can carry tokens we have no business storing.
+    let path = request
+        .path
+        .as_deref()
+        .map(|raw| raw.split(['?', '#']).next().unwrap_or("").trim().to_string())
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(512).collect::<String>());
+    // Visitor ids are client-minted, so treat them as an opaque token and
+    // normalize to the same charset as a link code.
+    let visitor = request
+        .visitor
+        .as_deref()
+        .map(|raw| normalize_slug(raw, 64))
+        .filter(|value| !value.is_empty());
+    let user_agent = header_str(&headers, header::USER_AGENT);
+    let device = device_class(user_agent.as_deref());
+    let ip = crate::resolve_client_ip(&headers, addr).to_string();
+    let referrer = header_str(&headers, header::REFERER);
+
+    if let Err(err) = sqlx::query(
+        r#"
+        INSERT INTO marketing_link_landings
+            (link_id, code, path, visitor, ip, referrer, user_agent, device)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        "#,
+    )
+    .bind(link_id)
+    .bind(&code)
+    .bind(&path)
+    .bind(&visitor)
+    .bind(&ip)
+    .bind(&referrer)
+    .bind(&user_agent)
+    .bind(&device)
+    .execute(svc.pool())
+    .await
+    {
+        tracing::warn!("marketing link landing insert failed for {code}: {err}");
+    }
+
+    StatusCode::NO_CONTENT
+}
+
 /// Attribute a freshly-registered user to a marketing link via the `eq_ref`
 /// cookie. Best-effort and idempotent (one attribution per user); failures are
 /// swallowed so they never break registration.
@@ -862,7 +1424,9 @@ pub async fn attribute_signup(pool: &PgPool, headers: &HeaderMap, user_id: Uuid,
     let origin = cookie_value(headers, ORIGIN_COOKIE)
         .map(|value| normalize_slug(&value, 60))
         .filter(|value| !value.is_empty());
-    let Some(origin) = origin else { return; };
+    let Some(origin) = origin else {
+        return;
+    };
     if let Err(err) = sqlx::query(
         "INSERT INTO marketing_origin_attributions (user_id, origin, email, attributed_at) \
          VALUES ($1, $2, $3, NOW()) ON CONFLICT (user_id) DO NOTHING",
@@ -1049,9 +1613,8 @@ fn redirect_response(location: &str, eq_ref: Option<&str>) -> Response {
         headers.insert(header::LOCATION, value);
     }
     if let Some(code) = eq_ref {
-        let cookie = format!(
-            "{REF_COOKIE}={code}; Path=/; Max-Age={REF_COOKIE_MAX_AGE_SECS}; SameSite=Lax"
-        );
+        let cookie =
+            format!("{REF_COOKIE}={code}; Path=/; Max-Age={REF_COOKIE_MAX_AGE_SECS}; SameSite=Lax");
         if let Ok(value) = cookie.parse() {
             headers.insert(header::SET_COOKIE, value);
         }
@@ -1137,6 +1700,35 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     .await
     .map_err(|e| format!("Failed to create marketing_link_clicks index: {e}"))?;
 
+    // Page-arrival event log. Separate from the click log on purpose: a click
+    // is a redirect served, an arrival is a rendered page. Keeping both lets
+    // the dashboard show the gap between them instead of guessing.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS marketing_link_landings (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            link_id UUID NOT NULL REFERENCES marketing_links(id) ON DELETE CASCADE,
+            code TEXT NOT NULL,
+            path TEXT,
+            visitor TEXT,
+            ip TEXT,
+            referrer TEXT,
+            user_agent TEXT,
+            device TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to create marketing_link_landings: {e}"))?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS marketing_link_landings_link_idx ON marketing_link_landings(link_id, created_at DESC)",
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to create marketing_link_landings index: {e}"))?;
+
     // Signup attribution: at most one link per user (the first that converts).
     sqlx::query(
         r#"
@@ -1183,4 +1775,112 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     .map_err(|e| format!("Failed to create marketing_origin_attributions index: {e}"))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tier(t: i32, count: i64) -> TierCount {
+        TierCount {
+            tier: t,
+            tier_name: tier_name(t).to_string(),
+            count,
+        }
+    }
+
+    #[test]
+    fn funnel_reports_step_and_overall_rates() {
+        // 1000 clicks -> 800 reached the page -> 200 signed up -> 50 paid.
+        let funnel = build_funnel(1000, 800, 200, 50);
+        assert_eq!(funnel.len(), 4);
+
+        assert_eq!(funnel[0].key, "click");
+        assert_eq!(funnel[0].count, 1000);
+        assert!((funnel[0].step_rate - 1.0).abs() < 1e-9);
+
+        // Landings are measured against clicks, both as a step and end-to-end.
+        assert!((funnel[1].step_rate - 0.8).abs() < 1e-9);
+        assert!((funnel[1].overall_rate - 0.8).abs() < 1e-9);
+
+        // Signups convert 200/800 of arrivals but only 200/1000 of clicks —
+        // conflating those two is exactly the error the funnel exists to avoid.
+        assert!((funnel[2].step_rate - 0.25).abs() < 1e-9);
+        assert!((funnel[2].overall_rate - 0.2).abs() < 1e-9);
+
+        assert!((funnel[3].step_rate - 0.25).abs() < 1e-9);
+        assert!((funnel[3].overall_rate - 0.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn funnel_on_an_unused_link_is_all_zeroes_not_a_divide_by_zero() {
+        let funnel = build_funnel(0, 0, 0, 0);
+        assert_eq!(funnel.len(), 4);
+        for step in &funnel {
+            assert_eq!(step.count, 0);
+            assert_eq!(step.step_rate, 0.0);
+            assert_eq!(step.overall_rate, 0.0);
+            assert!(step.step_rate.is_finite() && step.overall_rate.is_finite());
+        }
+    }
+
+    #[test]
+    fn mrr_values_only_paid_tiers() {
+        // Free accounts are attributed signups but contribute no revenue.
+        let tiers = vec![tier(0, 40), tier(1, 2), tier(2, 1)];
+        assert_eq!(mrr_from_tiers(&tiers), 2 * 1470 + 3470);
+        assert_eq!(mrr_from_tiers(&[tier(0, 100)]), 0);
+        assert_eq!(mrr_from_tiers(&[]), 0);
+    }
+
+    #[test]
+    fn ratio_guards_zero_denominators() {
+        assert_eq!(ratio(5, 0), 0.0);
+        assert!((ratio(1, 4) - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn channel_summary_derives_conversion_and_revenue() {
+        let rows = vec![
+            ("google_ads".to_string(), 0, 10),
+            ("google_ads".to_string(), 2, 2),
+            ("newsletter".to_string(), 1, 1),
+        ];
+        let channel = build_channel("marketing_link", "Marketing links", &rows, 500, 400);
+
+        assert_eq!(channel.signup_count, 13);
+        assert_eq!(channel.subscription_count, 3);
+        assert_eq!(channel.click_count, 500);
+        assert_eq!(channel.landing_count, 400);
+        assert_eq!(channel.mrr_cents, 2 * 3470 + 1470);
+        assert!((channel.conversion_rate - 3.0 / 13.0).abs() < 1e-9);
+
+        // Entries are ranked by paid accounts first, so the channel's best
+        // source leads the list.
+        assert_eq!(channel.entries[0].key, "google_ads");
+        assert_eq!(channel.entries[0].subscription_count, 2);
+        assert_eq!(channel.entries[0].mrr_cents, 2 * 3470);
+        assert!((channel.entries[0].conversion_rate - 2.0 / 12.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn channels_without_a_click_log_report_zero_traffic() {
+        // Affiliates and resellers have no click log; their funnel must start
+        // at signups rather than inventing traffic they never measured.
+        let rows = vec![("0xabc".to_string(), 1, 3)];
+        let channel = build_channel("affiliate", "Affiliates", &rows, 0, 0);
+        assert_eq!(channel.click_count, 0);
+        assert_eq!(channel.landing_count, 0);
+        assert_eq!(channel.signup_count, 3);
+    }
+
+    #[test]
+    fn landing_beacon_only_accepts_link_shaped_codes() {
+        assert!(is_valid_code("abc"));
+        assert!(is_valid_code("spring-2026_promo"));
+        assert!(!is_valid_code("ab"));
+        assert!(!is_valid_code("has spaces"));
+        assert!(!is_valid_code("drop/../table"));
+        assert!(!is_valid_code(&"x".repeat(41)));
+    }
 }

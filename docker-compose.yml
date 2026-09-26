@@ -2,6 +2,12 @@ version: "3.9"
 
 services:
   epochalquant:
+    # PID 1 here is the application, which reaps only its own children. A
+    # healthcheck exec that outruns its timeout is ABANDONED by Docker, not
+    # killed; the orphan then exits into the process table and stays there.
+    # They accumulate until the container cannot even be stopped. tini reaps
+    # them and costs one process.
+    init: true
     build:
       context: .
       additional_contexts:

@@ -572,11 +572,7 @@ impl ResellerService {
     ) -> Result<(), String> {
         // When the admin un-approves with a notes payload, treat the notes as the rejection reason
         // so the public dashboard can surface "rejected" + the reason. When approved, clear it.
-        let rejection_reason: Option<String> = if approved {
-            None
-        } else {
-            notes.clone()
-        };
+        let rejection_reason: Option<String> = if approved { None } else { notes.clone() };
         let updated = sqlx::query(
             "UPDATE reseller_accounts SET approved = $1, approved_at = $2, notes = $3, rejection_reason = $4 WHERE reseller_id = $5",
         )
@@ -709,6 +705,9 @@ impl ResellerService {
             .find(|pricing| pricing.tier == tier)
             .ok_or_else(|| "Reseller pricing tier not found".to_string())?;
         let unit_price_cents = pricing.base_license_price_cents;
+        if unit_price_cents <= 0 {
+            return Err("This reseller tier is not available for bulk purchase".to_string());
+        }
         let subtotal_cents = unit_price_cents.saturating_mul(quantity as i64);
         let discount_percent = discount_percent_for_quantity(quantity, &pricing.discount_tiers);
         let discount_cents = subtotal_cents.saturating_mul(discount_percent as i64) / 100;
@@ -891,8 +890,8 @@ impl ResellerService {
         .map_err(db_err)?
         .ok_or_else(|| "Reseller purchase session not found".to_string())?;
 
-        let status: Option<String> = row.try_get("status").ok();
-        if status.as_deref() == Some("completed") {
+        let status: String = row.try_get("status").map_err(db_err)?;
+        if status == "completed" {
             return Ok(None);
         }
         let total_cents: i64 = row.try_get("total_cents").map_err(db_err)?;
@@ -900,20 +899,23 @@ impl ResellerService {
             return Err("Reseller purchase amount mismatch".to_string());
         }
 
-        let marked = sqlx::query(
-            "INSERT INTO reseller_processed_checkout_sessions (session_id, processed_at) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        // Atomically claim the session before granting credits. A processed marker
+        // must never be persisted before the credit grant succeeds: otherwise a
+        // transient failure turns a paid order into a permanently lost purchase.
+        let claimed = sqlx::query(
+            "UPDATE reseller_purchase_sessions SET status = 'processing', updated_at = $1 WHERE session_id = $2 AND (status = 'pending' OR (status = 'processing' AND updated_at < $1 - INTERVAL '5 minutes'))",
         )
-        .bind(session_id)
         .bind(Utc::now())
+        .bind(session_id)
         .execute(&self.pool)
         .await
         .map_err(db_err)?
         .rows_affected();
-        if marked == 0 {
+        if claimed == 0 {
             return Ok(None);
         }
 
-        let purchase = self
+        let purchase_result = self
             .apply_paid_purchase(
                 row.try_get::<String, _>("reseller_id")
                     .map_err(db_err)?
@@ -928,7 +930,26 @@ impl ResellerService {
                 row.try_get("discount_cents").map_err(db_err)?,
                 total_cents,
             )
-            .await?;
+            .await;
+
+        let purchase = match purchase_result {
+            Ok(purchase) => purchase,
+            Err(error) => {
+                // Leave the paid session retriable by a webhook replay or support
+                // reconciliation; do not silently strand its credits.
+                if let Err(reset_error) = sqlx::query(
+                    "UPDATE reseller_purchase_sessions SET status = 'pending', updated_at = $1 WHERE session_id = $2 AND status = 'processing'",
+                )
+                .bind(Utc::now())
+                .bind(session_id)
+                .execute(&self.pool)
+                .await
+                {
+                    tracing::error!("failed to reset reseller purchase session {session_id}: {reset_error}");
+                }
+                return Err(error);
+            }
+        };
 
         sqlx::query(
             "UPDATE reseller_purchase_sessions SET status = 'completed', updated_at = $1 WHERE session_id = $2",
@@ -1854,7 +1875,7 @@ fn renewal_percent() -> i32 {
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
         .filter(|v| *v > 0 && *v <= 100)
-        .unwrap_or(60)
+        .unwrap_or(70)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -1877,7 +1898,9 @@ fn default_base_license_price_cents() -> i64 {
 
 fn default_discount_tiers() -> Vec<ResellerDiscountTier> {
     let tiers = std::env::var("RESELLER_BULK_DISCOUNT_TIERS")
-        .unwrap_or_else(|_| "5:5,10:10,25:15,50:20".to_string());
+        // Resellers pre-purchase inventory and carry the sales/support burden.
+        // Their entry margin must exceed the direct affiliate's 60% commission.
+        .unwrap_or_else(|_| "1:70,5:72,10:75,25:78,50:80".to_string());
     let mut parsed = Vec::new();
     for entry in tiers.split(',') {
         let mut parts = entry.trim().split(':');
@@ -1895,20 +1918,24 @@ fn default_discount_tiers() -> Vec<ResellerDiscountTier> {
     if parsed.is_empty() {
         vec![
             ResellerDiscountTier {
+                min_quantity: 1,
+                discount_percent: 70,
+            },
+            ResellerDiscountTier {
                 min_quantity: 5,
-                discount_percent: 5,
+                discount_percent: 72,
             },
             ResellerDiscountTier {
                 min_quantity: 10,
-                discount_percent: 10,
+                discount_percent: 75,
             },
             ResellerDiscountTier {
                 min_quantity: 25,
-                discount_percent: 15,
+                discount_percent: 78,
             },
             ResellerDiscountTier {
                 min_quantity: 50,
-                discount_percent: 20,
+                discount_percent: 80,
             },
         ]
     } else {

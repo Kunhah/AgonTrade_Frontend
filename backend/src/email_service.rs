@@ -1,11 +1,11 @@
 use axum::{
-    Extension,
     extract::{Json, Path},
     http::StatusCode,
     response::IntoResponse,
+    Extension,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use lettre::message::{Mailbox, Message, header::ContentType};
+use lettre::message::{header::ContentType, Mailbox, Message};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use scylla::client::session::Session;
@@ -2301,9 +2301,9 @@ fn guide_locale(lang: Option<&str>) -> &'static str {
     }
 }
 
-/// The three guides, keyed by locale: (route, title, one-line description).
-/// These are real pages in the app — this mail exists to hand over their links,
-/// not to tease a download that does not exist.
+/// The three workflow guides, keyed by locale: (route, title, one-line
+/// description). They complement Vision rather than pretending a guide is the
+/// downloadable product someone asked for.
 fn freebies_guides(locale: &str) -> [(&'static str, &'static str, &'static str); 3] {
     match locale {
         "pt-br" => [
@@ -2360,10 +2360,68 @@ fn freebies_guides(locale: &str) -> [(&'static str, &'static str, &'static str);
     }
 }
 
+/// Copy for the focused downloadable tool at the top of the freebie offer.
+fn vision_email_copy(locale: &str) -> (&'static str, &'static str, &'static str, &'static str) {
+    match locale {
+        "pt-br" => (
+            "Seu leitor de gráficos grátis",
+            "EpochalQuant Vision",
+            "Fotografe um gráfico, recupere as barras e inspecione o setup, a invalidação e os avisos de qualidade. É um app Android gratuito para uma tarefa específica — sem chave de corretora nem conta com saldo.",
+            "Baixar Vision para Android",
+        ),
+        "es" => (
+            "Tu lector de gráficos gratuito",
+            "EpochalQuant Vision",
+            "Fotografía un gráfico, recupera las barras e inspecciona el setup, la invalidación y los avisos de calidad. Es una app Android gratuita para una tarea específica, sin clave de exchange ni cuenta con fondos.",
+            "Descargar Vision para Android",
+        ),
+        _ => (
+            "Your free chart reader",
+            "EpochalQuant Vision",
+            "Photograph a chart, recover the bars, and inspect the setup, invalidation, and quality warnings. It is a free Android app for one focused job — no exchange key or funded account needed.",
+            "Download Vision for Android",
+        ),
+    }
+}
+
+fn risk_card_email_copy(locale: &str) -> (&'static str, &'static str, &'static str) {
+    match locale {
+        "pt-br" => (
+            "Seu cartão de risco grátis",
+            "Um pequeno arquivo offline que calcula tamanho de posição, perda máxima e alvo a partir do saldo, entrada e stop. Não exige conta nem envia dados para lugar algum.",
+            "Baixar o Cartão de Risco (.zip)",
+        ),
+        "es" => (
+            "Tu tarjeta de riesgo gratuita",
+            "Un pequeño archivo offline que calcula tamaño de posición, pérdida máxima y objetivo desde saldo, entrada y stop. No requiere cuenta ni envía datos a ningún lugar.",
+            "Descargar la Tarjeta de Riesgo (.zip)",
+        ),
+        _ => (
+            "Your free Trade Risk Card",
+            "A small offline file that calculates position size, maximum loss, and a target from your account size, entry, and stop. It needs no account and sends your numbers nowhere.",
+            "Download the Trade Risk Card (.zip)",
+        ),
+    }
+}
+
+fn journal_analyzer_email_copy(locale: &str) -> (&'static str, &'static str, &'static str) {
+    match locale {
+        "pt-br" => ("Seu analisador de diário grátis", "Importe um CSV de P&L realizado e veja taxa de acerto, fator de lucro, expectativa, drawdown e sequências — tudo lido localmente no seu navegador.", "Baixar o Analisador de Diário (.zip)"),
+        "es" => ("Tu analizador de diario gratuito", "Importa un CSV de P&L realizado y ve tasa de acierto, factor de beneficio, expectativa, drawdown y rachas; todo se lee localmente en tu navegador.", "Descargar el Analizador de Diario (.zip)"),
+        _ => ("Your free Trade Journal Analyzer", "Import a CSV of closed P&L to see win rate, profit factor, expectancy, drawdown, and streaks — all read locally in your browser.", "Download the Journal Analyzer (.zip)"),
+    }
+}
+
 fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
     let base = app_base_url.trim_end_matches('/');
     let guides = freebies_guides(locale);
     let register_url = format!("{base}/{locale}/register");
+    let risk_card_url = format!("{base}/static/downloads/epochalquant-trade-risk-card.zip");
+    let journal_url = format!("{base}/static/downloads/epochalquant-trade-journal-analyzer.zip");
+    let vision_url = format!("{base}/static/downloads/epochalquant-vision-android-arm64.apk");
+    let (vision_heading, vision_name, vision_body, vision_cta) = vision_email_copy(locale);
+    let (risk_heading, risk_body, risk_cta) = risk_card_email_copy(locale);
+    let (journal_heading, journal_body, journal_cta) = journal_analyzer_email_copy(locale);
 
     let guide_html = guides
         .iter()
@@ -2386,19 +2444,52 @@ fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
         .collect::<String>();
 
     brand_email_document(
-        "Your three EpochalQuant guides",
+        "Your EpochalQuant free tools + guides",
         &format!(
             r#"<div class="hero">
-  <h1>Your three guides</h1>
+  <h1>{risk_heading}</h1>
   <p>Hi {name},</p>
-  <p>Here they are. They're pages inside the product rather than PDFs, so they stay current — read them in any order, no account needed.</p>
+  <p>Here are the free tools and workflow guides you requested.</p>
+</div>
+<div style="margin:0 0 18px;padding:18px;border:1px solid #1e293b;border-radius:12px;background:#0b1118;">
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">OFFLINE MICRO-TOOL</div>
+  <h2 style="margin:0 0 8px;color:#f8fafc;font-size:20px;">{journal_heading}</h2>
+  <p style="margin:0 0 14px;color:#94a3b8;font-size:14px;line-height:1.6;">{journal_body}</p>
+  <a class="cta" href="{journal_url}">{journal_cta}</a>
+</div>
+<div style="margin:0 0 18px;padding:18px;border:1px solid #26785c;border-radius:12px;background:#0b1118;">
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">OFFLINE MICRO-TOOL</div>
+  <h2 style="margin:0 0 8px;color:#f8fafc;font-size:20px;">{risk_heading}</h2>
+  <p style="margin:0 0 14px;color:#94a3b8;font-size:14px;line-height:1.6;">{risk_body}</p>
+  <a class="cta" href="{risk_card_url}">{risk_cta}</a>
+</div>
+<div style="margin:0 0 18px;padding:18px;border:1px solid #26785c;border-radius:12px;background:#0b1118;">
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">FREE ANDROID APP</div>
+  <p style="margin:0 0 4px;color:#94a3b8;font-size:14px;line-height:1.5;">{vision_heading}</p>
+  <h2 style="margin:0 0 8px;color:#f8fafc;font-size:20px;">{vision_name}</h2>
+  <p style="margin:0 0 14px;color:#94a3b8;font-size:14px;line-height:1.6;">{vision_body}</p>
+  <a class="cta" href="{vision_url}">{vision_cta}</a>
+  <p style="margin:12px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Android 7+ · arm64 phones · free account includes 20 readings a day</p>
 </div>
 {guide_html}
 <div class="hero">
-  <p>They make more sense with the product open beside them. The free tier is permanent — 3 bots, 10 backtests a day, paper trading — and there's no card involved.</p>
+  <p>The guides help you turn a chart reading into a testable workflow. When you are ready, the free tier is permanent — 3 bots, 10 backtests a day, paper trading — and there is no card involved.</p>
   <a class="cta" href="{register_url}">Create a free account</a>
 </div>"#,
             name = name,
+            risk_heading = risk_heading,
+            risk_body = risk_body,
+            risk_card_url = risk_card_url,
+            risk_cta = risk_cta,
+            journal_heading = journal_heading,
+            journal_body = journal_body,
+            journal_url = journal_url,
+            journal_cta = journal_cta,
+            vision_heading = vision_heading,
+            vision_name = vision_name,
+            vision_body = vision_body,
+            vision_url = vision_url,
+            vision_cta = vision_cta,
             guide_html = guide_html,
             register_url = register_url,
         ),

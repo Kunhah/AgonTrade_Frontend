@@ -186,63 +186,120 @@ pub struct IndicatorDescriptor {
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 pub struct IndicatorConfig {
-    #[serde(skip_serializing_if = "Option::is_none")] pub sma_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub ema_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub wma_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub hma_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub vwma_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub macd_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub adx_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub parabolic_sar_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub ichimoku_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub supertrend_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_rsi_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub cci_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub momentum_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub roc_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub bollinger_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub atr_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub keltner_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub donchian_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub obv_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub vwap_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub volume_osc_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub cmf_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub support_resistance_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub pivot_points_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub fibonacci_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub candles_weight: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub bollinger_stddev: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub macd_fast: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub macd_slow: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub macd_signal: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_overbought: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_oversold: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_rsi_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_overbought: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_oversold: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_overbought: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_oversold: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub cci_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub cci_overbought: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub cci_oversold: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub momentum_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub roc_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub adx_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub adx_trend_threshold: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub supertrend_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub supertrend_multiplier: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub atr_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub keltner_multiplier: Option<Decimal>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub donchian_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub volume_osc_short: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub volume_osc_long: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub cmf_period: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub support_resistance_lookback: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ema_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vwma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub macd_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adx_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parabolic_sar_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ichimoku_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supertrend_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rsi_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stoch_rsi_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mfi_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cci_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub momentum_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roc_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bollinger_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub atr_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keltner_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub donchian_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub obv_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vwap_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_osc_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cmf_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub support_resistance_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pivot_points_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fibonacci_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub candles_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bollinger_stddev: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub macd_fast: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub macd_slow: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub macd_signal: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rsi_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rsi_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rsi_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stoch_rsi_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stoch_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stoch_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mfi_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mfi_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mfi_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cci_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cci_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cci_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub momentum_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roc_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adx_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adx_trend_threshold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supertrend_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supertrend_multiplier: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub atr_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keltner_multiplier: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub donchian_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_osc_short: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_osc_long: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cmf_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub support_resistance_lookback: Option<usize>,
     /// Catch-all for advanced keys this gateway struct does not model explicitly
     /// (`bot_type`/`grid_config`/`cash_carry_config`/`funding_fade_config`,
     /// `order_notional_usd`, `target_annualized_vol`, `sizing_equity_cap_usd`,
@@ -250,7 +307,8 @@ pub struct IndicatorConfig {
     /// proxy would silently drop them when it re-serializes a created/updated
     /// bot, so the bot service never sees the user's config. The Bot service owns
     /// the typed schema for these — the gateway only needs to pass them through.
-    #[serde(flatten)] pub extra: serde_json::Map<String, Value>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -370,20 +428,19 @@ pub struct ApiClient {
 
 impl ApiClient {
     pub fn new(base_url: String) -> Self {
-        let grpc_base_url = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL")
-            .unwrap_or_else(|_| {
-                // Inside Docker (any compose layout), 127.0.0.1:5001 has no
-                // listener — every gRPC call would fail with "transport
-                // error" and surface as a 500. Log loudly so the misconfig
-                // is obvious in startup output.
-                tracing::warn!(
-                    "EPOCHALQUANT_BACKEND_GRPC_URL not set — defaulting to \
+        let grpc_base_url = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL").unwrap_or_else(|_| {
+            // Inside Docker (any compose layout), 127.0.0.1:5001 has no
+            // listener — every gRPC call would fail with "transport
+            // error" and surface as a 500. Log loudly so the misconfig
+            // is obvious in startup output.
+            tracing::warn!(
+                "EPOCHALQUANT_BACKEND_GRPC_URL not set — defaulting to \
                      http://localhost:5001. In Docker this WILL fail; set it \
                      to http://backend:5001 (legacy) or \
                      http://backend-${{STACK_COLOR}}:5001 (blue/green)."
-                );
-                "http://localhost:5001".to_string()
-            });
+            );
+            "http://localhost:5001".to_string()
+        });
         tracing::info!(
             grpc_base_url = %grpc_base_url,
             http_base_url = %base_url,
@@ -447,7 +504,12 @@ impl ApiClient {
         // is the single source of truth for caller identity.
         let mut grpc_request = GrpcRequest::new(request);
         let metadata = grpc_request.metadata_mut();
-        for key in ["authorization", "cookie", "x-internal-admin-secret", "x-api-key"] {
+        for key in [
+            "authorization",
+            "cookie",
+            "x-internal-admin-secret",
+            "x-api-key",
+        ] {
             if let Some(value) = headers.get(key) {
                 if let Ok(parsed) = value.parse() {
                     metadata.insert(key, parsed);
@@ -490,10 +552,7 @@ impl ApiClient {
             .await?;
         // Excerpt the body so we don't drown the log with megabytes if the
         // upstream returns HTML / a giant payload.
-        let body_excerpt: String = String::from_utf8_lossy(&bytes)
-            .chars()
-            .take(512)
-            .collect();
+        let body_excerpt: String = String::from_utf8_lossy(&bytes).chars().take(512).collect();
         if !(200..300).contains(&status) {
             tracing::warn!(
                 method = %method,
@@ -763,11 +822,7 @@ impl ApiClient {
     /// Raw text GET (e.g. server-rendered HTML artifacts). HTTP only — the
     /// gRPC proxy channel is JSON-shaped and these payloads pass through
     /// verbatim. Returns (status, content_type, body).
-    pub async fn get_text(
-        &self,
-        token: &str,
-        path: &str,
-    ) -> Result<(u16, String, String), String> {
+    pub async fn get_text(&self, token: &str, path: &str) -> Result<(u16, String, String), String> {
         let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
         let mut request = self.client.get(&url);
         for (key, value) in self.auth_headers(token) {
@@ -924,12 +979,46 @@ impl ApiClient {
         serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())
     }
 
+    /// POST raw bytes to one of the bot's internal-only routes, authenticated
+    /// with the shared `INTERNAL_SYNC_SECRET` rather than a user token.
+    ///
+    /// Used by the free online chart reader, where the visitor has no account
+    /// and the quota has already been settled here (see `free_tools`). Direct
+    /// HTTP rather than the gRPC proxy: the proxy's body is a protobuf field
+    /// built for JSON payloads, and an 8 MB image has no business travelling
+    /// through it.
+    pub async fn post_internal_bytes(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        content_type: &str,
+    ) -> Result<Value, String> {
+        let secret = std::env::var("INTERNAL_SYNC_SECRET")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "INTERNAL_SYNC_SECRET is not configured".to_string())?;
+        let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
+        let response = self
+            .client
+            .post(&url)
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .header("x-internal-sync-secret", secret)
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = response.status();
+        let text = response.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("HTTP {}: {}", status.as_u16(), text));
+        }
+        serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())
+    }
+
     pub async fn delete_json(&self, token: &str, path: &str) -> Result<Value, String> {
         let headers = self.auth_headers(token);
-        match self
-            .grpc_json("DELETE", path, None, headers.clone())
-            .await
-        {
+        match self.grpc_json("DELETE", path, None, headers.clone()).await {
             Ok(value) => Ok(value),
             Err(_) => self.http_json("DELETE", path, None, headers).await,
         }

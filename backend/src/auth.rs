@@ -304,7 +304,11 @@ mod tier_tests {
     #[test]
     fn tier_ints_round_trip() {
         for tier in 0..=6 {
-            assert_eq!(UserTier::from_i32(tier).as_i32(), tier, "tier {tier} did not round trip");
+            assert_eq!(
+                UserTier::from_i32(tier).as_i32(),
+                tier,
+                "tier {tier} did not round trip"
+            );
         }
     }
 
@@ -1037,20 +1041,24 @@ impl AuthService {
         let mut message = "Email confirmed. You can now login.".to_string();
         if let Some(email) = email.as_deref() {
             match self.fetch_user_by_email(email).await {
-                Ok(Some(user)) => match self.grant_trial(&user, email, client_ip.as_deref()).await {
-                    Ok(resp) => {
-                        let days = trial_duration_days();
-                        let tier = resp.trial_tier.as_deref().unwrap_or("Pro");
-                        message = format!(
+                Ok(Some(user)) => {
+                    match self.grant_trial(&user, email, client_ip.as_deref()).await {
+                        Ok(resp) => {
+                            let days = trial_duration_days();
+                            let tier = resp.trial_tier.as_deref().unwrap_or("Pro");
+                            message = format!(
                             "Email confirmed — your {days}-day {tier} trial is now active. You can log in."
                         );
+                        }
+                        Err(err) => {
+                            tracing::info!(user_id = %user_id, "trial not granted at confirmation: {err}");
+                        }
                     }
-                    Err(err) => {
-                        tracing::info!(user_id = %user_id, "trial not granted at confirmation: {err}");
-                    }
-                },
+                }
                 Ok(None) => {}
-                Err(err) => tracing::warn!(user_id = %user_id, "trial lookup at confirmation failed: {err}"),
+                Err(err) => {
+                    tracing::warn!(user_id = %user_id, "trial lookup at confirmation failed: {err}")
+                }
             }
         }
 
@@ -1151,7 +1159,8 @@ impl AuthService {
                     trial_ip_window_days(),
                 );
                 return Err(AuthError::Validation(
-                    "This network has reached its free-trial limit. Please subscribe to continue.".into(),
+                    "This network has reached its free-trial limit. Please subscribe to continue."
+                        .into(),
                 ));
             }
         }
@@ -2065,11 +2074,10 @@ impl AuthService {
     }
 
     async fn table_exists(&self, name: &str) -> bool {
-        let reg: Result<Option<String>, _> =
-            sqlx::query_scalar("SELECT to_regclass($1)::text")
-                .bind(format!("public.{name}"))
-                .fetch_one(&self.pool)
-                .await;
+        let reg: Result<Option<String>, _> = sqlx::query_scalar("SELECT to_regclass($1)::text")
+            .bind(format!("public.{name}"))
+            .fetch_one(&self.pool)
+            .await;
         matches!(reg, Ok(Some(_)))
     }
 
@@ -2352,10 +2360,7 @@ impl AuthService {
     }
 
     /// Read a user's promo state for the UI.
-    pub async fn blofin_promo_status(
-        &self,
-        token: &str,
-    ) -> Result<BlofinPromoStatus, AuthError> {
+    pub async fn blofin_promo_status(&self, token: &str) -> Result<BlofinPromoStatus, AuthError> {
         let current = self.get_current_user(token).await?;
         let row = sqlx::query_as::<_, (bool, Option<DateTime<Utc>>)>(
             r#"
@@ -2710,10 +2715,8 @@ impl AuthService {
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
         if from_tier > 0 {
-            self.record_subscription_event(
-                user.id, email, from_tier, 0, "cancel", "dispute", None,
-            )
-            .await;
+            self.record_subscription_event(user.id, email, from_tier, 0, "cancel", "dispute", None)
+                .await;
         }
         Ok(true)
     }
@@ -2741,10 +2744,8 @@ impl AuthService {
         .map_err(|e| AuthError::Database(e.to_string()))?;
         let restored = row.map(|r| r.get::<i32, _>("tier"));
         if let Some(tier) = restored {
-            self.record_subscription_event(
-                user.id, email, 0, tier, "reactivate", "dispute", None,
-            )
-            .await;
+            self.record_subscription_event(user.id, email, 0, tier, "reactivate", "dispute", None)
+                .await;
         }
         Ok(restored)
     }
@@ -4494,7 +4495,10 @@ mod tests {
     #[test]
     fn recurring_card_mors_never_expire_locally() {
         for source in ["stripe", "paddle", "fastspring"] {
-            assert!(!is_expiring_source(source), "{source} must not expire locally");
+            assert!(
+                !is_expiring_source(source),
+                "{source} must not expire locally"
+            );
         }
     }
 

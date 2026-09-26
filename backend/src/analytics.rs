@@ -7,11 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use axum::{
-    extract::Query,
-    http::StatusCode,
-    Extension, Json,
-};
+use axum::{extract::Query, http::StatusCode, Extension, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
@@ -130,7 +126,10 @@ pub struct ResellerStat {
 /// Canonical monthly list price (cents) for a paid tier. Mirrors the monthly
 /// prices in `stripe_payment::get_tier_price`; annual plans are normalised to
 /// their monthly-equivalent list price for MRR purposes.
-fn monthly_price_cents(tier: i32) -> i64 {
+///
+/// Shared with `marketing_links`, which values each link's attributed accounts
+/// with the same ladder so per-link MRR matches the analytics dashboard.
+pub(crate) fn monthly_price_cents(tier: i32) -> i64 {
     match tier {
         1 => 1470,
         2 => 3470,
@@ -186,9 +185,7 @@ impl AnalyticsService {
         let mrr_cents: i64 = tier_breakdown.iter().map(|t| t.mrr_cents).sum();
         let snapshot = self.snapshot(mrr_cents).await?;
         let monthly = self.monthly_series(months).await?;
-        let lifetime = self
-            .lifetime(snapshot.arpu_cents, months)
-            .await?;
+        let lifetime = self.lifetime(snapshot.arpu_cents, months).await?;
         let source_breakdown = self.source_breakdown().await?;
         let origin_breakdown = self.origin_breakdown().await?;
         let reseller = self.reseller_stat().await?;
@@ -413,11 +410,7 @@ impl AnalyticsService {
         Ok(points.split_off(start))
     }
 
-    async fn lifetime(
-        &self,
-        arpu_cents: i64,
-        months: i64,
-    ) -> Result<Lifetime, AnalyticsError> {
+    async fn lifetime(&self, arpu_cents: i64, months: i64) -> Result<Lifetime, AnalyticsError> {
         // Average lifetime (days) of churned customers: last cancel - first paid,
         // restricted to users who are not currently paying.
         let avg_lifetime_days_churned: Option<f64> = sqlx::query_scalar(
@@ -543,14 +536,13 @@ impl AnalyticsService {
             .scalar_i64("SELECT COUNT(*) FROM reseller_sales")
             .await
             .unwrap_or(0);
-        let revenue_cents = sqlx::query_scalar::<_, Option<i64>>(
-            "SELECT SUM(amount_cents) FROM reseller_sales",
-        )
-        .fetch_one(&self.pool)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or(0);
+        let revenue_cents =
+            sqlx::query_scalar::<_, Option<i64>>("SELECT SUM(amount_cents) FROM reseller_sales")
+                .fetch_one(&self.pool)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(0);
         let active_subscriptions = self
             .scalar_i64("SELECT COUNT(*) FROM reseller_subscriptions")
             .await

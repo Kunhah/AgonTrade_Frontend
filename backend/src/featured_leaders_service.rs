@@ -102,8 +102,8 @@ impl FeaturedLeadersService {
         // gives us an empty auto-created table and the dashboard shows
         // "Coming soon" forever. Use FEATURED_LEADERS_KEYSPACE to override
         // independently; default to the bot's keyspace.
-        let keyspace = env::var("FEATURED_LEADERS_KEYSPACE")
-            .unwrap_or_else(|_| "epochalquant".to_string());
+        let keyspace =
+            env::var("FEATURED_LEADERS_KEYSPACE").unwrap_or_else(|_| "epochalquant".to_string());
         tracing::info!(
             "FeaturedLeadersService: using keyspace = {keyspace} (override with FEATURED_LEADERS_KEYSPACE)"
         );
@@ -132,7 +132,10 @@ impl FeaturedLeadersService {
             .and_then(|url| redis::Client::open(url).ok())
         {
             Some(client) => {
-                tracing::info!("📦 FeaturedLeadersService cache enabled (TTL = {}s)", cache_ttl_secs);
+                tracing::info!(
+                    "📦 FeaturedLeadersService cache enabled (TTL = {}s)",
+                    cache_ttl_secs
+                );
                 Some(client)
             }
             None => {
@@ -165,11 +168,17 @@ impl FeaturedLeadersService {
     ) -> Result<FeaturedLeadersResponse, FeaturedLeadersError> {
         if !bypass_cache {
             if let Some(cached) = self.get_cached().await {
-                tracing::debug!("featured_leaders: cache hit ({} rows)", cached.leaders.len());
+                tracing::debug!(
+                    "featured_leaders: cache hit ({} rows)",
+                    cached.leaders.len()
+                );
                 return Ok(cached);
             }
         }
-        let session = self.session.as_ref().ok_or(FeaturedLeadersError::Unavailable)?;
+        let session = self
+            .session
+            .as_ref()
+            .ok_or(FeaturedLeadersError::Unavailable)?;
         let response = read_from_cassandra(session).await?;
         tracing::info!(
             "featured_leaders: read {} rows from Cassandra (bypass_cache={})",
@@ -366,8 +375,7 @@ async fn build_session(
     contact_points: &str,
     keyspace: &str,
 ) -> Result<Session, scylla::errors::NewSessionError> {
-    let mut builder = SessionBuilder::new()
-        .connection_timeout(Duration::from_secs(5));
+    let mut builder = SessionBuilder::new().connection_timeout(Duration::from_secs(5));
     for point in contact_points
         .split(',')
         .map(|p| p.trim())

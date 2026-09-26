@@ -98,9 +98,10 @@ fn config_supports(config: &CryptoGatewayConfig, chain: Option<&str>, token: Opt
         None => true,
         Some(tok) => {
             tok.eq_ignore_ascii_case(&chain_cfg.native_token.symbol)
-                || chain_cfg.tokens.iter().any(|(k, v)| {
-                    k.eq_ignore_ascii_case(tok) || v.symbol.eq_ignore_ascii_case(tok)
-                })
+                || chain_cfg
+                    .tokens
+                    .iter()
+                    .any(|(k, v)| k.eq_ignore_ascii_case(tok) || v.symbol.eq_ignore_ascii_case(tok))
         }
     }
 }
@@ -230,8 +231,7 @@ pub struct CryptoPaymentService {
     // grants run through the exact same path (tier + bot sync + email +
     // notification + metrics) as every other gateway. Wired at startup via
     // set_billing_services().
-    billing_services:
-        Arc<RwLock<Option<Arc<crate::billing_provider::BillingServicesOwned>>>>,
+    billing_services: Arc<RwLock<Option<Arc<crate::billing_provider::BillingServicesOwned>>>>,
 }
 
 /// Map a tier key (e.g. "basic", "pro") to its numeric tier. Period-independent
@@ -1909,7 +1909,9 @@ fn normalize_bitcoin_txid(input: &str) -> Result<String, CryptoGatewayError> {
     if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(trimmed.to_lowercase())
     } else {
-        Err(CryptoGatewayError::bad_request("Invalid Bitcoin transaction id"))
+        Err(CryptoGatewayError::bad_request(
+            "Invalid Bitcoin transaction id",
+        ))
     }
 }
 
@@ -1993,7 +1995,10 @@ fn normalize_bitcoin_address(input: &str) -> Option<String> {
     }
     let lower = trimmed.to_lowercase();
     if lower.starts_with("bc1") || lower.starts_with("tb1") || lower.starts_with("bcrt1") {
-        return lower.bytes().all(|b| b.is_ascii_alphanumeric()).then_some(lower);
+        return lower
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric())
+            .then_some(lower);
     }
     const B58: &str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
     let first = trimmed.chars().next()?;
@@ -2336,7 +2341,11 @@ async fn esplora_get_json<T: for<'de> Deserialize<'de>>(
 ) -> Result<Option<T>, String> {
     let mut last_err = None;
     for base in bases {
-        let url = format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'));
+        let url = format!(
+            "{}/{}",
+            base.trim_end_matches('/'),
+            path.trim_start_matches('/')
+        );
         match client.get(&url).send().await {
             Ok(resp) => {
                 if resp.status() == StatusCode::NOT_FOUND {
@@ -2542,14 +2551,20 @@ impl CryptoPaymentService {
     ) -> Result<(), CryptoGatewayError> {
         let mut by_addr: HashMap<String, Vec<&PaymentIntent>> = HashMap::new();
         for intent in intents {
-            by_addr.entry(intent.recipient.clone()).or_default().push(intent);
+            by_addr
+                .entry(intent.recipient.clone())
+                .or_default()
+                .push(intent);
         }
 
         for (address, addr_intents) in by_addr {
-            let txs: Option<Vec<EsploraTx>> =
-                esplora_get_json(&self.client, &chain_config.rpc.http, &format!("address/{address}/txs"))
-                    .await
-                    .unwrap_or(None);
+            let txs: Option<Vec<EsploraTx>> = esplora_get_json(
+                &self.client,
+                &chain_config.rpc.http,
+                &format!("address/{address}/txs"),
+            )
+            .await
+            .unwrap_or(None);
             let Some(txs) = txs else { continue };
             for tx in txs {
                 if tx.txid.is_empty() {

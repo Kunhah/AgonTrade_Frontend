@@ -222,7 +222,8 @@ async fn initialize_audit_view(pool: &PgPool) -> Result<(), sqlx::Error> {
         );
     }
 
-    let frontend_only = format!("CREATE OR REPLACE VIEW compliance_audit_view AS {FRONTEND_VIEW_SELECT}");
+    let frontend_only =
+        format!("CREATE OR REPLACE VIEW compliance_audit_view AS {FRONTEND_VIEW_SELECT}");
     sqlx::query(&frontend_only).execute(pool).await?;
     Ok(())
 }
@@ -639,7 +640,11 @@ fn canonical_json(value: &Value) -> String {
             Value::Object(map) => {
                 let mut keys: Vec<&String> = map.keys().collect();
                 keys.sort();
-                Value::Object(keys.into_iter().map(|k| (k.clone(), norm(&map[k]))).collect())
+                Value::Object(
+                    keys.into_iter()
+                        .map(|k| (k.clone(), norm(&map[k])))
+                        .collect(),
+                )
             }
             Value::Array(items) => Value::Array(items.iter().map(norm).collect()),
             other => other.clone(),
@@ -816,8 +821,22 @@ mod tests {
     #[test]
     fn clamped_limit_defaults_and_bounds() {
         assert_eq!(AuditQuery::default().clamped_limit(), 500);
-        assert_eq!(AuditQuery { limit: 50, ..Default::default() }.clamped_limit(), 50);
-        assert_eq!(AuditQuery { limit: 999_999, ..Default::default() }.clamped_limit(), 10_000);
+        assert_eq!(
+            AuditQuery {
+                limit: 50,
+                ..Default::default()
+            }
+            .clamped_limit(),
+            50
+        );
+        assert_eq!(
+            AuditQuery {
+                limit: 999_999,
+                ..Default::default()
+            }
+            .clamped_limit(),
+            10_000
+        );
     }
 
     #[test]
@@ -832,15 +851,39 @@ mod tests {
     fn row_hash_chains_and_detects_tamper() {
         let ts = "2026-06-13T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
         let meta = json!({ "tier": 2 });
-        let h1 = compute_row_hash("", &ts, "auth", "login_success", "info", true, None, None, Some("x"), &meta);
-        let h2 = compute_row_hash(&h1, &ts, "auth", "logout", "info", true, None, None, None, &meta);
+        let h1 = compute_row_hash(
+            "",
+            &ts,
+            "auth",
+            "login_success",
+            "info",
+            true,
+            None,
+            None,
+            Some("x"),
+            &meta,
+        );
+        let h2 = compute_row_hash(
+            &h1, &ts, "auth", "logout", "info", true, None, None, None, &meta,
+        );
         // Deterministic + chained: same inputs reproduce the same hash.
         assert_eq!(
             h2,
             compute_row_hash(&h1, &ts, "auth", "logout", "info", true, None, None, None, &meta)
         );
         // Any field change (here event_type) yields a different hash.
-        let tampered = compute_row_hash(&h1, &ts, "auth", "login_failure", "info", true, None, None, None, &meta);
+        let tampered = compute_row_hash(
+            &h1,
+            &ts,
+            "auth",
+            "login_failure",
+            "info",
+            true,
+            None,
+            None,
+            None,
+            &meta,
+        );
         assert_ne!(h2, tampered);
         // 64 hex chars = sha256.
         assert_eq!(h1.len(), 64);

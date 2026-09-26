@@ -209,7 +209,9 @@ fn inbox_message(item: &Announcement) -> String {
     if !text.trim().is_empty() {
         return text;
     }
-    item.banner_text.clone().unwrap_or_else(|| item.title.clone())
+    item.banner_text
+        .clone()
+        .unwrap_or_else(|| item.title.clone())
 }
 
 pub async fn delete_admin_announcement(
@@ -232,9 +234,8 @@ fn map_error(err: AnnouncementError) -> StatusCode {
 impl AnnouncementService {
     pub async fn new_from_env() -> Result<Self, AnnouncementError> {
         dotenvy::dotenv().ok();
-        let database_url = postgres::database_url_from_env().map_err(|_| {
-            AnnouncementError::Database("POSTGRES_DATABASE_URL is required".into())
-        })?;
+        let database_url = postgres::database_url_from_env()
+            .map_err(|_| AnnouncementError::Database("POSTGRES_DATABASE_URL is required".into()))?;
         let pool = postgres::connect(&database_url, 1, 5)
             .await
             .map_err(|e| AnnouncementError::Database(e.to_string()))?;
@@ -320,11 +321,13 @@ impl AnnouncementService {
         &self,
         slug: &str,
     ) -> Result<Option<Announcement>, AnnouncementError> {
-        sqlx::query("UPDATE announcements SET notified_at = NOW() WHERE slug = $1 AND notified_at IS NULL")
-            .bind(slug)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| AnnouncementError::Database(e.to_string()))?;
+        sqlx::query(
+            "UPDATE announcements SET notified_at = NOW() WHERE slug = $1 AND notified_at IS NULL",
+        )
+        .bind(slug)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AnnouncementError::Database(e.to_string()))?;
         self.get(slug).await
     }
 
@@ -728,7 +731,10 @@ mod tests {
         assert!(normalize_slug("hello world").is_err());
         assert!(normalize_slug("../etc").is_err());
         assert!(normalize_slug("").is_err());
-        assert_eq!(normalize_slug("  Launch-2026_Q3 ").unwrap(), "launch-2026_q3");
+        assert_eq!(
+            normalize_slug("  Launch-2026_Q3 ").unwrap(),
+            "launch-2026_q3"
+        );
     }
 
     fn sample(body: &str, banner: Option<&str>) -> Announcement {
@@ -773,10 +779,16 @@ mod tests {
 
     #[test]
     fn inbox_message_falls_back_to_banner_then_headline() {
-        assert_eq!(inbox_message(&sample("", Some("Banner line"))), "Banner line");
+        assert_eq!(
+            inbox_message(&sample("", Some("Banner line"))),
+            "Banner line"
+        );
         assert_eq!(inbox_message(&sample("", None)), "Headline");
         // Markup that sanitizes down to nothing must not produce an empty inbox row.
-        assert_eq!(inbox_message(&sample("<script>x()</script>", None)), "Headline");
+        assert_eq!(
+            inbox_message(&sample("<script>x()</script>", None)),
+            "Headline"
+        );
     }
 
     #[test]

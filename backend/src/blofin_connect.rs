@@ -37,11 +37,9 @@ mod tests {
 
     #[test]
     fn requires_passphrase() {
-        assert!(
-            guide("Acme")
-                .required_fields
-                .contains(&RequiredField::Passphrase)
-        );
+        assert!(guide("Acme")
+            .required_fields
+            .contains(&RequiredField::Passphrase));
     }
 
     #[test]

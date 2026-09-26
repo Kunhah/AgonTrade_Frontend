@@ -138,9 +138,8 @@ pub fn is_disposable_email(email: &str) -> bool {
 
 /// Exact match on the registrable domain, or a dot-boundary subdomain of it.
 fn domain_in_set(domain: &str, set: &[&str]) -> bool {
-    set.iter().any(|&blocked| {
-        domain == blocked || domain.ends_with(&format!(".{blocked}"))
-    })
+    set.iter()
+        .any(|&blocked| domain == blocked || domain.ends_with(&format!(".{blocked}")))
 }
 
 #[cfg(test)]
@@ -154,7 +153,7 @@ mod tests {
             "x@guerrillamail.com",
             "y@temp-mail.org",
             "z@yopmail.com",
-            "Person@Mailinator.Com", // case-insensitive
+            "Person@Mailinator.Com",  // case-insensitive
             "u@relay.mailinator.com", // subdomain
         ] {
             assert!(is_disposable_email(email), "should flag {email}");
@@ -167,7 +166,7 @@ mod tests {
             "person@gmail.com",
             "founder@epochalquant.cloud",
             "user@protonmail.com",
-            "a@notmailinator.com",   // NOT a subdomain — substring must not match
+            "a@notmailinator.com", // NOT a subdomain — substring must not match
             "b@mailinator.com.evil.com", // different registrable domain
         ] {
             assert!(!is_disposable_email(email), "should allow {email}");
@@ -186,7 +185,12 @@ mod tests {
         // Guards the "keep sorted" invariant and catches an accidental uppercase
         // entry that would never match a normalized domain.
         for w in DISPOSABLE_DOMAINS.windows(2) {
-            assert!(w[0] < w[1], "blocklist not sorted / has dup: {} then {}", w[0], w[1]);
+            assert!(
+                w[0] < w[1],
+                "blocklist not sorted / has dup: {} then {}",
+                w[0],
+                w[1]
+            );
         }
         for d in DISPOSABLE_DOMAINS {
             assert_eq!(*d, d.to_ascii_lowercase(), "{d} must be lowercase");

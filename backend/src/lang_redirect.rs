@@ -28,6 +28,9 @@ const APP_ROUTE_FIRST_SEGMENTS: &[&str] = &[
     "login",
     "reset-password",
     "freebies",
+    // Covers "/tools" and every "/tools/<name>": the check is on the first
+    // segment, so each tool inherits the redirect without its own entry.
+    "tools",
     "affiliate",
     "reseller",
     "profile",
@@ -47,7 +50,9 @@ const SUPPORTED_LANGS: &[&str] = &["en-us", "pt-br", "es"];
 /// Parse `Accept-Language` and pick one of our three supported codes.
 /// Falls back to `en-us` when nothing matches or the header is missing.
 pub fn detect_language(headers: &HeaderMap) -> &'static str {
-    let Some(raw) = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok())
+    let Some(raw) = headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|v| v.to_str().ok())
     else {
         return "en-us";
     };
@@ -162,7 +167,10 @@ mod tests {
 
     fn headers_with(accept: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
-        h.insert(header::ACCEPT_LANGUAGE, HeaderValue::from_str(accept).unwrap());
+        h.insert(
+            header::ACCEPT_LANGUAGE,
+            HeaderValue::from_str(accept).unwrap(),
+        );
         h
     }
 
@@ -199,8 +207,14 @@ mod tests {
 
     #[test]
     fn redirect_target_root() {
-        assert_eq!(redirect_target_path("/", "en-us").as_deref(), Some("/en-us/"));
-        assert_eq!(redirect_target_path("/", "pt-br").as_deref(), Some("/pt-br/"));
+        assert_eq!(
+            redirect_target_path("/", "en-us").as_deref(),
+            Some("/en-us/")
+        );
+        assert_eq!(
+            redirect_target_path("/", "pt-br").as_deref(),
+            Some("/pt-br/")
+        );
     }
 
     #[test]

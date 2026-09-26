@@ -48,7 +48,9 @@ use crate::billing_provider::{
     month_from_unix, BillingError, CheckoutContext, CheckoutOutcome, GatewaySelector,
     ParsedWebhookEvent, PaymentGateway, PaymentMethod, WebhookRequest,
 };
-use crate::local_gateway::{constant_time_eq, local_activation, local_revoke, parse_external_reference};
+use crate::local_gateway::{
+    constant_time_eq, local_activation, local_revoke, parse_external_reference,
+};
 use crate::stripe_payment::{region_currency_code, regional_price_cents, PricingRegion};
 
 /// Default fiat currencies NOWPayments' on-ramp covers, if
@@ -173,12 +175,13 @@ impl NowPaymentsService {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| BillingError::upstream(format!("NOWPayments invoice request failed: {e}")))?;
+            .map_err(|e| {
+                BillingError::upstream(format!("NOWPayments invoice request failed: {e}"))
+            })?;
         let status = resp.status();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| BillingError::upstream(format!("NOWPayments invoice parse failed: {e}")))?;
+        let body: Value = resp.json().await.map_err(|e| {
+            BillingError::upstream(format!("NOWPayments invoice parse failed: {e}"))
+        })?;
         if !status.is_success() {
             return Err(BillingError::upstream(format!(
                 "NOWPayments invoice rejected ({status}): {body}"
@@ -294,7 +297,9 @@ impl PaymentGateway for NowPaymentsService {
     /// rail or the Stripe default.
     fn handles(&self, sel: &GatewaySelector) -> bool {
         sel.method == PaymentMethod::Card
-            && self.supported_fiat.contains(region_currency_code(sel.region))
+            && self
+                .supported_fiat
+                .contains(region_currency_code(sel.region))
     }
 
     fn create_checkout<'a>(
@@ -397,7 +402,7 @@ mod tests {
     fn handles_supported_fiat_card_only() {
         use crate::stripe_payment::PricingRegion;
         let svc = service(); // supports USD, EUR
-        // Supported currency, card method → claimed.
+                             // Supported currency, card method → claimed.
         assert!(svc.handles(&GatewaySelector {
             region: PricingRegion::GlobalUsd,
             method: PaymentMethod::Card
@@ -462,7 +467,8 @@ mod tests {
     #[test]
     fn refunded_payment_revokes() {
         let svc = service();
-        let body = r#"{"payment_id":777,"payment_status":"refunded","order_id":"u@example.com|3|annual"}"#;
+        let body =
+            r#"{"payment_id":777,"payment_status":"refunded","order_id":"u@example.com|3|annual"}"#;
         let sig = sign(&svc.ipn_secret, body);
         let events = svc.parse_nowpayments_webhook(&webhook(body, &sig)).unwrap();
         assert_eq!(events.len(), 1);

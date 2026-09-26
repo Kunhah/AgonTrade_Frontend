@@ -4,13 +4,13 @@ use axum::{
     response::IntoResponse,
     Extension,
 };
-use std::net::SocketAddr;
 use chrono::{DateTime, Utc};
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
 use scylla::errors::NewSessionError;
 use scylla::statement::{Consistency, Statement};
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use std::{env, sync::Arc};
 use thiserror::Error;
 use uuid::Uuid;
@@ -132,7 +132,9 @@ impl BusinessLeadsService {
             return Err(LeadError::Validation("valid contact email required".into()));
         }
         if payload.notes.len() > 4000 {
-            return Err(LeadError::Validation("notes too long (max 4000 chars)".into()));
+            return Err(LeadError::Validation(
+                "notes too long (max 4000 chars)".into(),
+            ));
         }
 
         let id = Uuid::new_v4();
@@ -489,10 +491,7 @@ fn autoresponder_html(record: &BusinessLeadRecord) -> String {
     )
 }
 
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, NewSessionError> {
+async fn build_session(contact_points: &str, keyspace: &str) -> Result<Session, NewSessionError> {
     let mut builder = SessionBuilder::new();
     for point in contact_points
         .split(',')

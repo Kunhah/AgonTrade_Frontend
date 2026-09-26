@@ -22,7 +22,8 @@ pub enum Region {
 const GLOBAL_API_KEY_URL: &str = "https://www.binance.com/en/my/settings/api-management";
 const US_API_KEY_URL: &str = "https://www.binance.us/usercenter/settings/api-management";
 const GLOBAL_HELP_URL: &str = "https://www.binance.com/en/support/faq/360002502072";
-const US_HELP_URL: &str = "https://support.binance.us/en/articles/9842800-how-to-create-an-api-key-on-binance-us";
+const US_HELP_URL: &str =
+    "https://support.binance.us/en/articles/9842800-how-to-create-an-api-key-on-binance-us";
 
 pub fn guide(app_name: &str, region: Region) -> ConnectionGuide {
     let (deep_link, help_url) = match region {
@@ -52,7 +53,9 @@ mod tests {
 
     #[test]
     fn deep_link_matches_region() {
-        assert!(guide("Acme", Region::Global).deep_link.contains("binance.com"));
+        assert!(guide("Acme", Region::Global)
+            .deep_link
+            .contains("binance.com"));
         assert!(guide("Acme", Region::US).deep_link.contains("binance.us"));
     }
 

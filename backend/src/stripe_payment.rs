@@ -28,9 +28,9 @@ use stripe::{
     CreateCheckoutSessionLineItemsPriceDataRecurring,
     CreateCheckoutSessionLineItemsPriceDataRecurringInterval,
     CreateCheckoutSessionLineItemsPriceDataTaxBehavior, CreateCheckoutSessionSubscriptionData,
-    CreateCheckoutSessionTaxIdCollection, Currency, Customer, DisputeStatus, EventObject, EventType,
-    ListCustomers, ListPromotionCodes, Price, PromotionCode, Subscription, UpdateSubscription,
-    Webhook,
+    CreateCheckoutSessionTaxIdCollection, Currency, Customer, DisputeStatus, EventObject,
+    EventType, ListCustomers, ListPromotionCodes, Price, PromotionCode, Subscription,
+    UpdateSubscription, Webhook,
 };
 use uuid::Uuid;
 
@@ -492,31 +492,12 @@ fn region_from_timezone(value: &str) -> Option<PricingRegion> {
         | "America/Swift_Current"
         | "America/Cambridge_Bay"
         | "America/Inuvik" => Some(PricingRegion::CanadaCad),
-        "Europe/Berlin"
-        | "Europe/Paris"
-        | "Europe/Madrid"
-        | "Europe/Rome"
-        | "Europe/Amsterdam"
-        | "Europe/Brussels"
-        | "Europe/Vienna"
-        | "Europe/Lisbon"
-        | "Europe/Dublin"
-        | "Europe/Helsinki"
-        | "Europe/Athens"
-        | "Europe/Bratislava"
-        | "Europe/Ljubljana"
-        | "Europe/Tallinn"
-        | "Europe/Riga"
-        | "Europe/Vilnius"
-        | "Europe/Luxembourg"
-        | "Europe/Malta"
-        | "Europe/Andorra"
-        | "Europe/Monaco"
-        | "Europe/San_Marino"
-        | "Europe/Vatican"
-        | "Europe/Podgorica"
-        | "Atlantic/Madeira"
-        | "Atlantic/Azores"
+        "Europe/Berlin" | "Europe/Paris" | "Europe/Madrid" | "Europe/Rome" | "Europe/Amsterdam"
+        | "Europe/Brussels" | "Europe/Vienna" | "Europe/Lisbon" | "Europe/Dublin"
+        | "Europe/Helsinki" | "Europe/Athens" | "Europe/Bratislava" | "Europe/Ljubljana"
+        | "Europe/Tallinn" | "Europe/Riga" | "Europe/Vilnius" | "Europe/Luxembourg"
+        | "Europe/Malta" | "Europe/Andorra" | "Europe/Monaco" | "Europe/San_Marino"
+        | "Europe/Vatican" | "Europe/Podgorica" | "Atlantic/Madeira" | "Atlantic/Azores"
         | "Atlantic/Canary" => Some(PricingRegion::EurozoneEur),
         "Australia/Sydney"
         | "Australia/Melbourne"
@@ -696,7 +677,12 @@ async fn complete_zero_amount_checkout(
     let (_, _, tier_number) = get_tier_price(tier_key, billing_period);
 
     auth_service
-        .set_subscription_tier_by_email(&identity.email, tier_number, "stripe", Some(billing_period))
+        .set_subscription_tier_by_email(
+            &identity.email,
+            tier_number,
+            "stripe",
+            Some(billing_period),
+        )
         .await
         .map_err(|err| format!("Failed to provision tier: {err}"))?;
 
@@ -1348,7 +1334,9 @@ impl StripeProvider {
                         .as_ref()
                         .and_then(|d| d.email.clone())
                         .or_else(|| meta("user_email").filter(|v| !v.is_empty())),
-                    tier_number: meta("tier").and_then(|t| t.parse::<i32>().ok()).unwrap_or(0),
+                    tier_number: meta("tier")
+                        .and_then(|t| t.parse::<i32>().ok())
+                        .unwrap_or(0),
                     tier_name: meta("tier_name").unwrap_or_else(|| "EpochalQuant Plan".to_string()),
                     tier_label: meta("tier_name").unwrap_or_else(|| "Unknown".to_string()),
                     billing_period,
@@ -1598,7 +1586,6 @@ impl CryptoGatewayService {
             base_url,
         }
     }
-
 }
 
 impl PaymentGateway for CryptoGatewayService {
@@ -2096,7 +2083,6 @@ pub async fn create_billing_portal_session(
     Ok(Json(BillingPortalResponse { url }))
 }
 
-
 /// Inverse of `get_tier_price`'s tier numbers. Must stay in sync with it and
 /// with `UserTier` in `auth.rs`: this feeds `monthly_amount_from_metadata`, so
 /// mapping 5 to the wrong key prices a Fund subscription as Enterprise (custom,
@@ -2218,7 +2204,9 @@ pub async fn create_payment(
                     region: pricing_region,
                     method: PaymentMethod::Card,
                 })
-                .ok_or_else(|| CryptoGatewayError::service_unavailable("Payments not configured"))?;
+                .ok_or_else(|| {
+                    CryptoGatewayError::service_unavailable("Payments not configured")
+                })?;
             let ctx = CheckoutContext {
                 request: &request,
                 identity: &identity,
@@ -2258,12 +2246,15 @@ pub async fn create_payment(
             // doesn't support (e.g. BTC, or a chain we haven't enabled) falls back
             // to the NOWPayments crypto checkout. If NOWPayments isn't configured,
             // fall back to the on-chain rail so it surfaces its own clear error.
-            let gateway = if crypto_service
-                .supports(request.crypto_chain.as_deref(), request.crypto_token.as_deref())
-            {
+            let gateway = if crypto_service.supports(
+                request.crypto_chain.as_deref(),
+                request.crypto_token.as_deref(),
+            ) {
                 registry.by_name("crypto")
             } else {
-                registry.by_name("nowpayments").or_else(|| registry.by_name("crypto"))
+                registry
+                    .by_name("nowpayments")
+                    .or_else(|| registry.by_name("crypto"))
             }
             .or_else(|| {
                 registry.for_checkout(&GatewaySelector {
@@ -2875,20 +2866,44 @@ mod regional_pricing_tests {
     #[test]
     fn local_prices_match_matrix_and_select_period() {
         // monthly vs annual selection (USD base)
-        assert_eq!(regional_price_cents(PricingRegion::GlobalUsd, "basic", "monthly").0, 1_470);
-        assert_eq!(regional_price_cents(PricingRegion::GlobalUsd, "basic", "annual").0, 14_970);
+        assert_eq!(
+            regional_price_cents(PricingRegion::GlobalUsd, "basic", "monthly").0,
+            1_470
+        );
+        assert_eq!(
+            regional_price_cents(PricingRegion::GlobalUsd, "basic", "annual").0,
+            14_970
+        );
         // annual_installments charges the annual total
         assert_eq!(
             regional_price_cents(PricingRegion::GlobalUsd, "basic", "annual_installments").0,
             14_970
         );
         // a sampling across currencies (minor units = major*100)
-        assert_eq!(regional_price_cents(PricingRegion::EurozoneEur, "vip", "monthly").0, 9_170);
-        assert_eq!(regional_price_cents(PricingRegion::EurozoneEur, "vip", "annual").0, 93_970);
-        assert_eq!(regional_price_cents(PricingRegion::ColombiaCop, "fund", "annual").0, 319_990_000);
-        assert_eq!(regional_price_cents(PricingRegion::ChileClp, "basic", "monthly").0, 899_000);
-        assert_eq!(regional_price_cents(PricingRegion::BrazilBrl, "pro", "annual").0, 96_970);
-        assert_eq!(regional_price_cents(PricingRegion::CanadaCad, "fund", "monthly").0, 23_270);
+        assert_eq!(
+            regional_price_cents(PricingRegion::EurozoneEur, "vip", "monthly").0,
+            9_170
+        );
+        assert_eq!(
+            regional_price_cents(PricingRegion::EurozoneEur, "vip", "annual").0,
+            93_970
+        );
+        assert_eq!(
+            regional_price_cents(PricingRegion::ColombiaCop, "fund", "annual").0,
+            319_990_000
+        );
+        assert_eq!(
+            regional_price_cents(PricingRegion::ChileClp, "basic", "monthly").0,
+            899_000
+        );
+        assert_eq!(
+            regional_price_cents(PricingRegion::BrazilBrl, "pro", "annual").0,
+            96_970
+        );
+        assert_eq!(
+            regional_price_cents(PricingRegion::CanadaCad, "fund", "monthly").0,
+            23_270
+        );
     }
 
     #[test]
@@ -2901,7 +2916,13 @@ mod regional_pricing_tests {
     #[test]
     fn unknown_tier_falls_back_to_base() {
         // enterprise/free have no self-serve local price → fall back (0 -> guarded out)
-        assert_eq!(regional_price_cents(PricingRegion::EurozoneEur, "enterprise", "monthly").0, 0);
-        assert_eq!(regional_price_cents(PricingRegion::GlobalUsd, "free", "monthly").0, 0);
+        assert_eq!(
+            regional_price_cents(PricingRegion::EurozoneEur, "enterprise", "monthly").0,
+            0
+        );
+        assert_eq!(
+            regional_price_cents(PricingRegion::GlobalUsd, "free", "monthly").0,
+            0
+        );
     }
 }

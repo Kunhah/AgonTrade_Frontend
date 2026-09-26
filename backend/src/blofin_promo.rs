@@ -26,9 +26,9 @@
 use std::sync::Arc;
 
 use axum::{
-    Extension,
     http::{HeaderMap, StatusCode},
     response::Json,
+    Extension,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -76,8 +76,15 @@ fn affiliate_credentials() -> Option<(String, String, String)> {
 /// BloFin base64-encodes the *hex string* of the digest, not the raw digest, and
 /// the prehash leads with the path. Base64-ing the raw digest (the OKX/Bitget
 /// convention) produces a well-formed signature that is always rejected.
-fn sign(secret_key: &str, path: &str, method: &str, timestamp: &str, nonce: &str, body: &str) -> String {
-    use base64::{Engine as _, engine::general_purpose};
+fn sign(
+    secret_key: &str,
+    path: &str,
+    method: &str,
+    timestamp: &str,
+    nonce: &str,
+    body: &str,
+) -> String {
+    use base64::{engine::general_purpose, Engine as _};
     use hmac::{Hmac, Mac};
     use sha2::Sha256;
     type HmacSha256 = Hmac<Sha256>;
@@ -246,7 +253,10 @@ pub async fn redeem_handler(
         }
     };
 
-    match auth_service.redeem_blofin_promo(&token, &uid, verified).await {
+    match auth_service
+        .redeem_blofin_promo(&token, &uid, verified)
+        .await
+    {
         Ok(outcome) => {
             let message = if outcome.granted {
                 "Your free month of Pro is active.".to_string()
@@ -295,13 +305,22 @@ mod tests {
     fn signature_base64_encodes_the_hex_digest_not_the_raw_digest() {
         // Pinned to BloFin's documented algorithm. The raw-digest form (OKX
         // style) decodes to 32 bytes; the hex form decodes to a 64-char string.
-        let signature = sign("secret", "/api/v1/user/query-apikey", "GET", "1597026383085", "nonce", "");
+        let signature = sign(
+            "secret",
+            "/api/v1/user/query-apikey",
+            "GET",
+            "1597026383085",
+            "nonce",
+            "",
+        );
 
-        use base64::{Engine as _, engine::general_purpose};
+        use base64::{engine::general_purpose, Engine as _};
         let decoded = general_purpose::STANDARD.decode(&signature).unwrap();
         assert_eq!(decoded.len(), 64, "must decode to a 64-char hex STRING");
         let hex_text = String::from_utf8(decoded).unwrap();
-        assert!(hex_text.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(hex_text
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
 
         use hmac::{Hmac, Mac};
         use sha2::Sha256;

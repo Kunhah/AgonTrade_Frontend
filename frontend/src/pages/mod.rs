@@ -37,6 +37,10 @@ pub mod blog;
 pub mod news;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod freebies;
+// The free online tools (`/tools/...`). Web/desktop only: the mobile app has
+// the same jobs built in and does not need a metered browser copy.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod tools;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod affiliate;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

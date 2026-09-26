@@ -10,6 +10,7 @@ pub mod live_candle_graph;
 pub mod pro_candle_graph;
 pub mod auth_panel;
 pub mod upsell_popup;
+pub mod free_tool_gate;
 pub mod org_panel;
 pub mod allowance_approval;
 pub mod onchain_connect;

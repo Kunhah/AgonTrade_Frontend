@@ -8,15 +8,15 @@
    most from it.
 
    Every rule here is keyed on a custom property that only `eq-fx.js`
-   ever sets (`--eq-sk`, `--eq-rx`, `--eq-mx`, `--eq-rail`) or on an
-   attribute only it ever stamps (`data-eq-spot`, `data-eq-shader`).
+   ever sets (`--eq-sk`, `--eq-rx`, `--eq-mx`, `--eq-rail`) or on markup
+   only it ever creates (`.eq-scene`, `data-eq-spot`).
    That is deliberate: if the script fails to load, is blocked, or is
    still downloading, every one of these effects resolves to its
    fallback — 0 opacity, 0 degrees, 0 pixels — and the page is exactly
    the page it was before. Nothing here is load-bearing.
 
    Contents
-     1  Shader mounts
+     1  Opening scene
      2  Pointer sheen
      3  Reactive edge
      4  Tilt
@@ -38,185 +38,355 @@
 }
 
 /* =====================================================================
-   1. Shader mounts
+   1. The opening scene
    ---------------------------------------------------------------------
-   The canvas is appended by the runtime into an element the app rendered
-   empty. It is never focusable, never hit-tested, and never carries
-   meaning — it is aria-hidden at the DOM level and inert here.
+   A price series, with five coins plotted on it as its marks. The
+   runtime builds the tape and the coins; this owns the staging.
+
+   Three nested elements per coin, one transform each — depth and drift
+   on the outer (written by the loop), entrance on the middle, rotation
+   on the inner. Composing them into a single `transform` would mean
+   whichever ran last silently deleted the other two.
    ===================================================================== */
 
-.eq-fx-mount {
+.eq-scene-mount {
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  /* Contain paint so a full-bleed canvas behind a tall section cannot
-     force the rest of the page into a repaint when it animates. Layout
-     and paint only — `size` containment would be wrong here even though
-     the mount is inset-sized, because it would also apply if a caller
-     ever mounted the shader on a content-sized element. */
   contain: layout paint;
 }
 
-.eq-fx-canvas {
-  display: block;
+.eq-scene {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  /* The fragment shader already outputs near-zero alpha for the dark
-     parts of the field, so it composites additively without a blend
-     mode — which keeps these elements out of the stacking-context
-     complications `mix-blend-mode` would introduce inside sections that
-     already layer gradients. */
-  opacity: 0;
-  transition: opacity 900ms var(--eq-fx-ease);
 }
 
-[data-eq-shader-state="live"] .eq-fx-canvas,
-[data-eq-shader-state="live"] > .eq-fx-canvas {
+/* -- Coins -----------------------------------------------------------------
+   ONE shared 3D space. `perspective` lives on the scene, not on each
+   coin, so every coin is projected through the same vanishing point:
+   a nearer coin is genuinely larger, parallaxes further, and can pass in
+   front of a further one. When each coin carried its own
+   `perspective()` they were five independent little dioramas that
+   happened to be different sizes — the arrangement never read as depth
+   because there was no shared space for it to be depth in.
+
+   Everything between `.eq-scene` and `.eq-coin__body` must therefore
+   keep `transform-style: preserve-3d` and must NOT take `opacity`,
+   `filter`, `overflow` or a mask — each of those forces a flattened
+   rendering context and collapses the whole chain. That constraint is
+   why the entrance is transform-only (coins fly in from far Z rather
+   than fading in) and why the depth-of-field blur is applied to the
+   faces at the bottom of the chain instead of to the coin. */
+.eq-scene {
+  perspective: 1150px;
+  perspective-origin: 64% 42%;
+  transform-style: preserve-3d;
+}
+
+/* -- The tape --------------------------------------------------------------
+   The price series the coins are plotted on. Built in JS at the pixel
+   size of the scene, pushed to the back of the 3D space and pre-scaled
+   by exactly what the projection is about to take off it, so one SVG
+   unit is one screen pixel and the coins can be placed on its candles
+   by inverting the same projection.
+
+   It is a SIBLING of the coins, not an ancestor, so the `opacity` here
+   is safe — the flattening rule above applies to the chain between
+   `.eq-scene` and `.eq-coin__body`, and nothing in it. */
+.eq-scene__tape {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.8s var(--eq-fx-ease) 120ms;
+}
+
+.eq-scene.is-in .eq-scene__tape {
   opacity: 1;
 }
 
-/* -- Reticle ---------------------------------------------------------------
-   A crosshair over the shader field, built out of DOM rather than drawn
-   in the fragment shader so its lines land on the device pixel grid at
-   full resolution. Positioned by a single `transform` the runtime writes
-   once per frame; `opacity` carries the fade. Nothing here reflows.
+/* Levels, not a grid. Drawn only where the series actually turns. */
+.eq-tape__grid line {
+  stroke: rgba(148, 178, 214, 0.13);
+  stroke-width: 1;
+}
 
-   The variant per preset is deliberate. Over the flow field it is a
-   compact sight. Over the business page's depth ladder it extends into a
-   full-width horizontal line — which is exactly the crosshair every
-   price chart in the product already draws, pointing at a level in the
-   book. */
-.eq-fx-reticle {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
+/* The last close. Every trading screen has this line. */
+.eq-tape__last {
+  stroke: rgba(141, 227, 187, 0.28);
+  stroke-width: 1;
+  stroke-dasharray: 2 7;
+}
+
+/* Candles. Low enough that the tape stays the ground the coins sit on
+   rather than a second subject competing with them — the wicks carry a
+   touch more so the series keeps its rhythm at this opacity.
+   The alpha is in `fill-opacity`/`stroke-opacity` rather than in the
+   colour so the signal pulse can raise it per candle from the runtime
+   (an inline style beats these rules) without the ceiling an rgba alpha
+   would put on it. */
+.eq-tape__up rect   { fill: #5fe3b4; fill-opacity: 0.30; }
+.eq-tape__up line   { stroke: #5fe3b4; stroke-opacity: 0.42; stroke-width: 1.2; }
+.eq-tape__dn rect   { fill: #ff6b81; fill-opacity: 0.26; }
+.eq-tape__dn line   { stroke: #ff6b81; stroke-opacity: 0.38; stroke-width: 1.2; }
+
+/* -- The signal ------------------------------------------------------------
+   The price line through every close, the pulse that runs it, and the
+   ripples the coins leave when the pulse reaches them. Everything here
+   lives in the tape, behind every coin. */
+.eq-tape__line {
+  fill: none;
+  stroke: rgba(141, 227, 187, 0.16);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.eq-tape__pulse {
+  fill: none;
+  stroke: #8de3bb;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 0 99999;
   opacity: 0;
-  pointer-events: none;
-  color: rgba(var(--eq-fx-mint), 0.55);
-  will-change: transform, opacity;
 }
 
-.eq-fx-reticle__ring {
+.eq-tape__head {
+  fill: #eafff5;
+  opacity: 0;
+}
+
+.eq-tape__halo {
+  fill: rgba(141, 227, 187, 0.22);
+  opacity: 0;
+}
+
+.eq-tape__ring {
+  fill: none;
+  stroke: rgba(200, 216, 226, 0.55);
+  stroke-width: 1.4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: eq-ring 1300ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.eq-tape__ring--mint {
+  stroke: rgba(141, 227, 187, 0.8);
+  stroke-width: 2;
+  animation-duration: 1700ms;
+}
+
+@keyframes eq-ring {
+  from { transform: scale(0.55); opacity: 1; }
+  to   { transform: scale(2.6); opacity: 0; }
+}
+
+/* The EQ chip's answer: the last-price line brightens for a beat. */
+.eq-tape__last.is-flash {
+  animation: eq-last-flash 1400ms ease-out;
+}
+
+@keyframes eq-last-flash {
+  0%   { stroke: rgba(141, 227, 187, 0.95); stroke-width: 1.8; }
+  100% { stroke: rgba(141, 227, 187, 0.28); stroke-width: 1; }
+}
+
+/* -- Coins -----------------------------------------------------------------
+   Position and size are written by the runtime as inline custom
+   properties. The `var()` fallbacks below are only what a coin looks
+   like in the frame before the first layout runs.
+
+   That reverses what this file used to do, and the reversal is the
+   point. An earlier pass set layout inline from JS and every breakpoint
+   below was silently dead, because an inline custom property beats any
+   stylesheet rule that is not `!important`; the fix then was to move
+   layout into CSS. It cannot live here now: the correct CSS position of
+   a coin depends on its depth in the shared perspective and on the size
+   of the scene box, and CSS cannot invert a projection. So JS owns
+   layout completely — breakpoints included, as `FORMATIONS` — and
+   re-runs on resize. One owner either way; the bug was ever having two.
+
+   What is still CSS is everything about the coin as an OBJECT: its
+   thickness, its material, its motion chain. */
+.eq-coin {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 62px;
-  height: 62px;
-  margin: -31px 0 0 -31px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  opacity: 0.5;
+  left: var(--eq-cx, 50%);
+  top: var(--eq-cy, 50%);
+  width: var(--eq-cw, 150px);
+  aspect-ratio: 1;
+  margin: calc(var(--eq-cw) / -2) 0 0 calc(var(--eq-cw) / -2);
+  transform-style: preserve-3d;
+  will-change: transform;
+  /* Thickness. A real coin is about 6% of its diameter; a touch more
+     reads better here because the rim is what proves the solid. */
+  --eq-ct: calc(var(--eq-cw, 150px) * 0.08);
 }
 
-.eq-fx-reticle__ring::after {
+.eq-coin__in {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: translate3d(var(--eq-fx), var(--eq-fy), -820px);
+}
+
+/* The entrance only runs once the runtime has added `is-in`, a frame
+   after the coins are in the document with their from-state applied.
+   Without that wait the first coin skips its arrival. */
+.eq-scene.is-in .eq-coin__in {
+  animation: eq-coin-in 1400ms cubic-bezier(0.16, 1, 0.3, 1) var(--eq-cd) both;
+}
+
+/* No `opacity` anywhere in this animation — see the note above. The
+   coins arrive out of the depth of the scene instead of fading up, which
+   is both a better entrance and the only one the 3D context allows. */
+@keyframes eq-coin-in {
+  from { transform: translate3d(var(--eq-fx), var(--eq-fy), -820px); }
+  to   { transform: translate3d(0, 0, 0); }
+}
+
+/* -- The solid --------------------------------------------------------
+   A real cylinder: two circular faces and a rim of 40 strips wrapped
+   around the edge. `--eq-spin` turns it about the vertical axis and
+   `--eq-tiltx` about the horizontal one; two axes at unrelated rates is
+   what stops the motion reading as a turntable. */
+.eq-coin__body {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform:
+    rotateX(var(--eq-tiltx, 0deg))
+    rotateY(var(--eq-spin, 0deg))
+    scale(calc(1 + var(--eq-lift, 0) * 0.05));
+  will-change: transform;
+}
+
+.eq-coin__face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  /* Without this you see the front face through the back of the coin. */
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.eq-coin__face svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The moving highlight. The SVG paints a fixed sweep that turns with the
+   metal; this one is offset by −sin(spin) from the runtime, so it walks
+   back across the disc as the coin rotates and stays anchored to the
+   lamp. No blend mode: `mix-blend-mode` forces a flattened rendering
+   context and would collapse the coin's 3D. */
+.eq-coin__face--front::after {
   content: "";
   position: absolute;
-  inset: 22px;
+  inset: 0;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(var(--eq-fx-mint), 0.5), transparent 70%);
+  pointer-events: none;
+  background:
+    radial-gradient(38% 30% at calc(38% + var(--eq-spec, 0%)) 26%,
+                    rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.07) 46%, transparent 72%);
 }
 
-.eq-fx-reticle__h,
-.eq-fx-reticle__v {
+/* Half the thickness in each direction, so the rim is centred on the
+   plane the faces are measured from. */
+.eq-coin__face--front { transform: translateZ(calc(var(--eq-ct) / 2)); }
+.eq-coin__face--back  { transform: rotateY(180deg) translateZ(calc(var(--eq-ct) / 2)); }
+
+.eq-coin__rim {
   position: absolute;
-  background: currentColor;
-  opacity: 0.34;
+  inset: 0;
+  transform-style: preserve-3d;
 }
 
-/* The gap in the middle is what keeps the crosshair from reading as a
-   plus sign sitting on the page: the eye completes the line through the
-   ring, which is how a sight is drawn. */
-.eq-fx-reticle__h {
-  top: 0;
-  left: -104px;
-  width: 208px;
-  height: 1px;
-  margin-top: -0.5px;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 34%, transparent 44%, transparent 56%, #000 66%, #000 82%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 34%, transparent 44%, transparent 56%, #000 66%, #000 82%, transparent);
+/* One strip of the milled edge. `rotateZ` puts it at its angle on the
+   disc, `translateX` pushes it out to the radius, and `rotateY(90deg)`
+   turns it to face radially outward — which is what maps the strip's
+   width onto the coin's thickness and its height onto the arc. The
+   height carries a few percent of overlap so the seams do not show as
+   hairlines when the coin is edge-on. */
+.eq-coin__rim i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--eq-ct);
+  height: calc(var(--eq-cw) * 0.0825);
+  margin: calc(var(--eq-cw) * -0.04125) 0 0 calc(var(--eq-ct) / -2);
+  transform: rotateZ(var(--a)) translateX(calc(var(--eq-cw) / 2 - 0.5px)) rotateY(90deg);
 }
 
-.eq-fx-reticle__v {
-  left: 0;
-  top: -70px;
-  height: 140px;
-  width: 1px;
-  margin-left: -0.5px;
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 20%, #000 36%, transparent 46%, transparent 54%, #000 64%, #000 80%, transparent);
-  mask-image: linear-gradient(180deg, transparent, #000 20%, #000 36%, transparent 46%, transparent 54%, #000 64%, #000 80%, transparent);
+/* Grab affordance. Pointer events are off for the whole scene mount, so
+   the coins are the only thing in it the cursor can reach. */
+@media (hover: hover) and (pointer: fine) {
+  .eq-coin {
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .eq-coin.is-grabbed {
+    cursor: grabbing;
+  }
 }
 
-/* Over the order-book ladder the horizontal arm becomes a price line and
-   the ring drops to a tick, because on a depth chart the level is the
-   reading and the point is not. */
-[data-eq-shader="depth"] .eq-fx-reticle {
-  color: rgba(var(--eq-fx-mint), 0.5);
+/* Depth of field, applied to the faces — the bottom of the 3D chain —
+   because a filter anywhere above them would flatten the whole coin. */
+.eq-coin--eth .eq-coin__face,
+.eq-coin--usdc .eq-coin__face {
+  filter: blur(0.4px);
+  opacity: 0.9;
 }
 
-[data-eq-shader="depth"] .eq-fx-reticle__h {
-  left: -50vw;
-  width: 100vw;
-  opacity: 0.24;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+/* The chip nearest the viewer used to carry a mint glow. It is gone: a
+   `box-shadow` on a face that turns edge-on stops being a halo around a
+   disc and becomes a bright bar hanging in the air, and with a real key
+   light on the scene an object that emits its own light is the one thing
+   in the picture that does not belong to it. The chip earns its place by
+   being the nearest and last mark in the series instead. */
+
+/* The shadow the coin throws onto the tape behind it. Drawn as a
+   separate flat disc rather than as a `drop-shadow` filter, which would
+   flatten the solid, and not tumbled with the coin, which a shadow never
+   does.
+
+   It used to be an ellipse raked to the floor at 74°, which is what you
+   draw for an object standing ON something. Nothing here stands on
+   anything — these are marks plotted in front of a chart — so it is a
+   disc now, offset down and to the right by the same key direction every
+   gradient on the coin is built from. Offset in the wrong direction and
+   the whole scene quietly stops agreeing about where the light is. */
+.eq-coin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 112%;
+  height: 112%;
+  transform: translate3d(-50%, -50%, -150px) translate3d(15%, 17%, 0);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0.28) 58%, transparent 78%);
+  opacity: calc(0.6 + var(--eq-lift, 0) * 0.25);
+  pointer-events: none;
 }
 
-[data-eq-shader="depth"] .eq-fx-reticle__ring {
-  width: 26px;
-  height: 26px;
-  margin: -13px 0 0 -13px;
-  opacity: 0.7;
-}
-
-[data-eq-shader="depth"] .eq-fx-reticle__ring::after {
-  inset: 9px;
-}
-
-/* Over closing copy there is nothing to sight at, so the aurora sections
-   get the glow and none of the apparatus. */
-[data-eq-shader="aurora"] .eq-fx-reticle__h,
-[data-eq-shader="aurora"] .eq-fx-reticle__v,
-[data-eq-shader="aurora"] .eq-fx-reticle__ring {
-  border-color: transparent;
-  background: none;
-}
-
-[data-eq-shader="aurora"] .eq-fx-reticle__ring::after {
-  inset: -34px;
-  background: radial-gradient(circle, rgba(var(--eq-fx-mint), 0.16), transparent 70%);
-}
-
-/* Sections adopted by the runtime's selector fallback rather than by an
-   explicit mount in the markup. */
-.eq-fx-host {
-  position: relative;
-  overflow: hidden;
-}
-
-.eq-fx-host > .eq-fx-canvas {
-  z-index: 0;
-}
-
-.eq-fx-host > .container {
-  position: relative;
-  z-index: 1;
-}
-
-/* No WebGL — a stale driver, a locked-down browser, a headless render.
-   The section gets a richer static wash instead of a blank one, so the
-   fallback is a design rather than an absence. */
-[data-eq-shader-state="unavailable"] {
-  background-image:
-    radial-gradient(58% 70% at 22% 12%, rgba(var(--eq-fx-accent), 0.14), transparent 66%),
-    radial-gradient(46% 58% at 84% 4%, rgba(var(--eq-fx-gold), 0.09), transparent 60%),
-    radial-gradient(70% 60% at 60% 100%, rgba(var(--eq-fx-mint), 0.06), transparent 70%);
+/* -- Narrow viewports -------------------------------------------------------
+   The layout gives the copy the full width below 992px, so the scene has to
+   get out from behind the text rather than just shrink. It moves to the
+   bottom band of the section (which `.eq-open` reserves padding for) and
+   drops the two coins that were furthest back — at this size they were
+   3 mm of blurred colour and read as dirt on the screen. */
+@media (max-width: 991px) {
+  .eq-scene {
+    top: auto;
+    height: clamp(15rem, 42vw, 21rem);
+    bottom: 0.5rem;
+  }
 }
 
 /* =====================================================================
@@ -717,8 +887,7 @@
    ===================================================================== */
 
 /* The hero already layers a gradient and an animated lattice in
-   `.gradient-bg::before`. The shader mount sits between that and the
-   content, so all three read as one field. */
+   the hero's flat gradient surface. */
 .hero-section {
   isolation: isolate;
 }
@@ -769,9 +938,9 @@
    10. Motion policy
    ---------------------------------------------------------------------
    The reduced-motion contract for this layer: the art stays, the motion
-   stops. The shader renders exactly one frame and the loop parks; tilt
-   and magnetism resolve to zero in the runtime, and are pinned to zero
-   here as well so a stale custom property left over from before the
+   stops. The scene settles into its composed frame and the loop parks;
+   tilt and magnetism resolve to zero in the runtime, and are pinned to
+   zero here as well so a stale custom property left over from before the
    preference changed cannot keep an element skewed.
    ===================================================================== */
 
@@ -785,17 +954,31 @@
     transform: none !important;
   }
 
-  .eq-fx-canvas {
+  /* The scene keeps its composition and loses its motion: the coins are
+     placed where the entrance would have left them, and neither the
+     arrival nor the drift ever runs. The drift and the idle spin are
+     separately pinned to zero in the runtime. */
+  .eq-scene .eq-coin__in {
+    transform: none;
     transition: none;
-    opacity: 1;
   }
 
-  /* The runtime already holds the reticle at zero opacity under reduced
-     motion; pinning it here means a preference change mid-session cannot
-     leave one parked on screen. */
-  .eq-fx-reticle {
-    display: none;
+  .eq-scene.is-in .eq-coin__in {
+    animation: none;
   }
+
+  /* `.eq-coin` is deliberately NOT reset either. Its transform carries
+     the coin's DEPTH, and the position and size the runtime wrote are
+     the inverse of the projection at that depth — so blanking the
+     transform here does not stop motion, it slides the coin off its
+     candle toward the vanishing point and shrinks the row. The runtime
+     pins the drift terms to zero under this preference; the depth is
+     composition, not motion, and it stays. */
+
+  /* `.eq-coin__body` is deliberately NOT reset. It carries the coin's
+     resting angle and its perspective, so zeroing it here would flatten
+     five solids into five flat discs — which is removing the art, not
+     the motion. The runtime holds the idle spin rate at zero instead. */
 
   [data-eq-spot]::after,
   [data-eq-spot]::before {
@@ -807,15 +990,10 @@
   }
 }
 
-/* Coarse pointers get the shader and the rail — both of which are
-   driven by scroll or by the runtime's idle autopilot — and none of the
-   hover choreography, which has nothing to respond to on a touchscreen
-   and only costs a paint. */
+/* Coarse pointers keep the scene and the rail — both of which are driven
+   by scroll — and lose the hover choreography, which has nothing to
+   respond to on a touchscreen and only costs a paint. */
 @media (hover: none), (pointer: coarse) {
-  .eq-fx-reticle {
-    display: none;
-  }
-
   [data-eq-tilt],
   [data-eq-tilt].eq-tilt-on {
     transform: none !important;

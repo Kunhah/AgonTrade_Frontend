@@ -11,11 +11,11 @@ use crate::utils::usage::UsageSnapshot;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
-use crate::utils::usage::parse_usage_snapshot;
-#[cfg(target_arch = "wasm32")]
 use crate::utils::http::{rest_request_bytes, rest_text};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::navigation::{navigate_to_checkout_url, navigate_to_internal_path};
+#[cfg(target_arch = "wasm32")]
+use crate::utils::usage::parse_usage_snapshot;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
@@ -419,6 +419,8 @@ struct NotificationSettingsState {
     pnl_loss_threshold_pct: String,
     drawdown_threshold_pct: String,
     report_frequency: String,
+    market_alerts_enabled: bool,
+    market_report_frequency: String,
 }
 
 impl Default for NotificationSettingsState {
@@ -441,6 +443,8 @@ impl Default for NotificationSettingsState {
             pnl_loss_threshold_pct: String::new(),
             drawdown_threshold_pct: String::new(),
             report_frequency: "off".to_string(),
+            market_alerts_enabled: false,
+            market_report_frequency: "off".to_string(),
         }
     }
 }
@@ -1107,6 +1111,10 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 input { r#type: "checkbox", checked: notification_settings.read().price_alert_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.price_alert_notifications = event_checked(&evt)) }
                                                 "Price alerts"
                                             }
+                                            label { class: "profile-toggle-row",
+                                                input { r#type: "checkbox", checked: notification_settings.read().market_alerts_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.market_alerts_enabled = event_checked(&evt)) }
+                                                "Market intelligence alerts (free)"
+                                            }
                                         }
                                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;",
                                             div {
@@ -1161,6 +1169,17 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                     class: "form-control",
                                                     value: "{notification_settings.read().report_frequency}",
                                                     onchange: move |evt| notification_settings.with_mut(|s| s.report_frequency = evt.value()),
+                                                    option { value: "off", "Off" }
+                                                    option { value: "daily", "Daily" }
+                                                    option { value: "weekly", "Weekly" }
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Market intelligence brief (free)" }
+                                                select {
+                                                    class: "form-control",
+                                                    value: "{notification_settings.read().market_report_frequency}",
+                                                    onchange: move |evt| notification_settings.with_mut(|s| s.market_report_frequency = evt.value()),
                                                     option { value: "off", "Off" }
                                                     option { value: "daily", "Daily" }
                                                     option { value: "weekly", "Weekly" }
@@ -2188,6 +2207,10 @@ struct NotificationPreferencesResponse {
     drawdown_threshold_pct: Option<f64>,
     #[serde(default)]
     report_frequency: Option<String>,
+    #[serde(default)]
+    market_alerts_enabled: bool,
+    #[serde(default)]
+    market_report_frequency: Option<String>,
 }
 
 impl From<NotificationPreferencesResponse> for NotificationSettingsState {
@@ -2219,6 +2242,10 @@ impl From<NotificationPreferencesResponse> for NotificationSettingsState {
                 .map(|value| value.to_string())
                 .unwrap_or_default(),
             report_frequency: value.report_frequency.unwrap_or_else(|| "off".to_string()),
+            market_alerts_enabled: value.market_alerts_enabled,
+            market_report_frequency: value
+                .market_report_frequency
+                .unwrap_or_else(|| "off".to_string()),
         }
     }
 }
@@ -2251,6 +2278,8 @@ impl NotificationSettingsState {
             pnl_loss_threshold_pct: parse_optional_threshold(&self.pnl_loss_threshold_pct),
             drawdown_threshold_pct: parse_optional_threshold(&self.drawdown_threshold_pct),
             report_frequency: Some(self.report_frequency.clone()),
+            market_alerts_enabled: self.market_alerts_enabled,
+            market_report_frequency: Some(self.market_report_frequency.clone()),
         }
     }
 }
@@ -2632,7 +2661,9 @@ fn launch_begin_totp_setup(
     mut totp_setup: Signal<TotpSetupState>,
 ) {
     security_loading.set(true);
-    checkout_status.set(Some(t(language, "security.status.preparing_totp").to_string()));
+    checkout_status.set(Some(
+        t(language, "security.status.preparing_totp").to_string(),
+    ));
     spawn_local(async move {
         match begin_totp_setup().await {
             Ok(next) => {
@@ -2674,12 +2705,16 @@ fn launch_verify_totp_setup(
     totp_setup: Signal<TotpSetupState>,
 ) {
     security_loading.set(true);
-    checkout_status.set(Some(t(language, "security.status.verifying_totp").to_string()));
+    checkout_status.set(Some(
+        t(language, "security.status.verifying_totp").to_string(),
+    ));
     spawn_local(async move {
         match verify_totp_setup(&code).await {
             Ok(next) => {
                 apply_profile_update(next, profile, totp_setup);
-                checkout_status.set(Some(t(language, "security.status.totp_enabled").to_string()));
+                checkout_status.set(Some(
+                    t(language, "security.status.totp_enabled").to_string(),
+                ));
             }
             Err(err) => checkout_status.set(Some(err)),
         }
@@ -2711,12 +2746,16 @@ fn launch_disable_totp(
     totp_setup: Signal<TotpSetupState>,
 ) {
     security_loading.set(true);
-    checkout_status.set(Some(t(language, "security.status.disabling_totp").to_string()));
+    checkout_status.set(Some(
+        t(language, "security.status.disabling_totp").to_string(),
+    ));
     spawn_local(async move {
         match disable_totp().await {
             Ok(next) => {
                 apply_profile_update(next, profile, totp_setup);
-                checkout_status.set(Some(t(language, "security.status.totp_disabled").to_string()));
+                checkout_status.set(Some(
+                    t(language, "security.status.totp_disabled").to_string(),
+                ));
             }
             Err(err) => checkout_status.set(Some(err)),
         }
@@ -2740,7 +2779,8 @@ fn launch_disable_totp(
 
 #[cfg(target_arch = "wasm32")]
 fn open_totp_setup_link(url: &str) -> Result<(), String> {
-    let window = web_sys::window().ok_or_else(|| t(Language::EnUs, "security.status.web_only_totp").to_string())?;
+    let window = web_sys::window()
+        .ok_or_else(|| t(Language::EnUs, "security.status.web_only_totp").to_string())?;
     window
         .location()
         .set_href(url)
@@ -2786,8 +2826,6 @@ fn launch_account_export(
         export_loading.set(false);
     });
 }
-
-
 
 #[cfg(not(target_arch = "wasm32"))]
 fn launch_account_export(
@@ -3032,15 +3070,21 @@ fn launch_create_broker_credential(
 ) {
     let snapshot = form.read().clone();
     if snapshot.broker.trim().is_empty() {
-        status.set(Some(t(language, "profile.brokers.error.broker_required").to_string()));
+        status.set(Some(
+            t(language, "profile.brokers.error.broker_required").to_string(),
+        ));
         return;
     }
     if snapshot.label.trim().is_empty() {
-        status.set(Some(t(language, "profile.brokers.error.label_required").to_string()));
+        status.set(Some(
+            t(language, "profile.brokers.error.label_required").to_string(),
+        ));
         return;
     }
     if snapshot.api_key.trim().is_empty() || snapshot.secret_key.trim().is_empty() {
-        status.set(Some(t(language, "profile.brokers.error.keys_required").to_string()));
+        status.set(Some(
+            t(language, "profile.brokers.error.keys_required").to_string(),
+        ));
         return;
     }
     let payload = CredentialCreatePayload {
@@ -3122,7 +3166,9 @@ fn launch_rotate_broker_credential(
 ) {
     let snapshot = form.read().clone();
     if snapshot.api_key.trim().is_empty() || snapshot.secret_key.trim().is_empty() {
-        status.set(Some(t(language, "profile.brokers.error.keys_required").to_string()));
+        status.set(Some(
+            t(language, "profile.brokers.error.keys_required").to_string(),
+        ));
         return;
     }
     let credential_id = snapshot.credential_id.clone();
@@ -3140,7 +3186,9 @@ fn launch_rotate_broker_credential(
                     credentials.set(items);
                 }
                 form.set(RotateFormState::default());
-                status.set(Some(t(language, "profile.brokers.rotated_status").to_string()));
+                status.set(Some(
+                    t(language, "profile.brokers.rotated_status").to_string(),
+                ));
             }
             Err(err) => status.set(Some(err)),
         }
@@ -3176,7 +3224,9 @@ fn launch_revoke_broker_credential(
         })
         .unwrap_or(false);
     if !confirmed {
-        status.set(Some(t(language, "profile.brokers.revoke_canceled").to_string()));
+        status.set(Some(
+            t(language, "profile.brokers.revoke_canceled").to_string(),
+        ));
         return;
     }
     loading.set(true);
@@ -3187,7 +3237,9 @@ fn launch_revoke_broker_credential(
                 if let Ok(items) = fetch_broker_credentials().await {
                     credentials.set(items);
                 }
-                status.set(Some(t(language, "profile.brokers.revoked_status").to_string()));
+                status.set(Some(
+                    t(language, "profile.brokers.revoked_status").to_string(),
+                ));
             }
             Err(err) => status.set(Some(err)),
         }
@@ -3246,6 +3298,8 @@ async fn fetch_notification_preferences() -> Result<NotificationPreferencesRespo
         pnl_loss_threshold_pct: None,
         drawdown_threshold_pct: None,
         report_frequency: Some("off".to_string()),
+        market_alerts_enabled: false,
+        market_report_frequency: Some("off".to_string()),
     })
 }
 
@@ -3316,13 +3370,17 @@ fn launch_notification_preferences_save(
     mut status: Signal<Option<String>>,
 ) {
     loading.set(true);
-    status.set(Some(t(language, "profile.section.notifications.saving_status").to_string()));
+    status.set(Some(
+        t(language, "profile.section.notifications.saving_status").to_string(),
+    ));
     let payload = settings.read().clone().to_request();
     spawn_local(async move {
         match save_notification_preferences(&payload).await {
             Ok(saved) => {
                 settings.set(NotificationSettingsState::from(saved));
-                status.set(Some(t(language, "profile.section.notifications.saved_status").to_string()));
+                status.set(Some(
+                    t(language, "profile.section.notifications.saved_status").to_string(),
+                ));
             }
             Err(err) => status.set(Some(err)),
         }
@@ -3344,12 +3402,20 @@ fn launch_notification_preferences_save(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn launch_notification_test(language: Language, mut loading: Signal<bool>, mut status: Signal<Option<String>>) {
+fn launch_notification_test(
+    language: Language,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
     loading.set(true);
-    status.set(Some(t(language, "profile.section.notifications.sending_test").to_string()));
+    status.set(Some(
+        t(language, "profile.section.notifications.sending_test").to_string(),
+    ));
     spawn_local(async move {
         match send_notification_test().await {
-            Ok(()) => status.set(Some(t(language, "profile.section.notifications.test_sent").to_string())),
+            Ok(()) => status.set(Some(
+                t(language, "profile.section.notifications.test_sent").to_string(),
+            )),
             Err(err) => status.set(Some(err)),
         }
         loading.set(false);
@@ -3357,7 +3423,11 @@ fn launch_notification_test(language: Language, mut loading: Signal<bool>, mut s
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn launch_notification_test(_language: Language, mut loading: Signal<bool>, mut status: Signal<Option<String>>) {
+fn launch_notification_test(
+    _language: Language,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
     loading.set(false);
     status.set(Some(
         "Notification testing is only available in the web build.".to_string(),
@@ -3423,9 +3493,13 @@ async fn create_price_alert(form: &PriceAlertFormState) -> Result<PriceAlertRow,
         "target_price": target,
         "note": if form.note.trim().is_empty() { serde_json::Value::Null } else { serde_json::Value::String(form.note.trim().to_string()) },
     });
-    grpc_json("POST", "/api/notifications/price-alerts", Some(body.to_string()))
-        .await
-        .map_err(|err| format!("Failed to create price alert: {err}"))
+    grpc_json(
+        "POST",
+        "/api/notifications/price-alerts",
+        Some(body.to_string()),
+    )
+    .await
+    .map_err(|err| format!("Failed to create price alert: {err}"))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -3435,8 +3509,12 @@ async fn create_price_alert(_form: &PriceAlertFormState) -> Result<PriceAlertRow
 
 #[cfg(target_arch = "wasm32")]
 async fn delete_price_alert(id: &str) -> Result<(), String> {
-    let _: serde_json::Value =
-        grpc_json("DELETE", &format!("/api/notifications/price-alerts/{id}"), None).await?;
+    let _: serde_json::Value = grpc_json(
+        "DELETE",
+        &format!("/api/notifications/price-alerts/{id}"),
+        None,
+    )
+    .await?;
     Ok(())
 }
 
@@ -3632,24 +3710,15 @@ fn display_upgrade_price(
         }
         ("basic", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 1,699/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
-            format!(
-                "{}/mo",
-                format_region_amount(1699.0 / 12.0, pricing_region)
-            )
+            format!("{}/mo", format_region_amount(1699.0 / 12.0, pricing_region))
         }
         ("pro", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 3,899/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
-            format!(
-                "{}/mo",
-                format_region_amount(3899.0 / 12.0, pricing_region)
-            )
+            format!("{}/mo", format_region_amount(3899.0 / 12.0, pricing_region))
         }
         ("advanced", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 7,899/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
-            format!(
-                "{}/mo",
-                format_region_amount(7899.0 / 12.0, pricing_region)
-            )
+            format!("{}/mo", format_region_amount(7899.0 / 12.0, pricing_region))
         }
         ("vip", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 11,299/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
@@ -3726,11 +3795,17 @@ fn display_upgrade_price(
         }
         ("advanced", "annual", DisplayPricingRegion::PeruPen) => "S/ 1,319.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::PeruPen) => {
-            format!("{}/mo", format_region_amount(1319.70 / 12.0, pricing_region))
+            format!(
+                "{}/mo",
+                format_region_amount(1319.70 / 12.0, pricing_region)
+            )
         }
         ("vip", "annual", DisplayPricingRegion::PeruPen) => "S/ 1,929.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::PeruPen) => {
-            format!("{}/mo", format_region_amount(1929.70 / 12.0, pricing_region))
+            format!(
+                "{}/mo",
+                format_region_amount(1929.70 / 12.0, pricing_region)
+            )
         }
         ("basic", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 69.70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
@@ -3746,10 +3821,7 @@ fn display_upgrade_price(
         }
         ("vip", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 459.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!(
-                "{}/mo",
-                format_region_amount(459.70 / 12.0, pricing_region)
-            )
+            format!("{}/mo", format_region_amount(459.70 / 12.0, pricing_region))
         }
         ("basic", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 199.70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::CanadaCad) => {
@@ -3765,7 +3837,10 @@ fn display_upgrade_price(
         }
         ("vip", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 1,389.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(1389.70 / 12.0, pricing_region))
+            format!(
+                "{}/mo",
+                format_region_amount(1389.70 / 12.0, pricing_region)
+            )
         }
         ("basic", "annual", DisplayPricingRegion::EurozoneEur) => "€139,70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
@@ -3793,11 +3868,17 @@ fn display_upgrade_price(
         }
         ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,019.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(1019.70 / 12.0, pricing_region))
+            format!(
+                "{}/mo",
+                format_region_amount(1019.70 / 12.0, pricing_region)
+            )
         }
         ("vip", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,469.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(1469.70 / 12.0, pricing_region))
+            format!(
+                "{}/mo",
+                format_region_amount(1469.70 / 12.0, pricing_region)
+            )
         }
         ("basic", "annual", DisplayPricingRegion::GlobalUsd) => "$149.70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
@@ -3849,4 +3930,6 @@ fn affiliate_program_cta(language: Language) -> Element {
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-fn affiliate_program_cta(_language: Language) -> Element { rsx!() }
+fn affiliate_program_cta(_language: Language) -> Element {
+    rsx!()
+}

@@ -127,11 +127,13 @@ impl DlocalService {
         if tier_number <= 0 || usd_cents <= 0 {
             return Err(BillingError::bad_request("Invalid tier/amount"));
         }
-        let (amount, currency) = resolve_amount(tier, billing_period, country, local_currency, usd_cents);
+        let (amount, currency) =
+            resolve_amount(tier, billing_period, country, local_currency, usd_cents);
 
         // Reconciliation: stamped on order_id, echoed by dLocal onto the payment
         // we GET from the webhook. Mirrors the Asaas/MercadoPago convention.
-        let external_reference = format!("{}|{}|{}", ctx.identity.email, tier_number, billing_period);
+        let external_reference =
+            format!("{}|{}|{}", ctx.identity.email, tier_number, billing_period);
 
         let payload = serde_json::json!({
             "amount": amount,
@@ -231,7 +233,10 @@ impl DlocalService {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_ascii_uppercase();
-        let order_id = payment.get("order_id").and_then(Value::as_str).unwrap_or_default();
+        let order_id = payment
+            .get("order_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let Some((email, tier, billing_period)) = parse_external_reference(order_id) else {
             tracing::warn!(
                 "dLocal payment {payment_id}: unresolvable order_id {order_id:?}; manual review"
@@ -402,7 +407,10 @@ mod tests {
     #[test]
     fn rejects_a_tampered_body() {
         let (api_key, secret) = ("k", "s");
-        let header = format!("V2-HMAC-SHA256, Signature: {}", sign(api_key, "original", secret));
+        let header = format!(
+            "V2-HMAC-SHA256, Signature: {}",
+            sign(api_key, "original", secret)
+        );
         assert!(verify_dlocal_signature(&header, "tampered", api_key, secret).is_err());
     }
 

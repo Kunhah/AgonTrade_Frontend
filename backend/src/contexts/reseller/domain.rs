@@ -31,8 +31,20 @@ impl TryFrom<ResellerRegisterRequest> for ValidatedRegistration {
     type Error = DomainError;
 
     fn try_from(payload: ResellerRegisterRequest) -> Result<Self, Self::Error> {
-        let reseller_id = payload.reseller_id.trim().to_string();
-        if reseller_id.is_empty() || reseller_id.len() > 64 {
+        // IDs are URLs and database keys; canonicalize casing so a username such
+        // as "JaneDoe" works from the prefilled form and cannot be squatted in a
+        // second case variant.
+        let reseller_id = payload.reseller_id.trim().to_ascii_lowercase();
+        if reseller_id.len() < 3
+            || reseller_id.len() > 64
+            || !matches!(
+                reseller_id.as_bytes().first(),
+                Some(b'a'..=b'z' | b'0'..=b'9')
+            )
+            || !reseller_id
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+        {
             return Err(DomainError::bad_request("Invalid reseller id"));
         }
 
@@ -64,15 +76,49 @@ impl TryFrom<ResellerPurchaseRequest> for ValidatedPurchaseQuantity {
     type Error = DomainError;
 
     fn try_from(payload: ResellerPurchaseRequest) -> Result<Self, Self::Error> {
+        if !(1..=10_000).contains(&payload.quantity) {
+            return Err(DomainError::bad_request(
+                "Quantity must be between 1 and 10000",
+            ));
+        }
+        let tier = payload.tier.trim().to_lowercase();
+        if tier.is_empty() || tier.len() > 32 {
+            return Err(DomainError::bad_request("Invalid reseller tier"));
+        }
         Ok(Self {
             quantity: payload.quantity,
-            tier: payload.tier.trim().to_lowercase(),
+            tier,
         })
     }
 }
 
 pub fn validate_link_request(payload: &ResellerLinkRequest) -> Result<(), DomainError> {
-    let _ = payload;
+    if !(1..=10_000_000).contains(&payload.price_cents) {
+        return Err(DomainError::bad_request("Invalid reseller price"));
+    }
+    if payload.tier.trim().is_empty() || payload.tier.len() > 32 {
+        return Err(DomainError::bad_request("Invalid reseller tier"));
+    }
+    if !matches!(
+        payload.billing_period.trim().to_lowercase().as_str(),
+        "monthly" | "annual"
+    ) {
+        return Err(DomainError::bad_request("Invalid billing period"));
+    }
+    if let Some(max_uses) = payload.max_uses {
+        if !(1..=10_000).contains(&max_uses) {
+            return Err(DomainError::bad_request(
+                "max_uses must be between 1 and 10000",
+            ));
+        }
+    }
+    if let Some(expires_days) = payload.expires_days {
+        if !(1..=3_650).contains(&expires_days) {
+            return Err(DomainError::bad_request(
+                "expires_days must be between 1 and 3650",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -130,7 +176,8 @@ pub fn is_valid_email(email: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_valid_email;
+    use super::{is_valid_email, validate_link_request, ValidatedPurchaseQuantity};
+    use crate::reseller::{ResellerLinkRequest, ResellerPurchaseRequest};
 
     #[test]
     fn email_validation_matches_expected_cases() {
@@ -145,5 +192,45 @@ mod tests {
         assert!(is_valid_email("user@example.com "));
         assert!(is_valid_email(" user@example.com"));
         assert!(!is_valid_email("user @example.com"));
+    }
+
+    #[test]
+    fn rejects_unsafe_link_parameters() {
+        let valid = ResellerLinkRequest {
+            price_cents: 7_900,
+            tier: "pro".to_string(),
+            billing_period: "monthly".to_string(),
+            max_uses: Some(10),
+            expires_days: Some(30),
+        };
+        assert!(validate_link_request(&valid).is_ok());
+        assert!(validate_link_request(&ResellerLinkRequest {
+            billing_period: "weekly".to_string(),
+            ..valid.clone()
+        })
+        .is_err());
+        assert!(validate_link_request(&ResellerLinkRequest {
+            max_uses: Some(0),
+            ..valid
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn bounds_bulk_purchase_quantity() {
+        assert!(
+            ValidatedPurchaseQuantity::try_from(ResellerPurchaseRequest {
+                quantity: 1,
+                tier: "pro".to_string(),
+            })
+            .is_ok()
+        );
+        assert!(
+            ValidatedPurchaseQuantity::try_from(ResellerPurchaseRequest {
+                quantity: 10_001,
+                tier: "pro".to_string(),
+            })
+            .is_err()
+        );
     }
 }

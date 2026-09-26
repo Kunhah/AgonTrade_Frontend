@@ -27,7 +27,9 @@ use crate::billing_provider::{
     month_from_unix, BillingError, CheckoutContext, CheckoutOutcome, GatewaySelector,
     ParsedWebhookEvent, PaymentGateway, PaymentMethod, WebhookRequest,
 };
-use crate::local_gateway::{constant_time_eq, local_activation, local_revoke, parse_external_reference};
+use crate::local_gateway::{
+    constant_time_eq, local_activation, local_revoke, parse_external_reference,
+};
 use crate::stripe_payment::{get_tier_price, PricingRegion};
 
 const ASAAS_API_PRODUCTION: &str = "https://api.asaas.com/v3";
@@ -89,7 +91,9 @@ impl AsaasService {
         })?;
         let (_usd_cents, tier_name, tier_number) = get_tier_price(tier_key, billing_period);
         if tier_number <= 0 {
-            return Err(BillingError::bad_request(format!("Invalid tier {tier_key}")));
+            return Err(BillingError::bad_request(format!(
+                "Invalid tier {tier_key}"
+            )));
         }
 
         let cycle = match billing_period {
@@ -220,9 +224,15 @@ impl AsaasService {
 
         let payload: Value = serde_json::from_str(&req.body)
             .map_err(|e| BillingError::bad_request(format!("Invalid Asaas JSON: {e}")))?;
-        let event = payload.get("event").and_then(Value::as_str).unwrap_or_default();
+        let event = payload
+            .get("event")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let payment = payload.get("payment").cloned().unwrap_or(Value::Null);
-        let payment_id = payment.get("id").and_then(Value::as_str).unwrap_or_default();
+        let payment_id = payment
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if payment_id.is_empty() {
             return Ok(vec![]); // non-payment lifecycle event — ack, no-op.
         }
@@ -240,7 +250,9 @@ impl AsaasService {
         };
 
         let kind = match event {
-            "PAYMENT_RECEIVED" | "PAYMENT_CONFIRMED" => local_activation(email, tier, billing_period),
+            "PAYMENT_RECEIVED" | "PAYMENT_CONFIRMED" => {
+                local_activation(email, tier, billing_period)
+            }
             "PAYMENT_REFUNDED" | "PAYMENT_CHARGEBACK_REQUESTED" | "PAYMENT_CHARGEBACK_DISPUTE" => {
                 local_revoke(email)
             }
@@ -274,7 +286,11 @@ impl PaymentGateway for AsaasService {
     ) -> BoxFuture<'a, Result<CheckoutOutcome, BillingError>> {
         Box::pin(async move {
             let (id, url) = self
-                .create_asaas_checkout(&ctx.identity.email, &ctx.request.tier, &ctx.request.billing_period)
+                .create_asaas_checkout(
+                    &ctx.identity.email,
+                    &ctx.request.tier,
+                    &ctx.request.billing_period,
+                )
                 .await?;
             Ok(CheckoutOutcome::Hosted { id, url })
         })
@@ -296,7 +312,11 @@ fn resolve_asaas_price_brl(tier: &str, billing_period: &str) -> Option<f64> {
         "annual" | "annual_installments" => "YEARLY",
         _ => "MONTHLY",
     };
-    let key = format!("ASAAS_PRICE_{}_{}", tier.trim().to_ascii_uppercase(), period);
+    let key = format!(
+        "ASAAS_PRICE_{}_{}",
+        tier.trim().to_ascii_uppercase(),
+        period
+    );
     let parsed = std::env::var(&key).ok()?.trim().parse::<f64>().ok()?;
     if parsed > 0.0 {
         Some(parsed)

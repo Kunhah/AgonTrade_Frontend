@@ -675,6 +675,65 @@ pub fn freebies_seo(lang: Language) -> SeoContent {
     }
 }
 
+/// The free online tools. Each is its own indexable page: they answer four
+/// different questions, and a single `/tools` entry would compete with none of
+/// the searches the individual tools actually win.
+pub fn tools_seo(lang: Language) -> SeoContent {
+    tool_page_seo(lang, "meta.tools.title", "meta.tools.description", "tools")
+}
+
+pub fn risk_card_tool_seo(lang: Language) -> SeoContent {
+    tool_page_seo(
+        lang,
+        "meta.tools.risk.title",
+        "meta.tools.risk.description",
+        "tools/position-size",
+    )
+}
+
+pub fn journal_tool_seo(lang: Language) -> SeoContent {
+    tool_page_seo(
+        lang,
+        "meta.tools.journal.title",
+        "meta.tools.journal.description",
+        "tools/trade-journal",
+    )
+}
+
+pub fn portfolio_tool_seo(lang: Language) -> SeoContent {
+    tool_page_seo(
+        lang,
+        "meta.tools.portfolio.title",
+        "meta.tools.portfolio.description",
+        "tools/portfolio-backtest",
+    )
+}
+
+pub fn chart_reader_tool_seo(lang: Language) -> SeoContent {
+    tool_page_seo(
+        lang,
+        "meta.tools.reader.title",
+        "meta.tools.reader.description",
+        "tools/chart-reader",
+    )
+}
+
+fn tool_page_seo(
+    lang: Language,
+    title_key: &'static str,
+    description_key: &'static str,
+    path: &str,
+) -> SeoContent {
+    SeoContent {
+        title: t(lang, title_key).to_string(),
+        description: t(lang, description_key).to_string(),
+        path: page_path(lang, path),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales(path),
+    }
+}
+
 pub fn affiliate_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.affiliate.title").to_string(),

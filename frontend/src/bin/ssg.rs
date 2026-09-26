@@ -20,6 +20,7 @@ use epochalquant_frontend::{
         bot_json_guide_seo, broker_api_guide_seo, business_request_seo, business_seo,
         compare_hub_seo, comparison_seo,
         console_seo, copy_trading_seo, dashboard_seo, download_seo, freebies_seo, home_seo,
+        chart_reader_tool_seo, journal_tool_seo, portfolio_tool_seo, risk_card_tool_seo, tools_seo,
         login_seo, news_seo, pricing_seo, privacy_seo, profile_seo, register_seo,
         reset_password_seo, robots_for_path, support_seo, terms_seo, trade_asset_seo, trade_hub_seo,
         trade_seo, trade_venue_seo, trading_presets_seo, SeoContent,
@@ -272,6 +273,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         freebies_seo(default_lang),
         &out_dir,
     )?;
+    // The free online tools. Prerendered like every other public page so a
+    // crawler — and a visitor whose WASM has not booted yet — sees the tool's
+    // copy rather than an empty shell.
+    render_public_page(
+        default_lang,
+        "tools",
+        "tools",
+        tools_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "tools/position-size",
+        "tools/position-size",
+        risk_card_tool_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "tools/trade-journal",
+        "tools/trade-journal",
+        journal_tool_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "tools/portfolio-backtest",
+        "tools/portfolio-backtest",
+        portfolio_tool_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "tools/chart-reader",
+        "tools/chart-reader",
+        chart_reader_tool_seo(default_lang),
+        &out_dir,
+    )?;
     render_landing(
         default_lang,
         format!("/{}/business", default_lang.as_path()),
@@ -377,6 +416,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "freebies",
             &format!("{}/freebies", lang_path),
             freebies_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "tools",
+            &format!("{}/tools", lang_path),
+            tools_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "tools/position-size",
+            &format!("{}/tools/position-size", lang_path),
+            risk_card_tool_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "tools/trade-journal",
+            &format!("{}/tools/trade-journal", lang_path),
+            journal_tool_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "tools/portfolio-backtest",
+            &format!("{}/tools/portfolio-backtest", lang_path),
+            portfolio_tool_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "tools/chart-reader",
+            &format!("{}/tools/chart-reader", lang_path),
+            chart_reader_tool_seo(*lang),
             &out_dir,
         )?;
         render_landing(
@@ -996,7 +1070,8 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
         frontend_asset_version()
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
-    // Motion + shader layer. `defer` because it is decoration: it must not
+    // Motion layer: the landing page's opening scene plus the pointer
+    // effects. `defer` because it is decoration: it must not
     // compete with the WASM download for the critical path, and it explicitly
     // waits for DOMContentLoaded before touching the DOM. Same-origin, so
     // `script-src 'self'` covers it with no CSP change.
@@ -1460,6 +1535,11 @@ fn write_sitemap(
         "blog",
         "news",
         "freebies",
+        "tools",
+        "tools/position-size",
+        "tools/trade-journal",
+        "tools/portfolio-backtest",
+        "tools/chart-reader",
         "affiliate",
         "business",
         "business/request",

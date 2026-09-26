@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Offline trade-risk calculator from EpochalQuant.">
+  <title>EpochalQuant Trade Risk Card</title>
+  <style>
+    :root { color-scheme: dark; --bg:#07100d; --panel:#0e1b16; --line:#254237; --ink:#eef8f2; --muted:#a6bbb0; --accent:#55d69a; --warn:#ffcf70; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-width:320px; font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:radial-gradient(circle at top right,#173d2c 0,transparent 34rem),var(--bg); }
+    main { width:min(100% - 2rem,760px); margin:0 auto; padding:3rem 0; }
+    .eyebrow { margin:0 0 .5rem; color:var(--accent); font:700 .75rem/1 monospace; letter-spacing:.13em; text-transform:uppercase; }
+    h1 { margin:0; font-size:clamp(2rem,6vw,3.4rem); line-height:1; letter-spacing:-.05em; }
+    .lede { max-width:60ch; margin:1rem 0 2rem; color:var(--muted); }
+    .card { padding:clamp(1.1rem,4vw,2rem); border:1px solid var(--line); border-radius:18px; background:rgba(14,27,22,.94); box-shadow:0 16px 50px rgba(0,0,0,.2); }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+    label { display:grid; gap:.4rem; color:var(--muted); font-size:.85rem; font-weight:650; }
+    input,select { width:100%; min-height:44px; padding:.65rem .75rem; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:#09130f; font:inherit; }
+    input:focus,select:focus { outline:3px solid rgba(85,214,154,.22); border-color:var(--accent); }
+    button { width:100%; margin-top:1.25rem; min-height:46px; border:0; border-radius:9px; cursor:pointer; color:#062012; background:var(--accent); font:750 1rem/1 system-ui,sans-serif; }
+    .error { min-height:1.4rem; margin:.9rem 0 0; color:var(--warn); font-size:.9rem; }
+    .results { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; margin-top:1.5rem; }
+    .metric { padding:1rem; border:1px solid var(--line); border-radius:11px; background:#09130f; }
+    .metric span { display:block; color:var(--muted); font:700 .68rem/1.4 monospace; letter-spacing:.08em; text-transform:uppercase; }
+    .metric strong { display:block; margin-top:.4rem; font-size:clamp(1rem,3vw,1.35rem); letter-spacing:-.03em; }
+    .note { margin:1.25rem 0 0; color:var(--muted); font-size:.82rem; }
+    footer { margin-top:1.5rem; color:var(--muted); font-size:.78rem; }
+    @media (max-width:560px) { .grid,.results { grid-template-columns:1fr; } main { padding:1.5rem 0; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">EpochalQuant · offline micro-tool</p>
+    <h1>Trade Risk Card</h1>
+    <p class="lede">Calculate a position size from your stop before you place a trade. This file works offline and stores nothing.</p>
+    <section class="card" aria-label="Trade risk calculator">
+      <div class="grid">
+        <label>Direction <select id="direction"><option value="long">Long</option><option value="short">Short</option></select></label>
+        <label>Account equity <input id="equity" inputmode="decimal" type="number" min="0" step="any" placeholder="10,000"></label>
+        <label>Risk per trade (%) <input id="risk" inputmode="decimal" type="number" min="0" step="any" placeholder="1"></label>
+        <label>Entry price <input id="entry" inputmode="decimal" type="number" min="0" step="any" placeholder="100"></label>
+        <label>Stop price <input id="stop" inputmode="decimal" type="number" min="0" step="any" placeholder="95"></label>
+        <label>Target (R multiple) <input id="multiple" inputmode="decimal" type="number" min="0" step="any" value="2"></label>
+        <label>Round-trip fees (%) <input id="fees" inputmode="decimal" type="number" min="0" step="any" value="0" aria-describedby="fee-help"></label>
+      </div>
+      <p class="note" id="fee-help">Use the combined estimated entry and exit fee percentage. Fees are included in the position-size calculation; spread, slippage, funding, and gaps still need their own buffer.</p>
+      <button id="calculate" type="button">Calculate my risk card</button>
+      <p class="error" id="error" role="alert"></p>
+      <div class="results" aria-live="polite">
+        <div class="metric"><span>Maximum loss</span><strong id="loss">—</strong></div>
+        <div class="metric"><span>Position size</span><strong id="size">—</strong></div>
+        <div class="metric"><span>Position notional</span><strong id="notional">—</strong></div>
+        <div class="metric"><span>Risk per unit</span><strong id="unitRisk">—</strong></div>
+        <div class="metric"><span>Estimated fees</span><strong id="feeCost">—</strong></div>
+        <div class="metric"><span>Target price</span><strong id="target">—</strong></div>
+        <div class="metric"><span>Reward at target</span><strong id="reward">—</strong></div>
+        <div class="metric"><span>Effective reward : risk</span><strong id="effectiveRr">—</strong></div>
+      </div>
+      <p class="note">Position size = maximum loss ÷ (distance from entry to stop + estimated fee per unit). This calculation does not model spread, slippage, funding, leverage limits, or the possibility that a stop fills worse than its trigger price.</p>
+    </section>
+    <footer>Educational calculation only, not investment advice. Review your venue’s contract size and minimum order rules before trading.</footer>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const money = value => new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(value);
+    const number = id => Number.parseFloat(byId(id).value);
+    function show(id, value) { byId(id).textContent = value; }
+    function calculate() {
+      const equity = number('equity'), risk = number('risk'), entry = number('entry'), stop = number('stop'), multiple = number('multiple'), fees = number('fees');
+      const direction = byId('direction').value, error = byId('error');
+      error.textContent = '';
+      if (![equity,risk,entry,stop,multiple,fees].every(Number.isFinite) || equity <= 0 || risk <= 0 || entry <= 0 || stop <= 0 || multiple <= 0 || fees < 0) { error.textContent = 'Enter positive numbers in every field; fees may be zero.'; return; }
+      if ((direction === 'long' && stop >= entry) || (direction === 'short' && stop <= entry)) { error.textContent = direction === 'long' ? 'For a long, the stop must be below entry.' : 'For a short, the stop must be above entry.'; return; }
+      const loss = equity * risk / 100, unitRisk = Math.abs(entry - stop), feePerUnit = entry * fees / 100, size = loss / (unitRisk + feePerUnit), notional = size * entry, feeCost = size * feePerUnit;
+      const target = direction === 'long' ? entry + unitRisk * multiple : entry - unitRisk * multiple;
+      const reward = size * (unitRisk * multiple - feePerUnit), effectiveRr = reward / loss;
+      show('loss', money(loss)); show('size', money(size)); show('notional', money(notional)); show('unitRisk', money(unitRisk)); show('feeCost', money(feeCost)); show('target', money(target)); show('reward', money(reward)); show('effectiveRr', Number.isFinite(effectiveRr) ? money(effectiveRr) + ' : 1' : '—');
+    }
+    byId('calculate').addEventListener('click', calculate);
+  </script>
+</body>
+</html>

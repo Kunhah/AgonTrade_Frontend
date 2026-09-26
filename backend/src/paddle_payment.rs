@@ -107,7 +107,11 @@ fn resolve_paddle_price_id(tier: &str, billing_period: &str) -> Option<String> {
         "annual" | "annual_installments" => "YEARLY",
         _ => "MONTHLY",
     };
-    let key = format!("PADDLE_PRICE_{}_{}", tier.trim().to_ascii_uppercase(), period);
+    let key = format!(
+        "PADDLE_PRICE_{}_{}",
+        tier.trim().to_ascii_uppercase(),
+        period
+    );
     let value = std::env::var(&key).ok()?;
     let trimmed = value.trim();
     if trimmed.is_empty() || !trimmed.starts_with("pri_") {
@@ -206,7 +210,9 @@ impl PaddleProvider {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| BillingError::upstream(format!("Paddle transaction request failed: {e}")))?;
+            .map_err(|e| {
+                BillingError::upstream(format!("Paddle transaction request failed: {e}"))
+            })?;
 
         let status = resp.status();
         let body: Value = resp
@@ -274,7 +280,9 @@ impl PaddleProvider {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| BillingError::upstream(format!("Paddle transaction request failed: {e}")))?;
+            .map_err(|e| {
+                BillingError::upstream(format!("Paddle transaction request failed: {e}"))
+            })?;
         let status = resp.status();
         let body: Value = resp
             .json()
@@ -470,8 +478,11 @@ fn map_paddle_event(event_type: &str, data: &Value) -> BillingEvent {
         return BillingEvent::Ignored;
     }
 
-    let email = custom(data, "user_email")
-        .or_else(|| data.pointer("/customer/email").and_then(Value::as_str).map(str::to_string));
+    let email = custom(data, "user_email").or_else(|| {
+        data.pointer("/customer/email")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    });
     let billing_period = custom(data, "billing_period").unwrap_or_else(|| "monthly".to_string());
     let tier_number = custom(data, "tier")
         .and_then(|t| t.parse::<i32>().ok())
@@ -497,7 +508,10 @@ fn map_paddle_event(event_type: &str, data: &Value) -> BillingEvent {
                 monthly_amount,
                 reseller_id: None,
                 reseller_link_id: None,
-                subscription_ref: data.pointer("/id").and_then(Value::as_str).map(str::to_string),
+                subscription_ref: data
+                    .pointer("/id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
             })
         }
         // Each successful payment (initial + renewals) → revenue + affiliate.
@@ -526,7 +540,10 @@ fn map_paddle_event(event_type: &str, data: &Value) -> BillingEvent {
         // Refund adjustment. Paddle (MoR) handles disputes; we record the refund
         // and downgrade only on an explicitly full refund.
         "adjustment.created" | "adjustment.updated" => {
-            let action = data.pointer("/action").and_then(Value::as_str).unwrap_or("");
+            let action = data
+                .pointer("/action")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if action != "refund" {
                 return BillingEvent::Ignored;
             }

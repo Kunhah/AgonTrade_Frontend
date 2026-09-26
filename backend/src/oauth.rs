@@ -585,9 +585,8 @@ fn oauth_state_cookie(provider: &str, state: &str) -> HeaderValue {
 }
 
 fn oauth_pkce_cookie(provider: &str, verifier: &str) -> HeaderValue {
-    let cookie = format!(
-        "oauth_pkce_{provider}={verifier}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600"
-    );
+    let cookie =
+        format!("oauth_pkce_{provider}={verifier}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 

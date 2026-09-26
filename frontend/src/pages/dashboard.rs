@@ -9465,8 +9465,9 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                 }
 
-                // The site banner is marketing-only, so this card is how a signed-in user finds
-                // out anything was announced. Renders nothing when there is no news.
+                // The site banner highlights one immediate update; this compact card keeps the
+                // latest few announcements reachable from the signed-in dashboard. It renders
+                // nothing when there is no news.
                 // `signed_in` is scoped to the cockpit block above; same derivation.
                 { whats_new_slot(language, !username.read().is_empty()) }
 

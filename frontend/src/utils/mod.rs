@@ -10,3 +10,4 @@ pub mod solana_wallet;
 #[cfg(target_arch = "wasm32")]
 pub mod evm_wallet;
 pub mod market_render;
+pub mod campaign;

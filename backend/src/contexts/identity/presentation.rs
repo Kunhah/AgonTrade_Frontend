@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 const AUTH_HANDLER_TIMEOUT: Duration = Duration::from_secs(12);
 
-use crate::audit;
 use crate::affiliate::AffiliateRegisterRequest;
+use crate::audit;
 use crate::auth::{
     self, AuthService, ConfirmationResponse, CurrentUserResponse, CurrentUserUpdateRequest,
     LoginRequest as AuthLoginRequest, PasswordResetConfirmRequest, PasswordResetRequest,
@@ -93,7 +93,10 @@ pub async fn login_handler(
         }
     }
 
-    match auth_service.authenticate(login_req, client_ip.clone()).await {
+    match auth_service
+        .authenticate(login_req, client_ip.clone())
+        .await
+    {
         Ok(resp) => {
             println!(
                 "[auth][login] success identifier={} user_id={} tier={}",
@@ -273,11 +276,8 @@ pub async fn register_handler(
         .get("user-agent")
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string());
-    if let Err(message) = crate::turnstile::verify(
-        payload.cf_turnstile_token.as_deref(),
-        consent_ip.as_deref(),
-    )
-    .await
+    if let Err(message) =
+        crate::turnstile::verify(payload.cf_turnstile_token.as_deref(), consent_ip.as_deref()).await
     {
         println!(
             "[auth][register] failure username={} email={} cause=captcha_failed",

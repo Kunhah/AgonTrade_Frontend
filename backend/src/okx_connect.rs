@@ -14,7 +14,8 @@ pub fn guide(app_name: &str) -> ConnectionGuide {
     ];
     g.enable_permissions = vec![Permission::Read, Permission::SpotTrade];
     g.disable_permissions = vec![Permission::Withdraw];
-    g.ip_whitelist_hint = Some("Recommended — OKX requires the IP allowlist for production API trading.");
+    g.ip_whitelist_hint =
+        Some("Recommended — OKX requires the IP allowlist for production API trading.");
     g.notes = vec![
         "The Passphrase is set by YOU at creation time and cannot be viewed later. Lose it = recreate the key.",
         "Select \"Trade\" as the purpose; \"Read\" alone won't allow order placement.",
@@ -29,6 +30,8 @@ mod tests {
 
     #[test]
     fn requires_passphrase() {
-        assert!(guide("Acme").required_fields.contains(&RequiredField::Passphrase));
+        assert!(guide("Acme")
+            .required_fields
+            .contains(&RequiredField::Passphrase));
     }
 }

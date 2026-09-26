@@ -213,7 +213,11 @@ impl CoinbaseOAuth {
 
     /// Exchange a refresh token for a fresh access token. Coinbase rotates the refresh
     /// token, so persist the new `refresh_token` from the result.
-    pub async fn refresh(&self, http: &reqwest::Client, refresh_token: &str) -> Result<OAuthTokens> {
+    pub async fn refresh(
+        &self,
+        http: &reqwest::Client,
+        refresh_token: &str,
+    ) -> Result<OAuthTokens> {
         let form = [
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh_token),
@@ -367,7 +371,9 @@ mod tests {
         let a = random_token();
         let b = random_token();
         assert_ne!(a, b);
-        assert!(a.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'));
+        assert!(a
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'));
     }
 
     #[test]
@@ -381,9 +387,13 @@ mod tests {
         let session = cfg.begin();
         assert!(session.authorize_url.starts_with(AUTHORIZE_URL));
         assert!(session.authorize_url.contains("code_challenge_method=S256"));
-        assert!(session.authorize_url.contains(&format!("state={}", session.state)));
+        assert!(session
+            .authorize_url
+            .contains(&format!("state={}", session.state)));
         // redirect_uri must be percent-encoded in the query.
-        assert!(session.authorize_url.contains("redirect_uri=https%3A%2F%2F"));
+        assert!(session
+            .authorize_url
+            .contains("redirect_uri=https%3A%2F%2F"));
     }
 
     #[test]
@@ -394,7 +404,10 @@ mod tests {
             expires_at: Utc::now() + Duration::seconds(30),
             scopes: vec![],
         };
-        assert!(almost.is_expired(), "30s-from-now should be within the 60s margin");
+        assert!(
+            almost.is_expired(),
+            "30s-from-now should be within the 60s margin"
+        );
     }
 }
 

@@ -3,13 +3,13 @@
 use axum::http::header::HeaderName;
 use axum::middleware::Next;
 use axum::{
-    Extension, Router,
     body::Body,
     extract::{ConnectInfo, Json, Path, Query},
-    http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
+    http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware,
     response::{Html, IntoResponse, Response},
     routing::{any, delete, get, post, put},
+    Extension, Router,
 };
 use ethers::middleware::SignerMiddleware;
 use ethers::providers::{Http, Middleware, Provider};
@@ -26,10 +26,10 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tower_governor::{
-    GovernorLayer, governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor,
+    governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor, GovernorLayer,
 };
 use tower_http::{
-    compression::CompressionLayer,
+    compression::{predicate::SizeAbove, CompressionLayer, CompressionLevel},
     cors::CorsLayer,
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeaderLayer,
@@ -49,6 +49,7 @@ mod bot_user_sync;
 #[allow(dead_code)]
 // self-contained module; items are used once the Coinbase OAuth route is mounted
 mod coinbase_oauth;
+mod cpu_budget;
 // Exchange "deep-link connect" guides — one file per exchange so each can be lifted
 // into another project on its own (alongside exchange_connect.rs for the shared types).
 mod analytics;
@@ -78,6 +79,7 @@ mod exchange_connect;
 mod exchange_connect_routes;
 mod fastspring_payment;
 mod featured_leaders_service;
+mod free_tools;
 mod grpc;
 #[allow(dead_code)]
 mod kraken_connect;
@@ -568,10 +570,22 @@ fn build_grpc_cors_layer() -> CorsLayer {
         .allow_credentials(true)
 }
 
-#[tokio::main]
-async fn main() {
-    // Enable logging
+/// Runtime sized from the container's CPU quota rather than the host core
+/// count — see `cpu_budget`. `#[tokio::main]` cannot express that, so the
+/// runtime is built by hand and `run` holds what used to be `main`'s body.
+fn main() {
+    // Tracing first, so the runtime builder's sizing decision is logged.
     tracing_subscriber::fmt::init();
+    match cpu_budget::build() {
+        Ok(runtime) => runtime.block_on(run()),
+        Err(err) => {
+            eprintln!("failed to build the Tokio runtime: {err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run() {
     println!("🚀 Starting EpochalQuant Backend Server on 0.0.0.0:5000");
     println!(
         "🔧 env: EPOCHALQUANT_BACKEND_URL={:?}, EPOCHALQUANT_BACKEND_GRPC_URL={:?}",
@@ -850,6 +864,13 @@ async fn main() {
         notification_service
             .clone()
             .run_report_worker(email_service.clone()),
+    );
+    // Free, opt-in market-intelligence briefs and notable-condition alerts for
+    // Telegram and Discord subscribers.
+    tokio::spawn(
+        notification_service
+            .clone()
+            .run_market_intelligence_worker(email_service.clone()),
     );
     // Realized-equity drawdown / risk warnings.
     tokio::spawn(
@@ -1162,6 +1183,19 @@ async fn main() {
             .expect("Failed to create public rate limit config"),
     );
 
+    // Landing-beacon bucket. Generous relative to the other public buckets
+    // (one page load can legitimately fire it on a fast SPA re-mount), but
+    // bounded so a single IP cannot manufacture campaign arrivals.
+    let landing_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(2)
+            .burst_size(10)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
+            .finish()
+            .expect("Failed to create landing beacon rate limit config"),
+    );
+
     // Sensitive auth routes with rate limiting. /refresh is split out into its own bucket
     // (refresh_rate_limit) so background SPA refresh calls can't drain the /login bucket.
     let auth_routes_shared = Router::new()
@@ -1360,6 +1394,10 @@ async fn main() {
             "/marketing-links/{code}/visitors",
             get(marketing_links::admin_link_visitors),
         )
+        .route(
+            "/marketing-links/{code}/timeseries",
+            get(marketing_links::admin_link_timeseries),
+        )
         .route("/affiliate/link", post(affiliate_link_handler))
         .route(
             "/marketplace/strategies",
@@ -1431,6 +1469,16 @@ async fn main() {
         // browser-sent params) and 302s to the campaign target. Not language-
         // prefixed (the `l` segment is outside lang_redirect's app routes).
         .route("/l/{code}", get(marketing_links::redirect_and_track))
+        // Landing beacon for the redirect above: the SPA posts here once the
+        // campaign target has actually rendered, which is what separates a real
+        // page view from a redirect served to a bot. Public and CSRF-exempt
+        // (the `/api/public/` prefix) because the visitor is anonymous, and
+        // rate-limited so it cannot be used to pad a campaign's numbers.
+        .route(
+            "/api/public/marketing-links/landing",
+            post(marketing_links::track_landing)
+                .layer(GovernorLayer::new(landing_rate_limit)),
+        )
         // Rate-limited auth routes
         .nest("/api/auth", auth_routes)
         .route(
@@ -1986,6 +2034,7 @@ async fn main() {
         .nest(ADMIN_API_PREFIX, admin_routes)
         .nest("/api/newsletter", newsletter_routes)
         .nest("/api/freebies", freebies_routes)
+        .nest("/api/free-tools", free_tools::routes())
         .nest("/api/business", business_routes)
         .nest("/api/affiliate", affiliate_routes)
         .nest("/api/reseller", reseller_public_routes)
@@ -2140,7 +2189,28 @@ async fn main() {
         ))
         .layer(cors)
         .layer(middleware::from_fn(csrf_middleware))
-        .layer(CompressionLayer::new())
+        // Dynamic responses only — every static asset under /assets, /static and
+        // the SSG output is served from a pre-built .br/.gz beside it, so none of
+        // them reach this layer.
+        //
+        // Two deviations from the defaults, both about CPU on a 0.30-core budget:
+        //
+        // `Fastest` instead of the default level. gzip's default is tuned for a
+        // file you compress once and serve a million times; this compresses the
+        // same JSON afresh on every request. Level 1 runs several times faster for
+        // roughly a tenth worse ratio, and a tenth of an already-small JSON body is
+        // not a number any client notices — where ratio genuinely matters, the
+        // asset is precompressed ahead of time instead.
+        //
+        // A 1 KiB floor instead of the default 32 bytes. Below about a KiB the
+        // compressed form rarely saves even one network packet, so the deflate
+        // pass on the server and the inflate on the client buy nothing; small
+        // JSON acknowledgements are the bulk of this server's replies.
+        .layer(
+            CompressionLayer::new()
+                .quality(CompressionLevel::Fastest)
+                .compress_when(SizeAbove::new(1024)),
+        )
         // gRPC-Web interception MUST sit outside CompressionLayer so we
         // don't compress binary protobuf, and outside csrf_middleware
         // (which already exempts these paths anyway). It hijacks any
@@ -6981,7 +7051,10 @@ async fn proxy_fund_invoice_detail(
         Err(s) => return s.into_response(),
     };
     match api_client
-        .get_json(&token, &format!("/api/funds/{fund_id}/invoices/{invoice_id}"))
+        .get_json(
+            &token,
+            &format!("/api/funds/{fund_id}/invoices/{invoice_id}"),
+        )
         .await
     {
         Ok(value) => Json(value).into_response(),
@@ -7047,7 +7120,10 @@ async fn proxy_fund_payment_methods(
         Ok(t) => t,
         Err(s) => return s.into_response(),
     };
-    match api_client.get_json(&token, "/api/funds/payment-methods").await {
+    match api_client
+        .get_json(&token, "/api/funds/payment-methods")
+        .await
+    {
         Ok(value) => Json(value).into_response(),
         Err(e) => passthrough_upstream_error("proxy_fund_payment_methods", &e),
     }
@@ -8366,7 +8442,7 @@ fn extract_api_key(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get(axum::http::header::COOKIE)
         .and_then(|value| value.to_str().ok())
@@ -8472,7 +8548,7 @@ fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
-fn cookie_secure() -> bool {
+pub(crate) fn cookie_secure() -> bool {
     if let Ok(value) = std::env::var("COOKIE_SECURE") {
         return matches!(value.to_lowercase().as_str(), "1" | "true" | "yes");
     }

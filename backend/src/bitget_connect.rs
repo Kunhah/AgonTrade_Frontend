@@ -10,7 +10,8 @@ const API_KEY_URL: &str = "https://www.bitget.com/account/newapi";
 const HELP_URL: &str = "https://www.bitget.com/api-doc/common/quick-start";
 
 pub fn guide(app_name: &str) -> ConnectionGuide {
-    let mut g = ConnectionGuide::new("Bitget", "bitget", API_KEY_URL, HELP_URL).with_app_label(app_name);
+    let mut g =
+        ConnectionGuide::new("Bitget", "bitget", API_KEY_URL, HELP_URL).with_app_label(app_name);
     g.required_fields = vec![
         RequiredField::ApiKey,
         RequiredField::Secret,
@@ -38,6 +39,8 @@ mod tests {
 
     #[test]
     fn requires_passphrase() {
-        assert!(guide("Acme").required_fields.contains(&RequiredField::Passphrase));
+        assert!(guide("Acme")
+            .required_fields
+            .contains(&RequiredField::Passphrase));
     }
 }

@@ -172,12 +172,9 @@ impl PayoutsService {
         principal_type: PrincipalType,
         principal_id: &str,
     ) -> Result<BalanceSummary, String> {
-        let lifetime = self
-            .lifetime_cents(principal_type, principal_id)
-            .await?;
-        let (pending_cents, paid_cents) = self
-            .withdrawal_totals(principal_type, principal_id)
-            .await?;
+        let lifetime = self.lifetime_cents(principal_type, principal_id).await?;
+        let (pending_cents, paid_cents) =
+            self.withdrawal_totals(principal_type, principal_id).await?;
         // committed = pending + approved + processing + paid; rejected does not consume balance.
         let committed = pending_cents.saturating_add(paid_cents);
         let available = lifetime.saturating_sub(committed).max(0);
@@ -324,7 +321,9 @@ impl PayoutsService {
         .fetch_all(&self.pool)
         .await
         .unwrap_or_default();
-        rows.into_iter().filter_map(payout_record_from_row).collect()
+        rows.into_iter()
+            .filter_map(payout_record_from_row)
+            .collect()
     }
 
     pub async fn transition_status(
@@ -541,7 +540,9 @@ fn payout_record_from_row(row: sqlx::postgres::PgRow) -> Option<PayoutRequestRec
         principal_type: PrincipalType::parse(&principal_type)?,
         principal_id: row.try_get("principal_id").ok()?,
         amount_cents: row.try_get("amount_cents").ok()?,
-        currency: row.try_get("currency").unwrap_or_else(|_| "usd".to_string()),
+        currency: row
+            .try_get("currency")
+            .unwrap_or_else(|_| "usd".to_string()),
         method: PayoutMethod::parse(&method)?,
         destination,
         status: PayoutStatus::parse(&status)?,

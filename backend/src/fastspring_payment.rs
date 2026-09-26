@@ -272,20 +272,18 @@ impl FastSpringProvider {
             .service
             .client
             .post(format!("{}/sessions", FASTSPRING_API_BASE))
-            .basic_auth(
-                &self.service.api_username,
-                Some(&self.service.api_password),
-            )
+            .basic_auth(&self.service.api_username, Some(&self.service.api_password))
             .json(payload)
             .send()
             .await
-            .map_err(|e| BillingError::upstream(format!("FastSpring session request failed: {e}")))?;
+            .map_err(|e| {
+                BillingError::upstream(format!("FastSpring session request failed: {e}"))
+            })?;
 
         let status = resp.status();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| BillingError::upstream(format!("FastSpring response parse failed: {e}")))?;
+        let body: Value = resp.json().await.map_err(|e| {
+            BillingError::upstream(format!("FastSpring response parse failed: {e}"))
+        })?;
         if !status.is_success() {
             tracing::error!("FastSpring create session failed ({status}): {body}");
             return Err(BillingError::upstream("FastSpring rejected the session"));
@@ -298,14 +296,13 @@ impl FastSpringProvider {
             .service
             .client
             .get(format!("{}/accounts", FASTSPRING_API_BASE))
-            .basic_auth(
-                &self.service.api_username,
-                Some(&self.service.api_password),
-            )
+            .basic_auth(&self.service.api_username, Some(&self.service.api_password))
             .query(&[("email", email)])
             .send()
             .await
-            .map_err(|e| BillingError::upstream(format!("FastSpring account lookup failed: {e}")))?;
+            .map_err(|e| {
+                BillingError::upstream(format!("FastSpring account lookup failed: {e}"))
+            })?;
         let body: Value = lookup
             .json()
             .await
@@ -349,7 +346,10 @@ impl FastSpringProvider {
                     continue;
                 }
             };
-            let event_type = event.get("type").and_then(Value::as_str).unwrap_or_default();
+            let event_type = event
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             // `created` is epoch milliseconds.
             let month = event
                 .get("created")
@@ -473,7 +473,8 @@ fn map_fastspring_event(event_type: &str, data: &Value) -> BillingEvent {
             BillingEvent::SubscriptionActivated(ActivationData {
                 email,
                 tier_number,
-                tier_name: tag(data, "tier_name").unwrap_or_else(|| "EpochalQuant Plan".to_string()),
+                tier_name: tag(data, "tier_name")
+                    .unwrap_or_else(|| "EpochalQuant Plan".to_string()),
                 tier_label: tag(data, "tier_name").unwrap_or_else(|| "Unknown".to_string()),
                 billing_period,
                 amount_total_cents: stored_amount_cents,
@@ -526,10 +527,7 @@ fn map_fastspring_event(event_type: &str, data: &Value) -> BillingEvent {
             let full = data
                 .pointer("/totalReturn")
                 .and_then(Value::as_bool)
-                .or_else(|| {
-                    data.pointer("/full")
-                        .and_then(Value::as_bool)
-                })
+                .or_else(|| data.pointer("/full").and_then(Value::as_bool))
                 .unwrap_or(false);
             BillingEvent::Refunded {
                 email,

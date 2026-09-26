@@ -38,8 +38,12 @@ const SUPPORTED_LIVE_DEMO_SYMBOLS: &[&str] = &[
     "DOGEUSDT",
     "XRPUSDT",
 ];
+/// Pool the landing chart draws its pair from, at random, on every load and
+/// every rotation. All liquid Binance spot pairs, so a one-second chart of any
+/// of them has real movement in it rather than a row of flat dashes.
 const HOME_DEFAULT_BOT_SYMBOLS: &[&str] = &[
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "ADAUSDT", "XRPUSDT",
+    "DOGEUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT", "DOTUSDT", "TRXUSDT",
 ];
 const HOME_BOT_ROTATION_MS: u32 = 25_000;
 const HOME_MARKET_PULSE_COUNT: usize = 18;
@@ -1217,165 +1221,188 @@ pub fn HomePage(lang: Language) -> Element {
         div {
             class: "home-page",
 
-            // Hero
-            section { class: "hero-section gradient-bg reveal-on-scroll",
-                // Shader mount. `eq-fx.js` appends a canvas here and paints the
-                // flow-field preset: a domain-warped noise field the pointer
-                // stirs, sitting between the lattice `.gradient-bg::before`
-                // already draws and the copy. It is decorative, aria-hidden, and
-                // never hit-tested — if the script or WebGL is unavailable the
-                // hero falls back to the gradient it has always had.
-                div { class: "eq-fx-mount", aria_hidden: "true", "data-eq-shader": "flow" }
-                div { class: "container",
-                    div { class: "row align-items-start",
-                        div { class: "col-lg-6 reveal-item",
-                            p { class: "hero-subtitle", { t(language, "home.hero.eyebrow") } }
-                            h1 { class: "hero-title",
-                                { t(language, "home.hero.title") }
-                            }
-                            p { class: "hero-description",
-                                { t(language, "home.hero.subtitle") }
-                            }
-                            div { class: "d-flex flex-wrap gap-3 mb-2 hero-actions",
-                                a { class: "btn btn-primary-custom mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
-                                a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
-                            }
-                            p { class: "hero-cta-note", { t(language, "home.cta.note") } }
-                            div { class: "trust-badges",
-                                p { class: "trust-badges__title", { t(language, "home.trust.title") } }
-                                div { class: "trust-chip-row",
-                                    for (icon, key) in [
-                                        ("flask", "home.trust.chip_test"),
-                                        ("zap", "home.trust.chip_rust"),
-                                        ("lock", "home.trust.chip_security"),
-                                        ("repeat", "home.trust.chip_exchanges"),
-                                    ] {
-                                        div { class: "trust-chip",
-                                            i { class: icon }
-                                            { t(language, key) }
-                                        }
-                                    }
-                                }
-                            }
+            // OPENING — the live chart.
+            //
+            // The page opens on the instrument: a one-second Binance chart for
+            // a randomly picked pair, with copy beside it that says what the
+            // reader is looking at. It is the most persuasive thing on the
+            // page, so it gets the fold; the coin scene that used to open the
+            // page is now the section directly below.
+            section { class: "eq-live-hero reveal-on-scroll", id: "live-desk",
+                div { class: "container eq-live-hero__inner",
+                    div { class: "eq-live-hero__copy reveal-item",
+                        p { class: "hero-subtitle", { t(language, "home.live_hero.eyebrow") } }
+                        h1 { class: "hero-title",
+                            { t(language, "home.live_hero.title") }
                         }
-                        div { class: "col-lg-6 reveal-item",
-                          // Instrument bezel. The live desk used to float as a bare
-                          // rounded card; giving it window chrome and an inset screen
-                          // frames it as a piece of equipment you are looking *into*,
-                          // which is the whole positioning of the product.
-                          div { class: "hero-terminal",
-                            div { class: "hero-terminal__chrome",
-                                span { class: "hero-terminal__dots",
-                                    span {} span {} span {}
-                                }
-                                span { class: "hero-terminal__name", { t(language, "home.hero.terminal") } }
-                                span { class: "hero-terminal__spacer" }
-                                span { class: "hero-terminal__mode",
-                                    span { class: "hero-terminal__led" }
-                                    { t(language, "home.hero.terminal_mode") }
+                        p { class: "hero-description",
+                            { t(language, "home.live_hero.subtitle") }
+                        }
+                        div { class: "d-flex flex-wrap gap-3 mb-2 hero-actions",
+                            a { class: "btn btn-primary-custom mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
+                            a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
+                        }
+                        p { class: "hero-cta-note", { t(language, "home.cta.note") } }
+                        p { class: "eq-live-hero__rotate",
+                            span { class: "hero-terminal__led" }
+                            { t(language, "home.live_hero.rotate") }
+                        }
+                    }
+                    div { class: "eq-live-hero__stage reveal-item",
+                        // Instrument bezel. The live desk used to float as a bare
+                        // rounded card; giving it window chrome and an inset screen
+                        // frames it as a piece of equipment you are looking *into*,
+                        // which is the whole positioning of the product.
+                            div { class: "hero-terminal",
+                              div { class: "hero-terminal__chrome",
+                                  span { class: "hero-terminal__dots",
+                                      span {} span {} span {}
+                                  }
+                                  span { class: "hero-terminal__name", { t(language, "home.hero.terminal") } }
+                                  span { class: "hero-terminal__spacer" }
+                                  span { class: "hero-terminal__mode",
+                                      span { class: "hero-terminal__led" }
+                                      { t(language, "home.hero.terminal_mode") }
+                                  }
+                              }
+                              div { class: "hero-signal-card",
+                                  div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
+                                      div { class: "hero-signal-copy",
+                                          p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", { t(language, "home.hero.live_desk") } }
+                                          h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;", "{live_pair_display.read()}" }
+                                          p { style: "margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;",
+                                              if let Some(bot) = landing_bot.read().clone() {
+                                                  {format!("{} • {} • {}", bot.bot_name, bot.broker_label, bot.mode_label)}
+                                              } else {
+                                                  { t(language, "home.hero.waiting_stream") }
+                                              }
+                                          }
+                                      }
+                                      div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
+                                          span { class: "hero-signal-change", style: "color: var(--accent-green); font-size: 0.78rem; font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.22); padding: 0.32rem 0.62rem; border-radius: 999px;",
+                                              Icon { name: "wave" }
+                                              " "
+                                              {change_label.read().clone()}
+                                          }
+                                          span { style: "color: rgba(245,250,252,0.9); font-size: 0.78rem; font-weight: 700; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 0.32rem 0.62rem; border-radius: 999px;",
+                                              Icon { name: "bot" }
+                                              " "
+                                              {signal_recommendation.clone()}
+                                          }
+                                      }
+                                  }
+                                  div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
+                                      { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.live_feed")) }
+                                      { hero_stat_card(t(language, "home.hero.stat.buy_strength"), buy_strength_detail, t(language, "home.hero.stat.signal_engine")) }
+                                      { hero_stat_card(t(language, "home.hero.stat.sell_strength"), sell_strength_detail, t(language, "home.hero.stat.signal_engine")) }
+                                  }
+                                  div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; height: 420px; contain: layout paint;",
+                                      // Only mount the live chart once the landing bot has resolved into a
+                                      // real data source. Mounting against `DataSource::Mock` (the old
+                                      // `unwrap_or_default()`) rendered a throwaway mock chart first and then
+                                      // re-mounted with the real source once `landing_bot` loaded async — the
+                                      // visible "loads twice" flash. A skeleton keeps the slot stable until the
+                                      // real source exists, so the chart loads exactly once.
+                                      if let Some(source) = hero_chart_source.clone() {
+                                          LiveCandleGraph {
+                                              source,
+                                              height: 292,
+                                              on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
+                                                  if let Some(symbol) = snapshot.symbol.clone() {
+                                                      live_pair_display.set(format_market_symbol(&symbol));
+                                                  }
+                                                  if let Some(change) = snapshot.change_24h {
+                                                      change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
+                                                  } else if let Some(bot) = landing_bot.read().clone() {
+                                                      change_label.set(bot.status_label.clone());
+                                                  }
+                                                  let current_snapshot = bot_snapshot.read().clone();
+                                                  bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
+                                              },
+                                              on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
+                                                  chart_stats.set(stats);
+                                              },
+                                          }
+                                      } else {
+                                          // Not a spinner. Whenever no bot is streaming — backend
+                                          // down, no active bots, first paint — the hero used to
+                                          // sit on an empty "Loading…"/"Waiting" state, which is
+                                          // the worst possible first impression. The pipeline
+                                          // diagram needs no data, so the slot is always full and
+                                          // always on-message; the live chart takes over the
+                                          // moment a real source resolves.
+                                          div { class: "hero-signal-chart__engine",
+                                              ValidationEngine { lang: language, compact: true }
+                                              span { class: "hero-signal-chart__engine-note",
+                                                  { t(language, "home.engine.caption") }
+                                              }
+                                          }
+                                      }
+                                  }
+                                  div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
+                                      if let Some(bot) = landing_bot.read().clone() {
+                                          { hero_fact_block(HeroFact {
+                                              title: t(language, "home.hero.fact.bot"),
+                                              detail: bot.bot_name,
+                                          }) }
+                                          { hero_fact_block(HeroFact {
+                                              title: t(language, "home.hero.fact.trades_pnl"),
+                                              detail: format!("{} trades • {}", bot.total_trades, bot.profit_label),
+                                          }) }
+                                          { hero_fact_block(HeroFact {
+                                              title: t(language, "home.hero.fact.last_trade"),
+                                              detail: last_trade_detail,
+                                          }) }
+                                      } else {
+                                          { hero_fact_block(HeroFact {
+                                              title: t(language, "home.hero.fact.source"),
+                                              detail: t(language, "home.hero.fact.source_detail").to_string(),
+                                          }) }
+                                          { hero_fact_block(HeroFact {
+                                              title: t(language, "home.hero.fact.status"),
+                                              detail: t(language, "home.hero.fact.status_detail").to_string(),
+                                          }) }
+                                      }
+                                  }
+                              }
+                            }
+                    }
+                }
+            }
+
+            // THE CLAIM — the coin scene, moved down from the opening.
+            //
+            // `eq-fx.js` builds the scene inside the empty mount below: four
+            // token discs and a candlestick chip that slide in, then drift on
+            // their own parallax depths. It is decorative and aria-hidden, so
+            // with no JavaScript this section is the headline and the trust
+            // chips on the ground the page already had.
+            section { class: "eq-open eq-open--below reveal-on-scroll",
+                div { class: "eq-scene-mount", aria_hidden: "true", "data-eq-scene": "coins" }
+                div { class: "container eq-open__inner",
+                    div { class: "eq-open__copy reveal-item",
+                        p { class: "hero-subtitle", { t(language, "home.hero.eyebrow") } }
+                        h2 { class: "hero-title",
+                            { t(language, "home.hero.title") }
+                        }
+                        p { class: "hero-description",
+                            { t(language, "home.hero.subtitle") }
+                        }
+                        div { class: "trust-badges",
+                            p { class: "trust-badges__title", { t(language, "home.trust.title") } }
+                            div { class: "trust-chip-row",
+                                for (icon, key) in [
+                                    ("flask", "home.trust.chip_test"),
+                                    ("zap", "home.trust.chip_rust"),
+                                    ("lock", "home.trust.chip_security"),
+                                    ("repeat", "home.trust.chip_exchanges"),
+                                ] {
+                                    div { class: "trust-chip",
+                                        i { class: icon }
+                                        { t(language, key) }
+                                    }
                                 }
                             }
-                            div { class: "hero-signal-card",
-                                div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
-                                    div { class: "hero-signal-copy",
-                                        p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", { t(language, "home.hero.live_desk") } }
-                                        h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;", "{live_pair_display.read()}" }
-                                        p { style: "margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;",
-                                            if let Some(bot) = landing_bot.read().clone() {
-                                                {format!("{} • {} • {}", bot.bot_name, bot.broker_label, bot.mode_label)}
-                                            } else {
-                                                { t(language, "home.hero.waiting_stream") }
-                                            }
-                                        }
-                                    }
-                                    div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
-                                        span { class: "hero-signal-change", style: "color: var(--accent-green); font-size: 0.78rem; font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.22); padding: 0.32rem 0.62rem; border-radius: 999px;",
-                                            Icon { name: "wave" }
-                                            " "
-                                            {change_label.read().clone()}
-                                        }
-                                        span { style: "color: rgba(245,250,252,0.9); font-size: 0.78rem; font-weight: 700; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 0.32rem 0.62rem; border-radius: 999px;",
-                                            Icon { name: "bot" }
-                                            " "
-                                            {signal_recommendation.clone()}
-                                        }
-                                    }
-                                }
-                                div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
-                                    { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.live_feed")) }
-                                    { hero_stat_card(t(language, "home.hero.stat.buy_strength"), buy_strength_detail, t(language, "home.hero.stat.signal_engine")) }
-                                    { hero_stat_card(t(language, "home.hero.stat.sell_strength"), sell_strength_detail, t(language, "home.hero.stat.signal_engine")) }
-                                }
-                                div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; height: 420px; contain: layout paint;",
-                                    // Only mount the live chart once the landing bot has resolved into a
-                                    // real data source. Mounting against `DataSource::Mock` (the old
-                                    // `unwrap_or_default()`) rendered a throwaway mock chart first and then
-                                    // re-mounted with the real source once `landing_bot` loaded async — the
-                                    // visible "loads twice" flash. A skeleton keeps the slot stable until the
-                                    // real source exists, so the chart loads exactly once.
-                                    if let Some(source) = hero_chart_source.clone() {
-                                        LiveCandleGraph {
-                                            source,
-                                            height: 292,
-                                            on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
-                                                if let Some(symbol) = snapshot.symbol.clone() {
-                                                    live_pair_display.set(format_market_symbol(&symbol));
-                                                }
-                                                if let Some(change) = snapshot.change_24h {
-                                                    change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
-                                                } else if let Some(bot) = landing_bot.read().clone() {
-                                                    change_label.set(bot.status_label.clone());
-                                                }
-                                                let current_snapshot = bot_snapshot.read().clone();
-                                                bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
-                                            },
-                                            on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
-                                                chart_stats.set(stats);
-                                            },
-                                        }
-                                    } else {
-                                        // Not a spinner. Whenever no bot is streaming — backend
-                                        // down, no active bots, first paint — the hero used to
-                                        // sit on an empty "Loading…"/"Waiting" state, which is
-                                        // the worst possible first impression. The pipeline
-                                        // diagram needs no data, so the slot is always full and
-                                        // always on-message; the live chart takes over the
-                                        // moment a real source resolves.
-                                        div { class: "hero-signal-chart__engine",
-                                            ValidationEngine { lang: language, compact: true }
-                                            span { class: "hero-signal-chart__engine-note",
-                                                { t(language, "home.engine.caption") }
-                                            }
-                                        }
-                                    }
-                                }
-                                div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
-                                    if let Some(bot) = landing_bot.read().clone() {
-                                        { hero_fact_block(HeroFact {
-                                            title: t(language, "home.hero.fact.bot"),
-                                            detail: bot.bot_name,
-                                        }) }
-                                        { hero_fact_block(HeroFact {
-                                            title: t(language, "home.hero.fact.trades_pnl"),
-                                            detail: format!("{} trades • {}", bot.total_trades, bot.profit_label),
-                                        }) }
-                                        { hero_fact_block(HeroFact {
-                                            title: t(language, "home.hero.fact.last_trade"),
-                                            detail: last_trade_detail,
-                                        }) }
-                                    } else {
-                                        { hero_fact_block(HeroFact {
-                                            title: t(language, "home.hero.fact.source"),
-                                            detail: t(language, "home.hero.fact.source_detail").to_string(),
-                                        }) }
-                                        { hero_fact_block(HeroFact {
-                                            title: t(language, "home.hero.fact.status"),
-                                            detail: t(language, "home.hero.fact.status_detail").to_string(),
-                                        }) }
-                                    }
-                                }
-                            }
-                          }
                         }
                     }
                 }
@@ -2026,9 +2053,6 @@ pub fn HomePage(lang: Language) -> Element {
 
             // CTA
             section { class: "eq-section cta-section reveal-on-scroll eq-band eq-band--glow",
-                // The quiet preset. A single slow band behind closing copy —
-                // anything busier here would compete with the two buttons.
-                div { class: "eq-fx-mount", aria_hidden: "true", "data-eq-shader": "aurora" }
                 div { class: "container",
                     div { class: "eq-cta reveal-item",
                         p { class: "eq-kicker eq-kicker--center", { t(language, "home.cta.kicker") } }
@@ -2696,7 +2720,9 @@ fn build_binance_fallback_context(symbol: &str) -> LandingBotContext {
         auto_started: false,
         status_label: format!("{} • Binance market feed", format_market_symbol(symbol)),
         use_binance_stream: true,
-        binance_interval: "1m".to_string(),
+        // One-second candles, so the opening chart visibly moves while
+        // someone is reading the copy next to it.
+        binance_interval: "1s".to_string(),
     }
 }
 
@@ -2740,38 +2766,13 @@ async fn rotate_landing_bot(
     landing_bot.set(Some(next));
 }
 
+// The landing chart is always the public Binance feed for a random pair. A
+// public copy-trading bot used to take precedence here, which pinned the chart
+// to whatever pair that bot trades and to its one-minute candles.
 #[cfg(target_arch = "wasm32")]
 async fn pick_next_landing_bot(avoid_id: Option<&str>) -> LandingBotContext {
-    if let Some(bot) = pick_different_public_copy_bot(avoid_id).await {
-        return bot;
-    }
     let symbol = pick_fallback_symbol(avoid_id);
     build_binance_fallback_context(symbol)
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn pick_different_public_copy_bot(avoid_id: Option<&str>) -> Option<LandingBotContext> {
-    let sources = fetch_public_copy_sources().await?;
-    let active: Vec<PublicCopySource> = sources
-        .into_iter()
-        .filter(|source| source.is_active && !source.bot_id.trim().is_empty())
-        .collect();
-    if active.is_empty() {
-        return None;
-    }
-    let filtered: Vec<PublicCopySource> = active
-        .iter()
-        .filter(|source| {
-            avoid_id
-                .map(|id| !source.bot_id.eq_ignore_ascii_case(id))
-                .unwrap_or(true)
-        })
-        .cloned()
-        .collect();
-    let pool = if filtered.is_empty() { active } else { filtered };
-    let index = (Math::random() * pool.len() as f64).floor() as usize;
-    pool.get(index.min(pool.len() - 1))
-        .map(build_public_copy_source_context)
 }
 
 #[cfg(target_arch = "wasm32")]

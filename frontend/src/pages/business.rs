@@ -99,13 +99,7 @@ pub fn BusinessPage(lang: Language) -> Element {
         // two `main` landmarks. This keeps the layout, drops the duplicate role.
         div { class: "biz-landing",
             section { class: "biz-hero reveal-on-scroll", aria_labelledby: "biz-hero-title",
-                // The hero wash doubles as the shader mount. `eq-fx.js` appends a
-                // canvas inside it and paints the liquidity-ladder preset — asks
-                // above the mid line in gold, bids below in mint, with a ripple
-                // that follows the pointer. The element keeps its own gradient,
-                // so with no WebGL (or no JS at all) the hero is exactly the hero
-                // it was before.
-                div { class: "biz-hero-bg", aria_hidden: "true", "data-eq-shader": "depth" }
+                div { class: "biz-hero-bg", aria_hidden: "true" }
                 div { class: "container biz-hero-grid",
                     div { class: "biz-hero-copy biz-reveal",
                         span { class: "biz-badge", { t(language, "business.badge") } }
@@ -316,8 +310,7 @@ pub fn BusinessPage(lang: Language) -> Element {
             // today; the footnote states plainly what the validated set is and
             // is not, because overselling it here is exactly the failure mode
             // the platform's research standard exists to avoid.
-            section { class: "biz-section biz-band biz-funds eq-fx-host reveal-on-scroll", aria_labelledby: "biz-funds-title",
-                div { class: "eq-fx-mount", aria_hidden: "true", "data-eq-shader": "aurora" }
+            section { class: "biz-section biz-band biz-funds reveal-on-scroll", aria_labelledby: "biz-funds-title",
                 div { class: "container",
                     h2 { id: "biz-funds-title", class: "biz-section-title", { t(language, "business.funds.title") } }
                     p { class: "biz-section-lede", { t(language, "business.funds.lede") } }
@@ -559,7 +552,6 @@ pub fn BusinessPage(lang: Language) -> Element {
             }
 
             section { class: "biz-cta reveal-on-scroll", aria_labelledby: "biz-cta-title",
-                div { class: "eq-fx-mount", aria_hidden: "true", "data-eq-shader": "aurora" }
                 div { class: "container biz-cta-inner",
                     div { class: "biz-cta-copy",
                         h2 { id: "biz-cta-title", { t(language, "business.cta.title") } }

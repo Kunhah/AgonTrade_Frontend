@@ -55,7 +55,9 @@ pub async fn connect_guide_handler(
 ) -> Result<Json<Value>, StatusCode> {
     let _token = extract_auth_token(&headers)?;
     let guide = guide_for(&slug).ok_or(StatusCode::NOT_FOUND)?;
-    Ok(Json(serde_json::to_value(guide).expect("ConnectionGuide is always serializable")))
+    Ok(Json(
+        serde_json::to_value(guide).expect("ConnectionGuide is always serializable"),
+    ))
 }
 
 #[cfg(test)]
@@ -82,8 +84,10 @@ mod tests {
         ] {
             let g = guide_for(slug).unwrap_or_else(|| panic!("slug {slug} did not resolve"));
             assert_eq!(g.slug, slug, "slug round-trip mismatch for {slug}");
-            assert!(g.deep_link.starts_with("http") || g.deep_link.starts_with('/'),
-                "deep_link should be a URL or backend path for {slug}");
+            assert!(
+                g.deep_link.starts_with("http") || g.deep_link.starts_with('/'),
+                "deep_link should be a URL or backend path for {slug}"
+            );
         }
     }
 
@@ -95,11 +99,19 @@ mod tests {
 
     #[test]
     fn manual_key_exchanges_disable_withdraw() {
-        for slug in ["binance", "kraken", "kucoin", "okx", "bybit", "mexc", "bitget"] {
+        for slug in [
+            "binance", "kraken", "kucoin", "okx", "bybit", "mexc", "bitget",
+        ] {
             let g = guide_for(slug).unwrap();
-            assert_eq!(g.flow, ConnectFlow::ManualKey, "{slug} should be manual-key");
-            assert!(g.disable_permissions.contains(&Permission::Withdraw),
-                "{slug} must explicitly disable Withdraw");
+            assert_eq!(
+                g.flow,
+                ConnectFlow::ManualKey,
+                "{slug} should be manual-key"
+            );
+            assert!(
+                g.disable_permissions.contains(&Permission::Withdraw),
+                "{slug} must explicitly disable Withdraw"
+            );
         }
     }
 
@@ -113,9 +125,15 @@ mod tests {
         // Locks in the wire spelling — bare snake_case would produce "o_auth".
         let coinbase = guide_for("coinbase").unwrap();
         let cb_json = serde_json::to_value(&coinbase).unwrap();
-        assert_eq!(cb_json["flow"], "oauth", "OAuth wire format must be \"oauth\", not \"o_auth\"");
+        assert_eq!(
+            cb_json["flow"], "oauth",
+            "OAuth wire format must be \"oauth\", not \"o_auth\""
+        );
         assert_eq!(json["slug"], "binance");
-        assert_eq!(json["required_fields"], serde_json::json!(["api_key", "secret"]));
+        assert_eq!(
+            json["required_fields"],
+            serde_json::json!(["api_key", "secret"])
+        );
         assert!(json["enable_permissions"]
             .as_array()
             .unwrap()
@@ -130,7 +148,13 @@ mod tests {
     fn coinbase_is_oauth_and_points_at_backend_route() {
         let g = guide_for("coinbase").unwrap();
         assert_eq!(g.flow, ConnectFlow::OAuth);
-        assert!(g.deep_link.starts_with('/'), "OAuth deep_link should be a backend route");
-        assert!(g.required_fields.is_empty(), "OAuth flow has nothing for the user to paste");
+        assert!(
+            g.deep_link.starts_with('/'),
+            "OAuth deep_link should be a backend route"
+        );
+        assert!(
+            g.required_fields.is_empty(),
+            "OAuth flow has nothing for the user to paste"
+        );
     }
 }

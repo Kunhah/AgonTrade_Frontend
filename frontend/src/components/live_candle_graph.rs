@@ -832,6 +832,7 @@ fn binance_interval_to_kraken(interval: &str) -> i64 {
 #[cfg(target_arch = "wasm32")]
 fn binance_interval_to_secs(interval: &str) -> u64 {
     match interval {
+        "1s" => 1,
         "1m" => 60,
         "3m" => 180,
         "5m" => 300,
@@ -914,6 +915,7 @@ async fn fetch_binance_klines(
         .await
         .map_err(|e| format!("{e:?}"))?;
     let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    let interval_secs = binance_interval_to_secs(interval);
     let mut out = Vec::new();
     if let Some(rows) = value.as_array() {
         for row in rows.iter() {
@@ -926,7 +928,7 @@ async fn fetch_binance_klines(
                     let close = cols[4].as_str().unwrap_or("0").parse().unwrap_or(0.0);
                     let volume = cols[5].as_str().unwrap_or("0").parse().unwrap_or(0.0);
                     out.push(Candle {
-                        time: format_timestamp(open_time),
+                        time: format_candle_time(open_time, interval_secs),
                         open,
                         high,
                         low,
@@ -1163,6 +1165,7 @@ fn create_binance_ws(
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
 
     let on_message_symbol = symbol.clone();
+    let interval_secs = binance_interval_to_secs(&interval);
     let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
         if let Some(txt) = extract_text_from_message(&e) {
             if let Ok(event) = serde_json::from_str::<BinanceKlineEvent>(&txt) {
@@ -1170,7 +1173,7 @@ fn create_binance_ws(
                 let price: f64 = k.close.parse().unwrap_or(0.0);
                 let volume: f64 = k.volume.parse().unwrap_or(0.0);
                 let new_candle = Candle {
-                    time: format_timestamp(k.open_time),
+                    time: format_candle_time(k.open_time, interval_secs),
                     open: k.open.parse().unwrap_or(0.0),
                     high: k.high.parse().unwrap_or(0.0),
                     low: k.low.parse().unwrap_or(0.0),
@@ -1180,15 +1183,18 @@ fn create_binance_ws(
 
                 let mut current = candles.read().clone();
 
-                if k.is_closed {
-                    current.push(new_candle);
-                    if current.len() > max_candles {
-                        current.remove(0);
+                // Upsert on the candle's open time. Keying on `is_closed`
+                // pushed the closing update of a candle as a second copy of
+                // it, and a `1s` stream closes a candle on nearly every
+                // message, so the chart would have filled with duplicates.
+                match current.last_mut() {
+                    Some(last) if last.time == new_candle.time => *last = new_candle,
+                    _ => {
+                        current.push(new_candle);
+                        if current.len() > max_candles {
+                            current.remove(0);
+                        }
                     }
-                } else if let Some(last) = current.last_mut() {
-                    *last = new_candle;
-                } else {
-                    current.push(new_candle);
                 }
 
                 candles.set(current);
@@ -1439,7 +1445,7 @@ fn upsert_tick_candle(
 ) {
     let now_ms = js_sys::Date::now() as i64;
     let bucket = (now_ms / (interval_secs as i64 * 1000)) * (interval_secs as i64 * 1000);
-    let bucket_label = format_timestamp(bucket);
+    let bucket_label = format_candle_time(bucket, interval_secs);
     let mut current = candles.read().clone();
 
     if let Some(last) = current.last_mut() {
@@ -1825,6 +1831,20 @@ fn format_timestamp(ms: i64) -> String {
     let hours = date.get_utc_hours();
     let mins = date.get_utc_minutes();
     format!("{year:04}-{month:02}-{day:02} {hours:02}:{mins:02}")
+}
+
+/// Candle label for an interval. Sub-minute candles get seconds appended
+/// ("YYYY-MM-DD HH:MM:SS"): at minute resolution every candle inside the same
+/// minute would share one label, which both repeats the axis text and makes
+/// the time-keyed upserts merge a whole minute into a single candle.
+#[cfg(target_arch = "wasm32")]
+fn format_candle_time(ms: i64, interval_secs: u64) -> String {
+    let base = format_timestamp(ms);
+    if interval_secs >= 60 {
+        return base;
+    }
+    let secs = js_sys::Date::new(&JsValue::from_f64(ms as f64)).get_utc_seconds();
+    format!("{base}:{secs:02}")
 }
 
 #[cfg(not(target_arch = "wasm32"))]

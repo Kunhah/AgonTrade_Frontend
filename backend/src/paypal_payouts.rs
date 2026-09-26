@@ -114,8 +114,8 @@ impl PayPalPayoutsService {
         if !status.is_success() {
             return Err(format!("PayPal token error ({status}): {body}"));
         }
-        let parsed: TokenResponse = serde_json::from_str(&body)
-            .map_err(|e| format!("PayPal token parse failed: {e}"))?;
+        let parsed: TokenResponse =
+            serde_json::from_str(&body).map_err(|e| format!("PayPal token parse failed: {e}"))?;
         Ok(parsed.access_token)
     }
 
@@ -168,8 +168,8 @@ impl PayPalPayoutsService {
         if !status.is_success() {
             return Err(format!("PayPal payout error ({status}): {body}"));
         }
-        let json: Value = serde_json::from_str(&body)
-            .map_err(|e| format!("PayPal payout parse failed: {e}"))?;
+        let json: Value =
+            serde_json::from_str(&body).map_err(|e| format!("PayPal payout parse failed: {e}"))?;
         let header = &json["batch_header"];
         let batch_id = header["payout_batch_id"]
             .as_str()
@@ -203,8 +203,8 @@ impl PayPalPayoutsService {
         if !status.is_success() {
             return Err(format!("PayPal status error ({status}): {body}"));
         }
-        let json: Value = serde_json::from_str(&body)
-            .map_err(|e| format!("PayPal status parse failed: {e}"))?;
+        let json: Value =
+            serde_json::from_str(&body).map_err(|e| format!("PayPal status parse failed: {e}"))?;
         let batch_status = json["batch_header"]["batch_status"]
             .as_str()
             .unwrap_or("UNKNOWN")

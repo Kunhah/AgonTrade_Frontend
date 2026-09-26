@@ -234,6 +234,16 @@ struct MarketingLink {
     top_referrer: Option<String>,
     #[serde(default)]
     last_click_ms: Option<i64>,
+    #[serde(default)]
+    landing_count: i64,
+    #[serde(default)]
+    unique_landings: i64,
+    #[serde(default)]
+    landings_7d: i64,
+    #[serde(default)]
+    landings_30d: i64,
+    #[serde(default)]
+    last_landing_ms: Option<i64>,
     signup_count: i64,
     #[serde(default)]
     signups_7d: i64,
@@ -246,8 +256,37 @@ struct MarketingLink {
     #[serde(default)]
     unique_rate: f64,
     conversion_rate: f64,
+    #[serde(default)]
+    landing_rate: f64,
+    #[serde(default)]
+    drop_off_rate: f64,
+    #[serde(default)]
+    visitor_conversion_rate: f64,
+    #[serde(default)]
+    click_to_paid_rate: f64,
+    #[serde(default)]
+    mrr_cents: i64,
+    #[serde(default)]
+    arr_cents: i64,
+    #[serde(default)]
+    revenue_per_click_cents: i64,
+    #[serde(default)]
+    funnel: Vec<MlFunnelStep>,
     tier_breakdown: Vec<MlTierCount>,
     created_at_ms: i64,
+}
+
+/// One step of a link's (or channel's) acquisition funnel. `step_rate` is the
+/// conversion from the previous step, `overall_rate` from the first.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlFunnelStep {
+    key: String,
+    label: String,
+    count: i64,
+    #[serde(default)]
+    step_rate: f64,
+    #[serde(default)]
+    overall_rate: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
@@ -255,8 +294,14 @@ struct MlOriginSummary {
     origin: String,
     link_count: i64,
     click_count: i64,
+    #[serde(default)]
+    landing_count: i64,
     signup_count: i64,
     subscription_count: i64,
+    #[serde(default)]
+    mrr_cents: i64,
+    #[serde(default)]
+    funnel: Vec<MlFunnelStep>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
@@ -265,6 +310,10 @@ struct MlChannelEntry {
     label: String,
     signup_count: i64,
     subscription_count: i64,
+    #[serde(default)]
+    conversion_rate: f64,
+    #[serde(default)]
+    mrr_cents: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
@@ -273,6 +322,14 @@ struct MlChannelSummary {
     label: String,
     signup_count: i64,
     subscription_count: i64,
+    #[serde(default)]
+    click_count: i64,
+    #[serde(default)]
+    landing_count: i64,
+    #[serde(default)]
+    mrr_cents: i64,
+    #[serde(default)]
+    conversion_rate: f64,
     tier_breakdown: Vec<MlTierCount>,
     entries: Vec<MlChannelEntry>,
 }
@@ -282,6 +339,71 @@ struct MlOverview {
     links: Vec<MarketingLink>,
     origins: Vec<MlOriginSummary>,
     channels: Vec<MlChannelSummary>,
+    #[serde(default)]
+    totals: MlTotals,
+}
+
+/// Account-wide rollup across every tracked link.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlTotals {
+    #[serde(default)]
+    link_count: i64,
+    #[serde(default)]
+    active_link_count: i64,
+    #[serde(default)]
+    click_count: i64,
+    #[serde(default)]
+    unique_visitors: i64,
+    #[serde(default)]
+    landing_count: i64,
+    #[serde(default)]
+    unique_landings: i64,
+    #[serde(default)]
+    signup_count: i64,
+    #[serde(default)]
+    subscription_count: i64,
+    #[serde(default)]
+    mrr_cents: i64,
+    #[serde(default)]
+    arr_cents: i64,
+    #[serde(default)]
+    landing_rate: f64,
+    #[serde(default)]
+    visitor_conversion_rate: f64,
+    #[serde(default)]
+    conversion_rate: f64,
+    #[serde(default)]
+    click_to_paid_rate: f64,
+    #[serde(default)]
+    funnel: Vec<MlFunnelStep>,
+    #[serde(default)]
+    tier_breakdown: Vec<MlTierCount>,
+}
+
+/// One calendar day of a link's funnel, for the per-link trend chart.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlDailyPoint {
+    day: String,
+    #[serde(default)]
+    day_ms: i64,
+    #[serde(default)]
+    clicks: i64,
+    #[serde(default)]
+    unique_visitors: i64,
+    #[serde(default)]
+    landings: i64,
+    #[serde(default)]
+    signups: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlTimeseries {
+    code: String,
+    name: String,
+    #[serde(default)]
+    days: i64,
+    #[serde(default)]
+    points: Vec<MlDailyPoint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
@@ -1035,6 +1157,12 @@ pub fn VaultPage(lang: Language) -> Element {
     // code of the link whose attributed visitors are expanded inline
     let ml_visitors_for = use_signal(|| Option::<String>::None);
     let ml_visitors = use_signal(|| Vec::<MlVisitor>::new());
+    // code of the link whose daily trend is expanded inline, plus its series.
+    // Fetched on demand rather than with the overview: one series per link
+    // would make the panel's first paint wait on a query per campaign.
+    let ml_trend_for = use_signal(|| Option::<String>::None);
+    let ml_trend = use_signal(MlTimeseries::default);
+    let mut ml_trend_days = use_signal(|| 30_i64);
 
     let credentials = use_signal(|| Vec::<CredentialRow>::new());
     let credential_status = use_signal(|| Option::<String>::None);
@@ -6973,7 +7101,7 @@ pub fn VaultPage(lang: Language) -> Element {
             div { class: "card vault-section-card", id: "marketing_links", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Marketing links" }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
-                    "Generate trackable campaign links, see who clicks and signs up, and which tier they convert to. Links are grouped by origin (Google Ads, Facebook, Twitter, …) and rolled up alongside the affiliate and reseller programs."
+                    "Generate trackable campaign links and follow the whole funnel per link: clicks served, people whose browser actually reached the page, signups attributed to the link, and how many of those are paying — with the drop-off at each step, MRR per link and a daily trend. Links are grouped by origin (Google Ads, Facebook, Twitter, …) and rolled up alongside the affiliate and reseller programs."
                 }
                 if let Some(err) = ml_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
@@ -7063,6 +7191,125 @@ pub fn VaultPage(lang: Language) -> Element {
                     }
                 }
 
+                // Account-wide funnel. The headline question this panel answers
+                // is "of the people who reached the page, how many converted",
+                // so the aggregate funnel and its rates lead, before any
+                // per-channel or per-link detail.
+                {
+                    let totals = ml_overview.read().totals.clone();
+                    if totals.click_count == 0 && totals.signup_count == 0 {
+                        rsx! {}
+                    } else {
+                        let stages: Vec<FunnelStage> = totals
+                            .funnel
+                            .iter()
+                            .map(|step| FunnelStage {
+                                label: step.label.clone(),
+                                value: step.count as f64,
+                            })
+                            .collect();
+                        rsx! {
+                            div { style: "margin-bottom: 1rem;",
+                                div { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;",
+                                    "Funnel — all tracked links"
+                                }
+                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.75rem; align-items: start;",
+                                    FunnelSvg {
+                                        stages: stages,
+                                        title: Some("Clicks → page → signup → paid".to_string()),
+                                        height: Some(210),
+                                    }
+                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.6rem;",
+                                        {[
+                                            ("Clicks".to_string(), totals.click_count.to_string(), format!("{} unique", totals.unique_visitors)),
+                                            ("Reached page".to_string(), totals.landing_count.to_string(), format!("{} of clicks", format_ratio_pct(totals.landing_rate))),
+                                            ("People reached".to_string(), totals.unique_landings.to_string(), "distinct browsers".to_string()),
+                                            ("Signups".to_string(), totals.signup_count.to_string(), format!("{} of people reached", format_ratio_pct(totals.visitor_conversion_rate))),
+                                            ("Paid".to_string(), totals.subscription_count.to_string(), format!("{} of signups", format_ratio_pct(totals.conversion_rate))),
+                                            ("Click → paid".to_string(), format_ratio_pct(totals.click_to_paid_rate), "end-to-end".to_string()),
+                                            ("MRR".to_string(), format_cents_compact(totals.mrr_cents), format!("{} ARR", format_cents_compact(totals.arr_cents))),
+                                            ("Links".to_string(), totals.link_count.to_string(), format!("{} active", totals.active_link_count)),
+                                        ].iter().cloned().map(|(label, value, hint)| rsx! {
+                                            div { style: "border: 1px solid var(--border-color); border-radius: 10px; padding: 0.55rem 0.65rem;",
+                                                div { style: "color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em;", "{label}" }
+                                                div { style: "color: var(--text-light); font-weight: 800; font-size: 1.15rem; line-height: 1.2;", "{value}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.7rem;", "{hint}" }
+                                            }
+                                        })}
+                                    }
+                                }
+                                // Landings are only recorded once the visitor's
+                                // browser runs our beacon. Saying so explicitly
+                                // stops the gap from reading as lost traffic on
+                                // links that predate the beacon.
+                                if totals.landing_count == 0 && totals.click_count > 0 {
+                                    p { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0.5rem 0 0;",
+                                        "No page arrivals recorded yet. Arrivals are counted when a visitor's browser renders the campaign target, so only clicks from now on will appear here; conversion falls back to clicks until then."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Per-origin rollup: which acquisition channel the spend should
+                // move to. Same four-step funnel, summed over that origin's links.
+                if !ml_overview.read().origins.is_empty() {
+                    div { style: "margin-bottom: 1rem;",
+                        div { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;", "By origin" }
+                        div { style: "overflow-x: auto;",
+                            table { class: "table", style: "width: 100%; color: var(--text-light); font-size: 0.82rem;",
+                                thead {
+                                    tr {
+                                        th { "Origin" }
+                                        th { style: "text-align: right;", "Links" }
+                                        th { style: "text-align: right;", "Clicks" }
+                                        th { style: "text-align: right;", "Reached page" }
+                                        th { style: "text-align: right;", "Signups" }
+                                        th { style: "text-align: right;", "Paid" }
+                                        th { style: "text-align: right;", "Page → signup" }
+                                        th { style: "text-align: right;", "Click → paid" }
+                                        th { style: "text-align: right;", "MRR" }
+                                    }
+                                }
+                                tbody {
+                                    {ml_overview.read().origins.iter().cloned().map(|origin| {
+                                        // Prefer arrivals as the denominator, and
+                                        // fall back to clicks so an origin whose
+                                        // links predate the beacon still shows a
+                                        // rate instead of a bare dash.
+                                        let page_to_signup = if origin.landing_count > 0 {
+                                            format_ratio_pct(origin.signup_count as f64 / origin.landing_count as f64)
+                                        } else if origin.click_count > 0 {
+                                            format_ratio_pct(origin.signup_count as f64 / origin.click_count as f64)
+                                        } else {
+                                            "—".to_string()
+                                        };
+                                        let click_to_paid = if origin.click_count > 0 {
+                                            format_ratio_pct(origin.subscription_count as f64 / origin.click_count as f64)
+                                        } else {
+                                            "—".to_string()
+                                        };
+                                        rsx! {
+                                            tr {
+                                                td { "{origin.origin}" }
+                                                td { style: "text-align: right;", "{origin.link_count}" }
+                                                td { style: "text-align: right;", "{origin.click_count}" }
+                                                td { style: "text-align: right;", "{origin.landing_count}" }
+                                                td { style: "text-align: right;", "{origin.signup_count}" }
+                                                td { style: "text-align: right;", "{origin.subscription_count}" }
+                                                td { style: "text-align: right;", "{page_to_signup}" }
+                                                td { style: "text-align: right;", "{click_to_paid}" }
+                                                td { style: "text-align: right;", {format_cents_compact(origin.mrr_cents)} }
+                                            }
+                                        }
+                                    })}
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Channel rollup: marketing links + affiliates + resellers
                 if !ml_overview.read().channels.is_empty() {
                     div { style: "margin-bottom: 1rem;",
@@ -7082,11 +7329,25 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem;",
                             {ml_overview.read().channels.iter().cloned().map(|ch| {
-                                let conv = if ch.signup_count > 0 { ch.subscription_count as f64 / ch.signup_count as f64 * 100.0 } else { 0.0 };
                                 rsx! {
                                     div { style: "border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
                                         div { style: "color: var(--text-light); font-weight: 700;", "{ch.label}" }
-                                        div { style: "display: flex; gap: 1.25rem; margin: 0.4rem 0;",
+                                        div { style: "display: flex; flex-wrap: wrap; gap: 1.25rem; margin: 0.4rem 0;",
+                                            // Clicks and arrivals only exist for
+                                            // tracked links; the affiliate and
+                                            // reseller programs have no click log,
+                                            // so their cards start at signups
+                                            // rather than showing a misleading 0.
+                                            if ch.click_count > 0 {
+                                                div {
+                                                    div { style: "color: var(--text-muted); font-size: 0.75rem;", "Clicks" }
+                                                    div { style: "color: var(--text-light); font-weight: 700;", "{ch.click_count}" }
+                                                }
+                                                div {
+                                                    div { style: "color: var(--text-muted); font-size: 0.75rem;", "Reached" }
+                                                    div { style: "color: var(--text-light); font-weight: 700;", "{ch.landing_count}" }
+                                                }
+                                            }
                                             div {
                                                 div { style: "color: var(--text-muted); font-size: 0.75rem;", "Signups" }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{ch.signup_count}" }
@@ -7097,7 +7358,11 @@ pub fn VaultPage(lang: Language) -> Element {
                                             }
                                             div {
                                                 div { style: "color: var(--text-muted); font-size: 0.75rem;", "Conv." }
-                                                div { style: "color: var(--text-light); font-weight: 700;", {format!("{conv:.1}%")} }
+                                                div { style: "color: var(--text-light); font-weight: 700;", {format_ratio_pct(ch.conversion_rate)} }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "MRR" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", {format_cents_compact(ch.mrr_cents)} }
                                             }
                                         }
                                         if !ch.tier_breakdown.is_empty() {
@@ -7108,7 +7373,16 @@ pub fn VaultPage(lang: Language) -> Element {
                                             }
                                         }
                                         {ch.entries.iter().take(5).cloned().map(|e| rsx! {
-                                            div { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} — {} signups, {} subs", e.label, e.signup_count, e.subscription_count)} }
+                                            div { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                                {format!(
+                                                    "{} — {} signups, {} paid ({}), {} MRR",
+                                                    e.label,
+                                                    e.signup_count,
+                                                    e.subscription_count,
+                                                    format_ratio_pct(e.conversion_rate),
+                                                    format_cents_compact(e.mrr_cents),
+                                                )}
+                                            }
                                         })}
                                     }
                                 }
@@ -7141,7 +7415,12 @@ pub fn VaultPage(lang: Language) -> Element {
                             let signup_pct = format!("{:.1}%", link.signup_rate * 100.0);
                             let conv_pct = format!("{:.1}%", link.conversion_rate * 100.0);
                             let unique_pct = format!("{:.0}%", link.unique_rate * 100.0);
+                            let landing_pct = format_ratio_pct(link.landing_rate);
+                            let page_conv_pct = format_ratio_pct(link.visitor_conversion_rate);
+                            let click_paid_pct = format_ratio_pct(link.click_to_paid_rate);
+                            let drop_off_pct = format_ratio_pct(link.drop_off_rate);
                             let last_click = format_relative_millis(language, link.last_click_ms);
+                            let last_landing = format_relative_millis(language, link.last_landing_ms);
                             let last_signup = format_relative_millis(language, link.last_signup_ms);
                             let created_rel = format_relative_millis(language, Some(link.created_at_ms));
                             let device_split = format!(
@@ -7156,8 +7435,18 @@ pub fn VaultPage(lang: Language) -> Element {
                                 .map(|t| (t.tier_name.clone(), t.count))
                                 .collect();
                             let code_for_visitors = link.code.clone();
+                            let code_for_trend = link.code.clone();
                             let id_for_delete = link.id.clone();
                             let is_open = ml_visitors_for.read().as_deref() == Some(link.code.as_str());
+                            let trend_open = ml_trend_for.read().as_deref() == Some(link.code.as_str());
+                            let funnel_stages: Vec<FunnelStage> = link
+                                .funnel
+                                .iter()
+                                .map(|step| FunnelStage {
+                                    label: step.label.clone(),
+                                    value: step.count as f64,
+                                })
+                                .collect();
                             let medium_campaign = match (&link.medium, &link.campaign) {
                                 (Some(m), Some(c)) => format!(" · {m}/{c}"),
                                 (Some(m), None) => format!(" · {m}"),
@@ -7193,6 +7482,16 @@ pub fn VaultPage(lang: Language) -> Element {
                                                 div { style: "color: var(--text-muted); font-size: 0.68rem;", "30d {link.clicks_30d}" }
                                             }
                                             div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Reached page" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{link.landing_count}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "{landing_pct} of clicks" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "People reached" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{link.unique_landings}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "7d {link.landings_7d} · 30d {link.landings_30d}" }
+                                            }
+                                            div {
                                                 div { style: "color: var(--text-muted); font-size: 0.75rem;", "Signups" }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{link.signup_count}" }
                                                 div { style: "color: var(--text-muted); font-size: 0.68rem;", "7d {link.signups_7d} · 30d {link.signups_30d}" }
@@ -7208,6 +7507,24 @@ pub fn VaultPage(lang: Language) -> Element {
                                             div {
                                                 div { style: "color: var(--text-muted); font-size: 0.75rem;", "Conv. %" }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{conv_pct}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "of signups" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Page → signup" }
+                                                div { style: "color: #60a5fa; font-weight: 700;", "{page_conv_pct}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "of people reached" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Click → paid" }
+                                                div { style: "color: #4ade80; font-weight: 700;", "{click_paid_pct}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "end-to-end" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "MRR" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", {format_cents_compact(link.mrr_cents)} }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;",
+                                                    {format!("{} / click", format_money(link.revenue_per_click_cents as f64 / 100.0))}
+                                                }
                                             }
                                         }
                                         div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
@@ -7235,6 +7552,32 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     }
                                                 },
                                                 if is_open { "Hide visitors" } else { "Visitors" }
+                                            }
+                                            button {
+                                                class: "btn btn-outline-custom btn-sm",
+                                                onclick: move |_| {
+                                                    let code = code_for_trend.clone();
+                                                    let mut ml_trend = ml_trend;
+                                                    let mut ml_trend_for = ml_trend_for;
+                                                    let mut ml_error = ml_error;
+                                                    let days = *ml_trend_days.read();
+                                                    if ml_trend_for.read().as_deref() == Some(code.as_str()) {
+                                                        ml_trend_for.set(None);
+                                                        ml_trend.set(MlTimeseries::default());
+                                                    } else {
+                                                        #[cfg(target_arch = "wasm32")]
+                                                        spawn_local(async move {
+                                                            match fetch_link_timeseries(code.clone(), days).await {
+                                                                Ok(series) => {
+                                                                    ml_trend.set(series);
+                                                                    ml_trend_for.set(Some(code));
+                                                                }
+                                                                Err(err) => ml_error.set(Some(err)),
+                                                            }
+                                                        });
+                                                    }
+                                                },
+                                                if trend_open { "Hide trend" } else { "Trend" }
                                             }
                                             button {
                                                 class: "btn btn-outline-danger btn-sm",
@@ -7272,10 +7615,113 @@ pub fn VaultPage(lang: Language) -> Element {
                                     }
                                     div { style: "margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; color: var(--text-muted); font-size: 0.78rem;",
                                         span { "Last click: " span { style: "color: var(--text-light);", "{last_click}" } }
+                                        span { "Last page view: " span { style: "color: var(--text-light);", "{last_landing}" } }
                                         span { "Last signup: " span { style: "color: var(--text-light);", "{last_signup}" } }
                                         span { "Devices: " span { style: "color: var(--text-light);", "{device_split}" } }
                                         span { "Top referrer: " span { style: "color: var(--text-light);", "{top_ref}" } }
                                         span { "Created: " span { style: "color: var(--text-light);", "{created_rel}" } }
+                                        if link.landing_count > 0 {
+                                            span { "Lost before page: " span { style: "color: #fbbf24;", "{drop_off_pct}" } }
+                                        }
+                                    }
+                                    // Per-link funnel: the same four steps as the
+                                    // account rollup, so a weak campaign can be
+                                    // read against the average at a glance.
+                                    if link.click_count > 0 || link.signup_count > 0 {
+                                        div { style: "margin-top: 0.6rem;",
+                                            FunnelSvg {
+                                                stages: funnel_stages,
+                                                title: Some(format!("{} — funnel", link.name)),
+                                                height: Some(190),
+                                            }
+                                        }
+                                    }
+                                    // Daily trend, loaded on demand by the Trend
+                                    // button above.
+                                    if trend_open {
+                                        {
+                                            let series = ml_trend.read().clone();
+                                            // Index on the x axis rather than the
+                                            // epoch: the spine is contiguous days,
+                                            // so positions are already even and the
+                                            // chart needs no date scale.
+                                            let click_points: Vec<(f64, f64)> = series
+                                                .points
+                                                .iter()
+                                                .enumerate()
+                                                .map(|(i, pt)| (i as f64, pt.clicks as f64))
+                                                .collect();
+                                            let landing_points: Vec<(f64, f64)> = series
+                                                .points
+                                                .iter()
+                                                .enumerate()
+                                                .map(|(i, pt)| (i as f64, pt.landings as f64))
+                                                .collect();
+                                            let signup_points: Vec<(f64, f64)> = series
+                                                .points
+                                                .iter()
+                                                .enumerate()
+                                                .map(|(i, pt)| (i as f64, pt.signups as f64))
+                                                .collect();
+                                            let window_label = format!("last {} days", series.days.max(1));
+                                            let selected_days = *ml_trend_days.read();
+                                            let code_for_window = link.code.clone();
+                                            rsx! {
+                                                div { style: "margin-top: 0.6rem; display: flex; align-items: center; gap: 0.4rem;",
+                                                    span { style: "color: var(--text-muted); font-size: 0.78rem;", "Window" }
+                                                    {[7_i64, 30, 90].iter().copied().map(|days| {
+                                                        let code = code_for_window.clone();
+                                                        let active = days == selected_days;
+                                                        rsx! {
+                                                            button {
+                                                                class: if active { "btn btn-primary-custom btn-sm" } else { "btn btn-outline-custom btn-sm" },
+                                                                onclick: move |_| {
+                                                                    let code = code.clone();
+                                                                    let mut ml_trend = ml_trend;
+                                                                    let mut ml_trend_for = ml_trend_for;
+                                                                    let mut ml_error = ml_error;
+                                                                    ml_trend_days.set(days);
+                                                                    #[cfg(target_arch = "wasm32")]
+                                                                    spawn_local(async move {
+                                                                        match fetch_link_timeseries(code.clone(), days).await {
+                                                                            Ok(series) => {
+                                                                                ml_trend.set(series);
+                                                                                ml_trend_for.set(Some(code));
+                                                                            }
+                                                                            Err(err) => ml_error.set(Some(err)),
+                                                                        }
+                                                                    });
+                                                                },
+                                                                {format!("{days}d")}
+                                                            }
+                                                        }
+                                                    })}
+                                                }
+                                                div { style: "margin-top: 0.5rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.6rem;",
+                                                    LineChartSvg {
+                                                        points: click_points,
+                                                        title: Some(format!("Clicks / day ({window_label})")),
+                                                        color: Some("#60a5fa".to_string()),
+                                                        height: Some(170),
+                                                        fill_area: Some(true),
+                                                    }
+                                                    LineChartSvg {
+                                                        points: landing_points,
+                                                        title: Some(format!("Page views / day ({window_label})")),
+                                                        color: Some("#a78bfa".to_string()),
+                                                        height: Some(170),
+                                                        fill_area: Some(true),
+                                                    }
+                                                    LineChartSvg {
+                                                        points: signup_points,
+                                                        title: Some(format!("Signups / day ({window_label})")),
+                                                        color: Some("#4ade80".to_string()),
+                                                        height: Some(170),
+                                                        fill_area: Some(true),
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     if !tier_badges.is_empty() {
                                         div { style: "margin-top: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center;",
@@ -7570,6 +8016,33 @@ fn format_money(value: f64) -> String {
 
 fn format_percent(value: f64) -> String {
     format!("{:.2}%", value)
+}
+
+/// Render a 0..1 fraction as a percentage. Funnel and conversion rates come
+/// off the wire as fractions, so every call site would otherwise repeat the
+/// `* 100.0` and risk one of them forgetting it.
+fn format_ratio_pct(value: f64) -> String {
+    format!("{:.1}%", value * 100.0)
+}
+
+/// Whole-dollar money for a KPI tile, with thousands separators. Campaign MRR
+/// is read at a glance and compared between links, so the cents are noise.
+fn format_cents_compact(cents: i64) -> String {
+    let negative = cents < 0;
+    let dollars = cents.abs() / 100;
+    let digits = dollars.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    if negative {
+        format!("-${grouped}")
+    } else {
+        format!("${grouped}")
+    }
 }
 
 fn format_relative_millis(lang: Language, timestamp_ms: Option<i64>) -> String {
@@ -8164,6 +8637,21 @@ async fn delete_qr_code(_id: String) -> Result<(), String> {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_marketing_links() -> Result<MlOverview, String> {
     rest_json("GET", &vault_api("marketing-links"), None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_link_timeseries(code: String, days: i64) -> Result<MlTimeseries, String> {
+    rest_json(
+        "GET",
+        &vault_api(&format!("marketing-links/{code}/timeseries?days={days}")),
+        None,
+    )
+    .await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_link_timeseries(_code: String, _days: i64) -> Result<MlTimeseries, String> {
+    Err("Marketing link trend fetch only supported in web build.".into())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

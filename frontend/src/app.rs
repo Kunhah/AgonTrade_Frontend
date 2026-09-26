@@ -75,6 +75,11 @@ use crate::pages::{
     news::NewsPage,
     business_request::BusinessRequestPage,
     freebies::FreebiesPage,
+    tools::{
+        chart_reader::ChartReaderToolPage, hub::ToolsHubPage,
+        journal_analyzer::JournalAnalyzerToolPage, portfolio_backtest::PortfolioBacktestToolPage,
+        risk_card::RiskCardToolPage,
+    },
     reseller::ResellerPage,
     trading_presets::TradingPresetsPage,
     beginner_guide::BeginnerGuidePage,
@@ -154,6 +159,7 @@ fn web_only_more_links_b(_language: Language) -> Element { rsx!() }
 fn web_only_more_links_c(language: Language) -> Element {
     rsx! {
         Link { class: "nav-link", to: Route::FreebiesRoute { lang: language }, { t(language, "nav.freebies") } }
+        Link { class: "nav-link", to: Route::ToolsHubRoute { lang: language }, { t(language, "nav.tools") } }
         Link { class: "nav-link", to: Route::AffiliateRoute { lang: language }, { t(language, "nav.affiliate") } }
         Link { class: "nav-link", to: Route::ResellerRoute { lang: language }, { t(language, "nav.reseller") } }
         Link { class: "nav-link", to: Route::BusinessRoute { lang: language }, { t(language, "nav.business") } }
@@ -681,6 +687,28 @@ pub enum Route {
     #[route("/freebies")]
     FreebiesAuto {},
 
+    // The free online tools. Each has its own path because each answers a
+    // different search; `/tools` alone would rank for none of them.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/tools")]
+    ToolsHubAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/tools/position-size")]
+    RiskCardToolAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/tools/trade-journal")]
+    JournalAnalyzerToolAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/tools/portfolio-backtest")]
+    PortfolioBacktestToolAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/tools/chart-reader")]
+    ChartReaderToolAuto {},
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/affiliate")]
     AffiliateAuto {},
@@ -790,6 +818,26 @@ pub enum Route {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/freebies")]
     FreebiesRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/tools")]
+    ToolsHubRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/tools/position-size")]
+    RiskCardToolRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/tools/trade-journal")]
+    JournalAnalyzerToolRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/tools/portfolio-backtest")]
+    PortfolioBacktestToolRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/tools/chart-reader")]
+    ChartReaderToolRoute { lang: Language },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/affiliate")]
@@ -1411,6 +1459,12 @@ fn AppShell() -> Element {
         if first_mount {
             use_effect(move || {
                 init_scroll_reveal();
+                // Tell the backend a real browser reached this page, when the
+                // visitor arrived through a tracked marketing link. Runs once
+                // per mount and is a no-op for ordinary traffic; the admin
+                // dashboard needs it to separate people who actually saw the
+                // landing page from redirects served to bots.
+                crate::utils::campaign::report_landing();
             });
         }
         if route_changed {
@@ -2288,6 +2342,91 @@ fn ResetPasswordAuto() -> Element {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
+fn ToolsHubRoute(lang: Language) -> Element {
+    rsx!( ToolsHubPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn RiskCardToolRoute(lang: Language) -> Element {
+    rsx!( RiskCardToolPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn JournalAnalyzerToolRoute(lang: Language) -> Element {
+    rsx!( JournalAnalyzerToolPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn PortfolioBacktestToolRoute(lang: Language) -> Element {
+    rsx!( PortfolioBacktestToolPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn ChartReaderToolRoute(lang: Language) -> Element {
+    rsx!( ChartReaderToolPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn ToolsHubAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::ToolsHubRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn RiskCardToolAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::RiskCardToolRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn JournalAnalyzerToolAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::JournalAnalyzerToolRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn PortfolioBacktestToolAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::PortfolioBacktestToolRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn ChartReaderToolAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::ChartReaderToolRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
 fn FreebiesAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -2648,6 +2787,35 @@ mod tests {
             Ok(Route::NotFoundPage { _rest }) if _rest == vec!["made-up".to_string(), "segment".to_string()]
         ));
     }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn announcement_banner_includes_signed_in_product_routes() {
+        assert!(super::shows_site_banner(&Route::DashboardRoute {
+            lang: Language::EnUs,
+        }));
+        assert!(super::shows_site_banner(&Route::ProfileRoute {
+            lang: Language::EnUs,
+        }));
+        assert!(super::shows_site_banner(&Route::VaultRoute {
+            lang: Language::EnUs,
+        }));
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn announcement_banner_stays_off_focused_auth_and_checkout_routes() {
+        assert!(!super::shows_site_banner(&Route::LoginRoute {
+            lang: Language::EnUs,
+        }));
+        assert!(!super::shows_site_banner(&Route::RegisterRoute {
+            lang: Language::EnUs,
+        }));
+        assert!(!super::shows_site_banner(&Route::CryptoCheckoutRoute {
+            lang: Language::EnUs,
+            invoice_id: "invoice-123".to_string(),
+        }));
+    }
 }
 
 #[component]
@@ -2703,6 +2871,11 @@ fn current_language(route: &Route) -> Language {
         | Route::BlogPostRoute { lang, .. }
         | Route::NewsRoute { lang }
         | Route::FreebiesRoute { lang }
+        | Route::ToolsHubRoute { lang }
+        | Route::RiskCardToolRoute { lang }
+        | Route::JournalAnalyzerToolRoute { lang }
+        | Route::PortfolioBacktestToolRoute { lang }
+        | Route::ChartReaderToolRoute { lang }
         | Route::AffiliateRoute { lang }
         | Route::ResellerRoute { lang }
         | Route::BusinessRoute { lang }
@@ -2750,6 +2923,11 @@ fn current_language(route: &Route) -> Language {
         | Route::BlogPostAuto { .. }
         | Route::NewsAuto {}
         | Route::FreebiesAuto {}
+        | Route::ToolsHubAuto {}
+        | Route::RiskCardToolAuto {}
+        | Route::JournalAnalyzerToolAuto {}
+        | Route::PortfolioBacktestToolAuto {}
+        | Route::ChartReaderToolAuto {}
         | Route::AffiliateAuto {}
         | Route::ResellerAuto {}
         | Route::BusinessAuto {}
@@ -2778,8 +2956,11 @@ fn current_language(route: &Route) -> Language {
     }
 }
 
-/// Renders the banner on marketing routes only. The mobile app has no marketing routes (and no
-/// `NewsRoute` for the strip to link at), so it gets an empty slot.
+/// Renders the announcement strip on every web route where it will not interrupt an
+/// authentication or checkout flow. This deliberately includes signed-in product pages: the
+/// banner is the immediate, prominent announcement surface for active users.
+///
+/// The mobile app has no `NewsRoute` for the strip to link at, so it gets an empty slot.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn site_banner_slot(language: Language, route: &Route) -> Element {
     if shows_site_banner(route) {
@@ -2794,11 +2975,11 @@ fn site_banner_slot(_language: Language, _route: &Route) -> Element {
     rsx!()
 }
 
-/// The site banner is a marketing-site surface only.
+/// Whether the global announcement strip may appear on this route.
 ///
-/// Signed-in product pages are excluded on purpose: they already have the notification bell, and
-/// a banner there would compete with it. Listed here are the product routes; anything else
-/// (landing, pricing, blog, news, guides, legal) is treated as marketing.
+/// Product routes intentionally remain eligible. Restricting the strip to marketing pages makes
+/// time-sensitive updates and account-related promotions invisible to people already using the
+/// product. Focused authentication and payment flows are the only exclusions.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn shows_site_banner(route: &Route) -> bool {
     // The banner shows almost everywhere, INCLUDING the logged-in product pages
@@ -2853,6 +3034,24 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::FreebiesAuto {} | Route::FreebiesRoute { .. } => Route::FreebiesRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::ToolsHubAuto {} | Route::ToolsHubRoute { .. } => Route::ToolsHubRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::RiskCardToolAuto {} | Route::RiskCardToolRoute { .. } => {
+            Route::RiskCardToolRoute { lang: language }
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::JournalAnalyzerToolAuto {} | Route::JournalAnalyzerToolRoute { .. } => {
+            Route::JournalAnalyzerToolRoute { lang: language }
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::PortfolioBacktestToolAuto {} | Route::PortfolioBacktestToolRoute { .. } => {
+            Route::PortfolioBacktestToolRoute { lang: language }
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::ChartReaderToolAuto {} | Route::ChartReaderToolRoute { .. } => {
+            Route::ChartReaderToolRoute { lang: language }
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::AffiliateAuto {} | Route::AffiliateRoute { .. } => Route::AffiliateRoute { lang: language },
         Route::AffiliateEarningsAuto {} | Route::AffiliateEarningsRoute { .. } => Route::AffiliateEarningsRoute { lang: language },

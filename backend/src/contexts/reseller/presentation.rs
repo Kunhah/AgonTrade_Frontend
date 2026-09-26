@@ -126,10 +126,13 @@ async fn reseller_register_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(reseller_service): Extension<Arc<ResellerService>>,
     Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    headers: HeaderMap,
     Json(payload): Json<ResellerRegisterRequest>,
 ) -> Result<Json<crate::reseller::ResellerAccount>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
     let application = app(auth_service, reseller_service, stripe_service);
-    let record = application.register(payload).await?;
+    let identity = application.get_identity(&token).await?;
+    let record = application.register(&identity, payload).await?;
     Ok(Json(record))
 }
 
@@ -302,25 +305,33 @@ async fn reseller_admin_approve_handler(
     Extension(email_service): Extension<Arc<EmailService>>,
     Json(payload): Json<ResellerAdminApproveRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    let application = app(
-        auth_service,
-        reseller_service.clone(),
-        stripe_service,
-    );
+    let application = app(auth_service, reseller_service.clone(), stripe_service);
     application
-        .set_approved(&payload.reseller_id, payload.approved, payload.notes.clone())
+        .set_approved(
+            &payload.reseller_id,
+            payload.approved,
+            payload.notes.clone(),
+        )
         .await?;
 
     // Notify the reseller of the new state. Best-effort: a delivery failure
     // shouldn't undo the admin's decision.
-    if let Some(account) = reseller_service.get_reseller_by_id(&payload.reseller_id).await {
+    if let Some(account) = reseller_service
+        .get_reseller_by_id(&payload.reseller_id)
+        .await
+    {
         let (subject, heading, body) = if payload.approved {
             (
                 "Your reseller account is approved",
                 "You're approved",
                 "Your reseller account is now active. You can purchase licenses, generate signed links, and request payouts from your earnings page.".to_string(),
             )
-        } else if let Some(reason) = payload.notes.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        } else if let Some(reason) = payload
+            .notes
+            .as_deref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
             (
                 "Update on your reseller application",
                 "Application not approved",
