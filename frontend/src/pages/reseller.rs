@@ -493,14 +493,14 @@ pub fn ResellerPage(lang: Language) -> Element {
                             }
                         }
                         if let Some(msg) = status_message.read().clone() {
-                            div { class: "eq-panel eq-panel--accent eq-panel--tight eq-panel--no-crosshair",
+                            div { class: "agon-panel agon-panel--accent agon-panel--tight agon-panel--no-crosshair",
                                 style: "margin-top: 0.75rem; display: flex; align-items: center; gap: 0.6rem;",
-                                span { class: "eq-pill eq-pill--accent eq-live" }
-                                p { style: "margin: 0; color: var(--eq-body-ink);", "{msg}" }
+                                span { class: "agon-pill agon-pill--accent agon-live" }
+                                p { style: "margin: 0; color: var(--agon-body-ink);", "{msg}" }
                             }
                         }
                         if let Some(err) = error_message.read().clone() {
-                            div { class: "eq-panel eq-panel--tight eq-panel--no-crosshair",
+                            div { class: "agon-panel agon-panel--tight agon-panel--no-crosshair",
                                 style: "margin-top: 0.75rem; border-color: rgba(255, 71, 87, 0.35); background: rgba(255, 71, 87, 0.06);",
                                 p { style: "margin: 0; color: #ffb3ba;", "{err}" }
                             }

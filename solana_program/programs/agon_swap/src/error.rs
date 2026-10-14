@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 
 #[error_code]
-pub enum EpochalSwapError {
+pub enum AgonSwapError {
     #[msg("Caller is not the protocol authority")]
     Unauthorized,
     #[msg("Volume fee in basis points exceeds the 100 bps cap")]

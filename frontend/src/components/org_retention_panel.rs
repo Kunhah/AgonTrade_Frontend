@@ -89,7 +89,7 @@ pub fn OrgRetentionPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 0.85rem;",
             div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;",
                 h3 { style: "margin: 0;", { t(language, "retention.title") } }
@@ -100,17 +100,17 @@ pub fn OrgRetentionPanel(lang: Language, org_id: String) -> Element {
                     { t(language, "retention.reload") }
                 }
             }
-            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
+            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
                 { t(language, "retention.help") }
             }
             match state.read().clone() {
                 LoadState::Idle | LoadState::Loading => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "retention.loading") }
                     }
                 },
                 LoadState::Error(message) => rsx! {
-                    div { class: "eq-form-error", "{message}" }
+                    div { class: "agon-form-error", "{message}" }
                 },
                 LoadState::Loaded(status) => {
                     let policy = match status.retention_days {
@@ -123,13 +123,13 @@ pub fn OrgRetentionPanel(lang: Language, org_id: String) -> Element {
                     };
                     rsx! {
                         div { style: "display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.7rem; font-size: 0.9rem;",
-                            span { style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                            span { style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                                 { t(language, "retention.policy") }
                             }
                             strong { "{policy}" }
                         }
                         if status.tables.is_empty() {
-                            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                 { t(language, "retention.no_tables") }
                             }
                         } else {
@@ -137,13 +137,13 @@ pub fn OrgRetentionPanel(lang: Language, org_id: String) -> Element {
                                 style: "width: 100%; border-collapse: collapse; font-size: 0.85rem;",
                                 thead {
                                     tr {
-                                        th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                                        th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                                             { t(language, "retention.col_table") }
                                         }
-                                        th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                                        th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                                             { t(language, "retention.col_rows") }
                                         }
-                                        th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                                        th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                                             { t(language, "retention.col_oldest") }
                                         }
                                     }
@@ -157,7 +157,7 @@ pub fn OrgRetentionPanel(lang: Language, org_id: String) -> Element {
                                             td { style: "padding: 0.3rem 0.5rem; text-align: right;",
                                                 "{row.row_count}"
                                             }
-                                            td { style: "padding: 0.3rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.7));",
+                                            td { style: "padding: 0.3rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.7));",
                                                 {
                                                     row.oldest_at
                                                         .clone()
@@ -172,7 +172,7 @@ pub fn OrgRetentionPanel(lang: Language, org_id: String) -> Element {
                                 }
                             }
                         }
-                        p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                        p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                             { t(language, "retention.write_note") }
                         }
                     }

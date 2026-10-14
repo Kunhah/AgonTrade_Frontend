@@ -7,22 +7,22 @@ use std::collections::HashMap;
 use tonic::Request as GrpcRequest;
 use uuid::Uuid;
 
-pub mod epochalquant_bot {
-    tonic::include_proto!("epochalquant.bot");
+pub mod agontrade_bot {
+    tonic::include_proto!("agontrade.bot");
 }
 
-pub mod epochalquant_frontend {
-    tonic::include_proto!("epochalquant.frontend");
+pub mod agontrade_frontend {
+    tonic::include_proto!("agontrade.frontend");
 }
 
-// The bot serves epochalquant.bot.BotService — that's the service whose
-// Proxy RPC we want here. epochalquant.frontend.FrontendService is the
+// The bot serves agontrade.bot.BotService — that's the service whose
+// Proxy RPC we want here. agontrade.frontend.FrontendService is the
 // service the frontend backend itself exposes (for inbound RPCs from
 // other services). Calling FrontendServiceClient::proxy on the bot's
 // gRPC port returns gRPC code Unimplemented because the bot doesn't
 // serve that service descriptor.
-use epochalquant_bot::bot_service_client::BotServiceClient;
-use epochalquant_bot::ProxyRequest as FrontendProxyRequest;
+use agontrade_bot::bot_service_client::BotServiceClient;
+use agontrade_bot::ProxyRequest as FrontendProxyRequest;
 
 // Data structures matching the backend
 #[derive(Debug, Serialize, Deserialize)]
@@ -428,13 +428,13 @@ pub struct ApiClient {
 
 impl ApiClient {
     pub fn new(base_url: String) -> Self {
-        let grpc_base_url = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL").unwrap_or_else(|_| {
+        let grpc_base_url = std::env::var("AGONTRADE_BACKEND_GRPC_URL").unwrap_or_else(|_| {
             // Inside Docker (any compose layout), 127.0.0.1:5001 has no
             // listener — every gRPC call would fail with "transport
             // error" and surface as a 500. Log loudly so the misconfig
             // is obvious in startup output.
             tracing::warn!(
-                "EPOCHALQUANT_BACKEND_GRPC_URL not set — defaulting to \
+                "AGONTRADE_BACKEND_GRPC_URL not set — defaulting to \
                      http://localhost:5001. In Docker this WILL fail; set it \
                      to http://backend:5001 (legacy) or \
                      http://backend-${{STACK_COLOR}}:5001 (blue/green)."

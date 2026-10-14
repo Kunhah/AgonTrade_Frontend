@@ -280,7 +280,7 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 1rem;",
             div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;",
                 h3 { style: "margin: 0;", { t(language, "saml.title") } }
@@ -291,15 +291,15 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
                     { t(language, "saml.reload") }
                 }
             }
-            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
+            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
                 { t(language, "saml.help") }
             }
 
             // -- Step 1: SP metadata link
-            div { class: "eq-panel eq-panel--tight",
+            div { class: "agon-panel agon-panel--tight",
                 style: "padding: 0.7rem 0.9rem;",
                 strong { style: "font-size: 0.9rem;", { t(language, "saml.sp_metadata_title") } }
-                p { style: "margin: 0.3rem 0; font-size: 0.82rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                p { style: "margin: 0.3rem 0; font-size: 0.82rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                     { t(language, "saml.sp_metadata_help") }
                 }
                 a {
@@ -317,10 +317,10 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
             //    LogoutRequest to the IdP. After the IdP honors it the
             //    /sls endpoint clears our cookies and redirects to `/`.
             if let LoadState::Loaded(Some(_)) = state.read().clone() {
-                div { class: "eq-panel eq-panel--tight",
+                div { class: "agon-panel agon-panel--tight",
                     style: "padding: 0.7rem 0.9rem;",
                     strong { style: "font-size: 0.9rem;", { t(language, "saml.slo_title") } }
-                    p { style: "margin: 0.3rem 0; font-size: 0.82rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                    p { style: "margin: 0.3rem 0; font-size: 0.82rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                         { t(language, "saml.slo_help") }
                     }
                     a {
@@ -334,12 +334,12 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
 
             match state.read().clone() {
                 LoadState::Idle | LoadState::Loading => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "saml.loading") }
                     }
                 },
                 LoadState::Error(message) => rsx! {
-                    div { class: "eq-form-error", "{message}" }
+                    div { class: "agon-form-error", "{message}" }
                 },
                 LoadState::Loaded(maybe_cfg) => {
                     let has_config = maybe_cfg.is_some();
@@ -356,11 +356,11 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
                         //    from SAML_ISSUER_BASE_URL + org_id)
                         if has_config {
                             div { style: "display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.7rem; font-size: 0.82rem;",
-                                span { style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                                span { style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                                     { t(language, "saml.sp_entity_id") }
                                 }
                                 code { style: "word-break: break-all;", "{sp_entity_id}" }
-                                span { style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                                span { style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                                     { t(language, "saml.sp_acs_url") }
                                 }
                                 code { style: "word-break: break-all;", "{sp_acs_url}" }
@@ -422,7 +422,7 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
                                     value: "{attribute_mapping}",
                                     oninput: move |evt| attribute_mapping.set(evt.value()),
                                 }
-                                span { style: "font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                span { style: "font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                     { t(language, "saml.attribute_mapping_help") }
                                 }
                             }
@@ -461,11 +461,11 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
                                     }
                                 }
                                 if let Some(msg) = save_message.read().clone() {
-                                    span { style: "font-size: 0.85rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                                    span { style: "font-size: 0.85rem; color: var(--agon-mint, #9ef8c7);", "{msg}" }
                                 }
                             }
                             if let Some(err) = save_error.read().clone() {
-                                div { class: "eq-form-error", "{err}" }
+                                div { class: "agon-form-error", "{err}" }
                             }
                         }
                     }

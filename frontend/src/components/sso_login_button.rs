@@ -73,7 +73,7 @@ pub fn SsoLoginButton(lang: Language) -> Element {
     //      adds visual noise without paying for itself.
     rsx! {
         if let Some(org_id) = known_tenant.clone() {
-            div { class: "eq-panel eq-panel--tight",
+            div { class: "agon-panel agon-panel--tight",
                 style: "margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.6rem;",
                 {
                     let go = go_to_sso.clone();
@@ -87,14 +87,14 @@ pub fn SsoLoginButton(lang: Language) -> Element {
                     }
                 }
                 p {
-                    style: "margin: 0; font-size: 0.85rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                    style: "margin: 0; font-size: 0.85rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                     { t(language, "login.sso.hint_branded") }
                 }
             }
         } else if *show_manual.read() {
             // Manual org-ID flow — same panel chrome so the form fields
             // sit in a clear container while they are active.
-            div { class: "eq-panel eq-panel--tight",
+            div { class: "agon-panel agon-panel--tight",
                 style: "margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.6rem;",
                 label {
                     style: "display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem;",
@@ -108,7 +108,7 @@ pub fn SsoLoginButton(lang: Language) -> Element {
                     }
                 }
                 if let Some(err) = error_message.read().clone() {
-                    div { class: "eq-form-error", style: "font-size: 0.85rem;", "{err}" }
+                    div { class: "agon-form-error", style: "font-size: 0.85rem;", "{err}" }
                 }
                 div { style: "display: flex; gap: 0.5rem;",
                     {
@@ -143,7 +143,7 @@ pub fn SsoLoginButton(lang: Language) -> Element {
                 style: "margin: 0.5rem 0 0.75rem; text-align: center; font-size: 0.82rem;",
                 a {
                     href: "#",
-                    style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55)); text-decoration: underline; cursor: pointer;",
+                    style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55)); text-decoration: underline; cursor: pointer;",
                     onclick: move |evt| {
                         evt.prevent_default();
                         show_manual.set(true);

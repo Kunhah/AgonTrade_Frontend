@@ -6,7 +6,7 @@
 //! each carry their own copy of the key list, and each copy listed only 8 of the metered
 //! limits — so a user could be blocked by a quota (Monte Carlo runs, ML training, connected
 //! exchanges, monthly traded volume) that no screen ever showed. The key list now lives here
-//! once, and the backend (`EpochalQuant_Bot/src/api/free_tier.rs::get_free_tier_usage`) emits
+//! once, and the backend (`AgonTrade_Bot/src/api/free_tier.rs::get_free_tier_usage`) emits
 //! every limit `TierLimits` actually enforces.
 //!
 //! Each entry declares the window it resets on, because the three kinds behave differently:

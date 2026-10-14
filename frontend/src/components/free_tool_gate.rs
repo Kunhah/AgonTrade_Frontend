@@ -210,7 +210,7 @@ pub fn QuotaBadge(lang: Language, quota: ToolQuota) -> Element {
 #[component]
 pub fn AccountWall(lang: Language) -> Element {
     rsx! {
-        div { class: "tool-wall eq-panel",
+        div { class: "tool-wall agon-panel",
             h3 { class: "tool-wall-title", { gate_text(lang, "wall.title") } }
             p { class: "tool-wall-body", { gate_text(lang, "wall.body") } }
             div { class: "tool-wall-actions",

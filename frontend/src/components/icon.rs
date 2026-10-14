@@ -63,9 +63,9 @@ pub fn Icon(
     }
 
     let class_attr = if class.is_empty() {
-        "eq-icon".to_string()
+        "agon-icon".to_string()
     } else {
-        format!("eq-icon {class}")
+        format!("agon-icon {class}")
     };
     let has_label = label.is_some();
 

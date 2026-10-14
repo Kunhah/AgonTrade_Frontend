@@ -75,7 +75,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                     .and_then(|document| document.dyn_into::<web_sys::HtmlDocument>().ok())
                 {
                     let _ = document.set_cookie(&format!(
-                        "eq_origin={sanitized}; Path=/; Max-Age=7776000; SameSite=Lax"
+                        "agon_origin={sanitized}; Path=/; Max-Age=7776000; SameSite=Lax"
                     ));
                 }
             }
@@ -768,30 +768,30 @@ pub fn RegisterPage(lang: Language) -> Element {
                         }
 
                         if let Some(msg) = status_message.read().clone() {
-                            div { class: "eq-panel eq-panel--accent eq-panel--tight eq-panel--no-crosshair",
+                            div { class: "agon-panel agon-panel--accent agon-panel--tight agon-panel--no-crosshair",
                                 style: "margin-top: 1rem; display: flex; align-items: center; gap: 0.6rem;",
-                                span { class: "eq-pill eq-pill--accent eq-live" }
-                                p { style: "margin: 0; color: var(--eq-body-ink);", "{msg}" }
+                                span { class: "agon-pill agon-pill--accent agon-live" }
+                                p { style: "margin: 0; color: var(--agon-body-ink);", "{msg}" }
                             }
                         }
                         if !debug_trace.read().is_empty() {
-                            div { class: "eq-panel eq-panel--flat eq-panel--tight eq-panel--no-crosshair",
+                            div { class: "agon-panel agon-panel--flat agon-panel--tight agon-panel--no-crosshair",
                                 style: "margin-top: 0.5rem; font-family: 'IBM Plex Mono', monospace; font-size: 0.85rem; white-space: pre-wrap; color: var(--text-muted);",
                                 "debug: {debug_trace.read().as_str()}"
                             }
                         }
                         if let Some(err) = error_message.read().clone() {
-                            div { class: "eq-panel eq-panel--tight eq-panel--no-crosshair",
+                            div { class: "agon-panel agon-panel--tight agon-panel--no-crosshair",
                                 style: "margin-top: 0.5rem; border-color: rgba(255, 71, 87, 0.35); background: rgba(255, 71, 87, 0.06);",
                                 p { style: "margin: 0; color: #ffb3ba;", "{err}" }
                             }
                         }
                         if let Some(msg) = trial_message.read().clone() {
-                            div { class: "eq-panel eq-panel--accent",
+                            div { class: "agon-panel agon-panel--accent",
                                 style: "margin-top: 0.5rem;",
-                                p { class: "eq-kicker", { t(language, "register.trial.active") } }
-                                p { class: "eq-display eq-display--md", style: "margin-bottom: 0.6rem;", { t(language, "register.trial.welcome") } }
-                                p { style: "margin: 0 0 1rem; color: var(--eq-body-ink);", "{msg}" }
+                                p { class: "agon-kicker", { t(language, "register.trial.active") } }
+                                p { class: "agon-display agon-display--md", style: "margin-bottom: 0.6rem;", { t(language, "register.trial.welcome") } }
+                                p { style: "margin: 0 0 1rem; color: var(--agon-body-ink);", "{msg}" }
                                 Link { class: "btn btn-outline-custom", to: Route::LoginRoute { lang: language }, { t(language, "register.trial.login_cta") } }
                             }
                         }

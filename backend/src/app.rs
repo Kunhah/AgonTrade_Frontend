@@ -33,14 +33,14 @@ fn Layout(children: Element) -> Element {
             nav { class: "nav container",
                 div { class: "nav-brand",
                     img {
-                        src: "/images/EpochalQuantLogoV2(nobg).svg",
-                        alt: "EpochalQuant Trading Bot",
+                        src: "/images/agon-icon-512.png",
+                        alt: "Agon Trade Bot",
                         class: "logo",
                         style: "height: 40px; width: auto;"
                     }
                     span { 
                         style: "margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);",
-                        "EpochalQuant"
+                        "Agon Trade"
                     }
                 }
                 ul { class: "nav-links",
@@ -71,7 +71,7 @@ fn Layout(children: Element) -> Element {
                     style: "text-align: center;",
                     p { 
                         style: "color: var(--text-muted); margin-bottom: 1rem;",
-                        "© 2024 EpochalQuant Trading Platform. Trading bots for a new era."
+                        "© 2024 Agon Trade Platform. Trading bots for a new era."
                     }
                     div {
                         style: "display: flex; justify-content: center; gap: 2rem; flex-wrap: wrap;",

@@ -1,7 +1,7 @@
 version: "3.9"
 
 services:
-  epochalquant:
+  agontrade:
     # PID 1 here is the application, which reaps only its own children. A
     # healthcheck exec that outruns its timeout is ABANDONED by Docker, not
     # killed; the orphan then exits into the process table and stays there.
@@ -15,13 +15,13 @@ services:
       args:
         # Public Cloudflare Turnstile site key, baked into pre-rendered HTML at
         # build time. Must be set or the captcha widget renders blank/invisible.
-        - EQ_TURNSTILE_SITE_KEY=${EQ_TURNSTILE_SITE_KEY:-0x4AAAAAADHwLKSe157r_GKX}
+        - AGON_TURNSTILE_SITE_KEY=${AGON_TURNSTILE_SITE_KEY:-0x4AAAAAADHwLKSe157r_GKX}
         # Public site origin for canonical/OG/hreflang URLs in pre-rendered HTML.
-        - EPOCHALQUANT_SITE_URL=${EPOCHALQUANT_SITE_URL:-https://epochalquant.cloud}
-    image: epochalquant-app:latest
+        - AGONTRADE_SITE_URL=${AGONTRADE_SITE_URL:-https://agontrade.io}
+    image: agontrade-app:latest
     environment:
-      - EPOCHALQUANT_BACKEND_URL=${EPOCHALQUANT_BACKEND_URL:-http://localhost:8080}
-      - EPOCHALQUANT_BACKEND_WS_URL=${EPOCHALQUANT_BACKEND_WS_URL:-ws://localhost:8080}
+      - AGONTRADE_BACKEND_URL=${AGONTRADE_BACKEND_URL:-http://localhost:8080}
+      - AGONTRADE_BACKEND_WS_URL=${AGONTRADE_BACKEND_WS_URL:-ws://localhost:8080}
       - RUST_LOG=${RUST_LOG:-info}
       - APP_BASE_URL=${APP_BASE_URL:-http://localhost:5000}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
@@ -33,9 +33,9 @@ services:
       - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
       - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
       # Cloudflare Turnstile SECRET key (server-side siteverify). Pairs with the
-      # public EQ_TURNSTILE_SITE_KEY baked into the frontend build. If unset,
+      # public AGON_TURNSTILE_SITE_KEY baked into the frontend build. If unset,
       # captcha verification is skipped (fail-open).
-      - EQ_TURNSTILE_SECRET_KEY=${EQ_TURNSTILE_SECRET_KEY}
+      - AGON_TURNSTILE_SECRET_KEY=${AGON_TURNSTILE_SECRET_KEY}
     ports:
       - "5000:5000"
     restart: unless-stopped

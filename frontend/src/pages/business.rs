@@ -142,11 +142,11 @@ pub fn BusinessPage(lang: Language) -> Element {
                             // a reading of nothing. Like every number in this
                             // panel the fills are illustrative — the disclaimer at
                             // the foot of the panel covers them.
-                            div { class: "biz-panel-row", "data-eq-gauge": "", style: "--eq-gauge: 0.34;",
+                            div { class: "biz-panel-row", "data-agon-gauge": "", style: "--agon-gauge: 0.34;",
                                 span { { t(language, "business.panel.row.max_daily_loss.label") } }
                                 span { class: "biz-panel-value", { t(language, "business.panel.row.max_daily_loss.value") } }
                             }
-                            div { class: "biz-panel-row", "data-eq-gauge": "", style: "--eq-gauge: 0.58;",
+                            div { class: "biz-panel-row", "data-agon-gauge": "", style: "--agon-gauge: 0.58;",
                                 span { { t(language, "business.panel.row.exposure.label") } }
                                 span { class: "biz-panel-value", { t(language, "business.panel.row.exposure.value") } }
                             }

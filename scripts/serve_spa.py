@@ -17,7 +17,7 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
     lang_prefixes = {"en-us", "pt-br", "es"}
     def resolve_lang_prefixed(self, path: str) -> str | None:
         """
-        If the request is like /en-us/epochalquant_frontend.js, try to serve epochalquant_frontend.js
+        If the request is like /en-us/agontrade_frontend.js, try to serve agontrade_frontend.js
         from the root of web-dist.
         """
         trimmed = path.lstrip("/")

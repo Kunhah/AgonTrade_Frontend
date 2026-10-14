@@ -352,7 +352,7 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 1rem;",
             div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;",
                 h3 { style: "margin: 0;", { t(language, "webhooks.title") } }
@@ -363,7 +363,7 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                     { t(language, "webhooks.reload") }
                 }
             }
-            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
+            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
                 { t(language, "webhooks.help") }
             }
 
@@ -419,16 +419,16 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                     }
                 }
             }
-            p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+            p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                 { t(language, "webhooks.event_types_help") }
             }
             if let Some(err) = create_error.read().clone() {
-                div { class: "eq-form-error", style: "font-size: 0.85rem;", "{err}" }
+                div { class: "agon-form-error", style: "font-size: 0.85rem;", "{err}" }
             }
 
             // -- One-time plaintext disclosures
             if let Some(created) = created_plaintext.read().clone() {
-                div { class: "eq-panel eq-panel--accent eq-panel--tight",
+                div { class: "agon-panel agon-panel--accent agon-panel--tight",
                     style: "padding: 0.85rem 1rem;",
                     div { style: "display: flex; justify-content: space-between; gap: 1rem; align-items: baseline;",
                         strong { { t(language, "webhooks.created_title") } }
@@ -446,7 +446,7 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                         style: "margin: 0; padding: 0.6rem 0.8rem; background: rgba(0,0,0,0.25); border-radius: 6px; overflow-x: auto; font-size: 0.85rem;",
                         "{created.signing_secret}"
                     }
-                    p { style: "margin: 0.4rem 0 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0.4rem 0 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { format!("{}: {}",
                             t(language, "webhooks.name"),
                             created.name.unwrap_or_else(|| "—".into()),
@@ -455,7 +455,7 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                 }
             }
             if let Some(rotated) = rotated_secret.read().clone() {
-                div { class: "eq-panel eq-panel--accent eq-panel--tight",
+                div { class: "agon-panel agon-panel--accent agon-panel--tight",
                     style: "padding: 0.85rem 1rem;",
                     div { style: "display: flex; justify-content: space-between; gap: 1rem; align-items: baseline;",
                         strong { { t(language, "webhooks.rotated_title") } }
@@ -474,24 +474,24 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
             }
 
             if let Some(msg) = action_message.read().clone() {
-                div { style: "font-size: 0.85rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                div { style: "font-size: 0.85rem; color: var(--agon-mint, #9ef8c7);", "{msg}" }
             }
             if let Some(err) = action_error.read().clone() {
-                div { class: "eq-form-error", "{err}" }
+                div { class: "agon-form-error", "{err}" }
             }
 
             // -- Listing
             match webhooks.read().clone() {
                 LoadState::Idle | LoadState::Loading => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "webhooks.loading") }
                     }
                 },
                 LoadState::Error(message) => rsx! {
-                    div { class: "eq-form-error", "{message}" }
+                    div { class: "agon-form-error", "{message}" }
                 },
                 LoadState::Loaded(list) if list.is_empty() => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "webhooks.empty") }
                     }
                 },
@@ -531,11 +531,11 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                                 let toggle = toggle_deliveries.clone();
                                 rsx! {
                                     div { key: "{webhook_id}",
-                                        style: "padding: 0.7rem 0.9rem; border: 1px solid var(--eq-line, rgba(255,255,255,0.08)); border-radius: 8px; display: flex; flex-direction: column; gap: 0.4rem;",
+                                        style: "padding: 0.7rem 0.9rem; border: 1px solid var(--agon-line, rgba(255,255,255,0.08)); border-radius: 8px; display: flex; flex-direction: column; gap: 0.4rem;",
                                         div { style: "display: flex; justify-content: space-between; gap: 0.6rem; align-items: baseline;",
                                             div { style: "display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;",
                                                 strong { "{hook.name}" }
-                                                code { style: "font-size: 0.8rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+                                                code { style: "font-size: 0.8rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
                                                     "{hook.url}"
                                                 }
                                             }
@@ -543,7 +543,7 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                                                 "{status_label}"
                                             }
                                         }
-                                        p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                        p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                             { format!("{}: {}", t(language, "webhooks.event_types"), event_summary) }
                                         }
                                         div { style: "display: flex; gap: 0.4rem; flex-wrap: wrap;",
@@ -582,15 +582,15 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                                             match state {
                                                 DeliveriesState::Hidden => rsx! { },
                                                 DeliveriesState::Loading => rsx! {
-                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                                         { t(language, "webhooks.deliveries_loading") }
                                                     }
                                                 },
                                                 DeliveriesState::Error(message) => rsx! {
-                                                    div { class: "eq-form-error", style: "font-size: 0.78rem;", "{message}" }
+                                                    div { class: "agon-form-error", style: "font-size: 0.78rem;", "{message}" }
                                                 },
                                                 DeliveriesState::Loaded(deliveries) if deliveries.is_empty() => rsx! {
-                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                                         { t(language, "webhooks.deliveries_empty") }
                                                     }
                                                 },
@@ -616,7 +616,7 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
                                                                         let when = short_datetime(&d.created_at);
                                                                         let _ = d.completed_at;
                                                                         rsx! {
-                                                                            tr { key: "{dkey}", style: "border-top: 1px solid var(--eq-line, rgba(255,255,255,0.06));",
+                                                                            tr { key: "{dkey}", style: "border-top: 1px solid var(--agon-line, rgba(255,255,255,0.06));",
                                                                                 td { style: "padding: 0.3rem 0.5rem;", "{d.event_type}" }
                                                                                 td { style: "padding: 0.3rem 0.5rem;", "{d.status}" }
                                                                                 td { style: "padding: 0.3rem 0.5rem;", "{http}" }

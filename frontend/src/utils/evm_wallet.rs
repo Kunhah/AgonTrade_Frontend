@@ -1,4 +1,4 @@
-//! Rust bindings for the `window.epochalEvm` JS bridge.
+//! Rust bindings for the `window.agonEvm` JS bridge.
 //!
 //! The bridge lives in `static/evm_wallet_bridge.js` and is loaded at
 //! boot from `index.html`. It wraps any EIP-1193 wallet
@@ -59,8 +59,8 @@ pub struct TxParams {
 
 fn bridge() -> Result<js_sys::Object, String> {
     let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
-    let val = js_sys::Reflect::get(&window, &JsValue::from_str("epochalEvm"))
-        .map_err(|_| "window.epochalEvm lookup failed".to_string())?;
+    let val = js_sys::Reflect::get(&window, &JsValue::from_str("agonEvm"))
+        .map_err(|_| "window.agonEvm lookup failed".to_string())?;
     if val.is_undefined() || val.is_null() {
         return Err(
             "wallet bridge not loaded — evm_wallet_bridge.js is missing from index.html"
@@ -68,7 +68,7 @@ fn bridge() -> Result<js_sys::Object, String> {
         );
     }
     val.dyn_into::<js_sys::Object>()
-        .map_err(|_| "window.epochalEvm is not an object".to_string())
+        .map_err(|_| "window.agonEvm is not an object".to_string())
 }
 
 fn stringify_js_error(e: &JsValue, context: &str) -> String {
@@ -86,20 +86,20 @@ fn stringify_js_error(e: &JsValue, context: &str) -> String {
 fn call_no_args(method: &str) -> Result<JsValue, String> {
     let b = bridge()?;
     let fn_val = js_sys::Reflect::get(&b, &JsValue::from_str(method))
-        .map_err(|_| format!("epochalEvm.{method} missing"))?;
+        .map_err(|_| format!("agonEvm.{method} missing"))?;
     let func: js_sys::Function = fn_val
         .dyn_into()
-        .map_err(|_| format!("epochalEvm.{method} is not a function"))?;
+        .map_err(|_| format!("agonEvm.{method} is not a function"))?;
     func.call0(&b).map_err(|e| stringify_js_error(&e, method))
 }
 
 fn call_with_value(method: &str, arg: &JsValue) -> Result<JsValue, String> {
     let b = bridge()?;
     let fn_val = js_sys::Reflect::get(&b, &JsValue::from_str(method))
-        .map_err(|_| format!("epochalEvm.{method} missing"))?;
+        .map_err(|_| format!("agonEvm.{method} missing"))?;
     let func: js_sys::Function = fn_val
         .dyn_into()
-        .map_err(|_| format!("epochalEvm.{method} is not a function"))?;
+        .map_err(|_| format!("agonEvm.{method} is not a function"))?;
     func.call1(&b, arg).map_err(|e| stringify_js_error(&e, method))
 }
 

@@ -101,7 +101,7 @@ async fn handle_websocket(socket: WebSocket, bot_id: Uuid, token: String) {
     info!("WebSocket connection established for bot {}", bot_id);
 
     // Get backend WebSocket URL from environment or default
-    let backend_ws_url = std::env::var("EPOCHALQUANT_BACKEND_WS_URL")
+    let backend_ws_url = std::env::var("AGONTRADE_BACKEND_WS_URL")
         .unwrap_or_else(|_| "ws://localhost:5000".to_string());
 
     let backend_url = format!("{}/ws/{}?external=true", backend_ws_url, bot_id);
@@ -118,7 +118,7 @@ async fn handle_public_copy_source_websocket(socket: WebSocket, bot_id: Uuid) {
         bot_id
     );
 
-    let backend_ws_url = std::env::var("EPOCHALQUANT_BACKEND_WS_URL")
+    let backend_ws_url = std::env::var("AGONTRADE_BACKEND_WS_URL")
         .unwrap_or_else(|_| "ws://localhost:5000".to_string());
 
     let backend_url = format!("{}/ws/public-copy/{}", backend_ws_url, bot_id);

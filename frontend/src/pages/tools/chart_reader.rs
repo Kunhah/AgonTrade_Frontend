@@ -74,7 +74,7 @@ pub fn ChartReaderToolPage(lang: Language) -> Element {
         div { class: "tools-page gradient-bg",
             section { class: "tool-hero",
                 div { class: "container",
-                    p { class: "eq-kicker", { tools_text(lang, "shell.server") } }
+                    p { class: "agon-kicker", { tools_text(lang, "shell.server") } }
                     h1 { class: "tools-title", { reader_text(lang, "title") } }
                     p { class: "tools-subtitle", { reader_text(lang, "subtitle") } }
                     QuotaBadge { lang, quota: quota.read().clone() }

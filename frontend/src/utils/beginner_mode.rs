@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-const STORAGE_KEY: &str = "eq_beginner_mode_v1";
+const STORAGE_KEY: &str = "agon_beginner_mode_v1";
 
 #[cfg(target_arch = "wasm32")]
 fn read_persisted() -> bool {

@@ -1,4 +1,4 @@
-//! EpochalQuant Solana swap program.
+//! Agon Trade Solana swap program.
 //!
 //! Asset-agnostic trading and treasury infrastructure on Solana. The bot
 //! operator deposits a user's tokens into program-owned vault accounts
@@ -31,7 +31,7 @@ use crate::instructions::{
 declare_id!("EpochSWaP1111111111111111111111111111111111");
 
 #[program]
-pub mod epochal_swap {
+pub mod agon_swap {
     use super::*;
 
     /// Deploy-time bootstrap. Stores the bot operator's authority, the

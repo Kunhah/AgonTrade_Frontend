@@ -1,5 +1,5 @@
 /* =====================================================================
-   eq-fx.js — EpochalQuant motion layer
+   agon-fx.js — Agon Trade motion layer
    ---------------------------------------------------------------------
    Vanilla, dependency-free, CSP-safe (`script-src 'self'`). Loaded with
    `defer` from both the SSG-generated documents and frontend/index.html.
@@ -10,7 +10,7 @@
    anyone understand or do anything, and a fragment shader behind a
    pricing table is just expensive wallpaper. What replaced it is one
    scene, in one place, that is *about* the product: an orbital system
-   of coins — the exchanges and the pairs they list — around the EQ chip,
+   of coins — the exchanges and the pairs they list — around the Agon chip,
    in the landing page's "pairs and exchanges" section.
 
    Why this is JavaScript and not Rust: the WASM bundle is already the
@@ -21,7 +21,7 @@
 
    Contract with Dioxus. Dioxus owns the DOM. This file therefore only:
      - appends the scene inside an element the app rendered *empty* and
-       marked `data-eq-scene` (Dioxus does not diff into empty static
+       marked `data-agon-scene` (Dioxus does not diff into empty static
        children, so the scene survives re-renders),
      - adds attributes and CSS custom properties to existing elements,
        which Dioxus never removes because it never declared them.
@@ -61,34 +61,34 @@
        has to stay out of this list: `.biz-timeline-step` uses it for its
        step marker (the sheen erased all four of them), while
        `.market-mover-card` only uses `::before` and is safe here. */
-    "data-eq-spot": [
+    "data-agon-spot": [
       ".biz-card", ".biz-tile", ".biz-item", ".biz-cap-card",
       ".biz-tailored-card", ".biz-driver-card", ".biz-sdk-card",
       ".biz-meta-card", ".biz-stat",
       ".biz-compare-row:not(.biz-compare-head)", ".biz-faq-item",
       ".feature-card", ".pricing-card", ".trust-chip",
-      ".engine-gate", ".eq-surface", ".market-mover-card"
+      ".engine-gate", ".agon-surface", ".market-mover-card"
     ],
     // Parallax rotation. Reserved for a handful of large hero objects;
     // tilting a grid of twelve cards reads as a gimmick, tilting the
     // one instrument in the hero reads as depth.
-    "data-eq-tilt": [".hero-terminal", ".biz-hero-panel"],
+    "data-agon-tilt": [".hero-terminal", ".biz-hero-panel"],
     // Buttons that lean toward the cursor before it arrives.
-    "data-eq-magnet": [
+    "data-agon-magnet": [
       ".hero-actions .btn", ".biz-hero-actions .btn",
       ".biz-cta-actions .btn", ".cta-section .btn"
     ],
     // Count-up on first reveal.
-    "data-eq-odometer": [".biz-stat-value", ".biz-gain-metric"],
+    "data-agon-odometer": [".biz-stat-value", ".biz-gain-metric"],
     // Scroll-linked progress rail.
-    "data-eq-rail": [".biz-timeline-grid"]
+    "data-agon-rail": [".biz-timeline-grid"]
   };
 
 
   /* ==================================================================
      2. The opening scene
      ------------------------------------------------------------------
-     The orbit of exchanges and pairs around the EQ chip on the landing
+     The orbit of exchanges and pairs around the Agon chip on the landing
      page. Built here rather than in the rsx! for three reasons: it is
      ~6 KB of SVG that nobody needs in the WASM bundle or in the SSR
      body, it is entirely decorative, and mounting it into an element the
@@ -96,7 +96,7 @@
 
      The discs are real CSS 3D cylinders — two faces and a milled rim of
      `RIM_SEGMENTS` strips — sharing ONE perspective that lives on
-     `.eq-scene`. That shared space is the whole point: a nearer coin is
+     `.agon-scene`. That shared space is the whole point: a nearer coin is
      genuinely larger, and an orbiting coin passes in front of the core
      and behind it.
 
@@ -248,7 +248,7 @@
        to travel, which is the plastic-counter look. */
     sol:   { a: "#79edc8", b: "#7442e0", c: "#170637", rim: "#a97cf5", glyph: "#06101a", m: 0.44, ticker: "SOL" },
     usdc:  { a: "#a8d3fb", b: "#1f66b5", c: "#041a34", rim: "#6aa8e6", glyph: "#ffffff", ticker: "USDC" },
-    chart: { a: "#41627c", b: "#132433", c: "#03080e", rim: "#5fcfa4", glyph: null, ticker: "EQ" },
+    chart: { a: "#41627c", b: "#132433", c: "#03080e", rim: "#5fcfa4", glyph: null, ticker: "Agon" },
     /* Tokens with no drawn glyph carry their ticker on both faces. */
     bnb:   { a: "#fff0b3", b: "#e0ad1c", c: "#3a2a02", rim: "#ffd966", glyph: "#2a1d00", ticker: "BNB" },
     xrp:   { a: "#e3e8ee", b: "#5b6773", c: "#0d1116", rim: "#b3bdc7", glyph: "#0b0f14", ticker: "XRP" },
@@ -445,7 +445,7 @@
        the disc: a small source in a polished surface reflects as a tight
        anisotropic streak, and the size of that streak is most of what the
        eye reads as "how polished is this". The travelling hotspot is a
-       separate layer in CSS (`--eq-spec`) because a highlight painted on
+       separate layer in CSS (`--agon-spec`) because a highlight painted on
        the face turns with the metal, and a reflection must not. */
     var spec = svgEl("radialGradient", { id: gid + "s" });
     spec.appendChild(gstop("0", "#ffffff", back ? "0.24" : "0.46"));
@@ -477,7 +477,7 @@
     var RIM_SEGMENTS = segs || RIM_SEGMENTS_MAX;
     var pal = COIN_KINDS[kind] || COIN_KINDS.btc;
     var rim = document.createElement("div");
-    rim.className = "eq-coin__rim";
+    rim.className = "agon-coin__rim";
     for (var i = 0; i < RIM_SEGMENTS; i++) {
       var a = (360 / RIM_SEGMENTS) * i;
       /* Lighting that survives the rotation.
@@ -521,14 +521,14 @@
 
   function buildCoin(kind, uid, segs) {
     var body = document.createElement("div");
-    body.className = "eq-coin__body";
+    body.className = "agon-coin__body";
 
     var front = document.createElement("div");
-    front.className = "eq-coin__face eq-coin__face--front";
+    front.className = "agon-coin__face agon-coin__face--front";
     front.appendChild(faceSvg(kind, uid, false));
 
     var back = document.createElement("div");
-    back.className = "eq-coin__face eq-coin__face--back";
+    back.className = "agon-coin__face agon-coin__face--back";
     back.appendChild(faceSvg(kind, uid, true));
 
     body.appendChild(buildRim(kind, segs));
@@ -541,14 +541,14 @@
      The arrangement: every market, one engine
      ------------------------------------------------------------------
      The section this scene sits in is about reach — four exchanges and
-     the pairs they list — so the scene is an orbital system. The EQ chip
+     the pairs they list — so the scene is an orbital system. The Agon chip
      is the core, held inside two gyroscope rings. The four exchanges ride
      a tight inner orbit and stay turned toward the reader so their names
      can be read; the pairs ride a wide outer orbit in the other direction
      and spin as they go. Data links run from the core to each exchange,
      with packets flowing both ways: prices in, orders out.
 
-     All of it lives in ONE perspective (on `.eq-scene`), so an orbiting
+     All of it lives in ONE perspective (on `.agon-scene`), so an orbiting
      coin is genuinely larger on the near side, passes in front of the
      core and behind it, and the rings are real 3D circles the coins
      travel exactly along. The coin positions are computed here with the
@@ -556,7 +556,7 @@
      every coin on its ring.
 
      PERSP and ORIGIN must agree with `perspective` / `perspective-origin`
-     on `.eq-scene` in eq-fx.css. The link overlay is drawn by projecting
+     on `.agon-scene` in agon-fx.css. The link overlay is drawn by projecting
      3D points through them. */
   var PERSP = 1150;
   var ORIGIN = { x: 0.5, y: 0.5 };
@@ -606,10 +606,10 @@
 
   function makeCoinEl(kind, uid, segs, delay) {
     var outer = document.createElement("div");
-    outer.className = "eq-coin eq-coin--" + kind;
-    outer.style.cssText = "--eq-fx:0px;--eq-fy:0px;--eq-cd:" + delay + "ms";
+    outer.className = "agon-coin agon-coin--" + kind;
+    outer.style.cssText = "--agon-fx:0px;--agon-fy:0px;--agon-cd:" + delay + "ms";
     var mid = document.createElement("div");
-    mid.className = "eq-coin__in";
+    mid.className = "agon-coin__in";
     var body = buildCoin(kind, uid, segs);
     mid.appendChild(body);
     outer.appendChild(mid);
@@ -646,7 +646,7 @@
       coin.el.style.display = hide ? "none" : "";
       coin.hidden = hide;
       coin.w = coin.size * S * (coin.isCore ? Math.sqrt(boost) : boost);
-      coin.el.style.setProperty("--eq-cw", coin.w.toFixed(2) + "px");
+      coin.el.style.setProperty("--agon-cw", coin.w.toFixed(2) + "px");
     }
     /* Re-space each ring over the coins it is actually showing, so the
        narrow layout has no gap where the dropped coins were. */
@@ -717,7 +717,7 @@
     var uid = "eqs" + (scenes.length + 1) + "-";
 
     var wrap = document.createElement("div");
-    wrap.className = "eq-scene eq-scene--orbit";
+    wrap.className = "agon-scene agon-scene--orbit";
     wrap.setAttribute("aria-hidden", "true");
 
     /* The link overlay is flat, in the scene's z = 0 plane, OUTSIDE the
@@ -725,21 +725,21 @@
        must not be transformed a second time. Being a plane at z = 0 is
        also what occludes it correctly — coins on the near side of the
        orbit pass over the links, coins on the far side pass under. */
-    var links = svgEl("svg", { class: "eq-orbit__links", "aria-hidden": "true", focusable: "false" });
+    var links = svgEl("svg", { class: "agon-orbit__links", "aria-hidden": "true", focusable: "false" });
     wrap.appendChild(links);
 
     var sys = document.createElement("div");
-    sys.className = "eq-orbit";
+    sys.className = "agon-orbit";
     wrap.appendChild(sys);
 
     var glow = document.createElement("div");
-    glow.className = "eq-orbit__glow";
+    glow.className = "agon-orbit__glow";
     sys.appendChild(glow);
 
     var gyros = [];
     for (var g = 0; g < 2; g++) {
       var gy = document.createElement("div");
-      gy.className = "eq-orbit__gyro eq-orbit__gyro--" + g;
+      gy.className = "agon-orbit__gyro agon-orbit__gyro--" + g;
       sys.appendChild(gy);
       gyros.push(gy);
     }
@@ -747,7 +747,7 @@
     var rings = [];
     for (var i = 0; i < ORBITS.length; i++) {
       var ringEl = document.createElement("div");
-      ringEl.className = "eq-orbit__ring eq-orbit__ring--" + ORBITS[i].name;
+      ringEl.className = "agon-orbit__ring agon-orbit__ring--" + ORBITS[i].name;
       ringEl.style.transform = "rotateZ(" + ORBITS[i].tz + "deg) rotateX(" + ORBITS[i].tx + "deg)";
       ringEl.style.animationDelay = (120 + i * 160) + "ms";
       sys.appendChild(ringEl);
@@ -756,7 +756,7 @@
 
     var coins = [];
     var core = makeCoinEl(CORE.k, uid + "core-", CORE.segs, 0);
-    core.outer.classList.add("eq-coin--core");
+    core.outer.classList.add("agon-coin--core");
     sys.appendChild(core.outer);
     coins.push({
       el: core.outer, body: core.body, k: CORE.k, spec: CORE, size: CORE.size,
@@ -785,11 +785,11 @@
     var linkEls = [];
     for (i = 0; i < coins.length; i++) {
       if (!coins[i].ring || coins[i].ring.o.name !== "venues") continue;
-      var line = svgEl("line", { class: "eq-orbit__link" });
+      var line = svgEl("line", { class: "agon-orbit__link" });
       links.appendChild(line);
       var pk = [];
       for (var q = 0; q < LINK_PACKETS; q++) {
-        var dot = svgEl("circle", { class: "eq-orbit__packet", r: 3 });
+        var dot = svgEl("circle", { class: "agon-orbit__packet", r: 3 });
         links.appendChild(dot);
         pk.push(dot);
       }
@@ -803,7 +803,7 @@
     }
 
     mount.appendChild(wrap);
-    mount.setAttribute("data-eq-scene-state", "live");
+    mount.setAttribute("data-agon-scene-state", "live");
 
     var sc = {
       mount: mount, wrap: wrap, sys: sys, links: links, linkEls: linkEls,
@@ -830,7 +830,7 @@
     if (sc.wrap && sc.wrap.parentNode) sc.wrap.parentNode.removeChild(sc.wrap);
     if (sc.mount) {
       delete sc.mount.__eqScene;
-      sc.mount.removeAttribute("data-eq-scene-state");
+      sc.mount.removeAttribute("data-agon-scene-state");
       if (io) io.unobserve(sc.mount);
     }
     var i = scenes.indexOf(sc);
@@ -916,17 +916,17 @@
       coin.el.style.transform =
         "translate3d(" + pos.x.toFixed(1) + "px," + pos.y.toFixed(1) + "px," + pos.z.toFixed(1) + "px)";
       var b = coin.body.style;
-      b.setProperty("--eq-spec", (-Math.sin(spin * D2R) * 24).toFixed(1) + "%");
-      b.setProperty("--eq-spin", spin.toFixed(2) + "deg");
-      b.setProperty("--eq-tiltx", tilt.toFixed(2) + "deg");
-      coin.el.style.setProperty("--eq-lift", coin.lift.toFixed(3));
+      b.setProperty("--agon-spec", (-Math.sin(spin * D2R) * 24).toFixed(1) + "%");
+      b.setProperty("--agon-spin", spin.toFixed(2) + "deg");
+      b.setProperty("--agon-tiltx", tilt.toFixed(2) + "deg");
+      coin.el.style.setProperty("--agon-lift", coin.lift.toFixed(3));
       /* Depth cue: the far side of an orbit is darker. Applied as a
-         brightness filter on the faces (see eq-fx.css), and only written
+         brightness filter on the faces (see agon-fx.css), and only written
          when it moves enough to see, since each write repaints. */
       var dim = coin.isCore ? 1 : clamp(0.78 + pos.z / (sc.S || 1) * 0.9, 0.5, 1.08);
       if (Math.abs(dim - (coin.dim || 0)) > 0.02) {
         coin.dim = dim;
-        coin.el.style.setProperty("--eq-dim", dim.toFixed(2));
+        coin.el.style.setProperty("--agon-dim", dim.toFixed(2));
       }
     }
 
@@ -997,15 +997,15 @@
 
   function attachTilt(el) {
     var s = { el: el, rx: 0, ry: 0, trx: 0, try_: 0, k: 0, tk: 0 };
-    /* The `eq-tilt-on` class is what lets the stylesheet raise the
+    /* The `agon-tilt-on` class is what lets the stylesheet raise the
        transform to `!important` only while the element is actually being
-       tilted — see the comment on `[data-eq-tilt].eq-tilt-on` in
-       eq-fx.css. It is removed again in the loop once the spring has
+       tilted — see the comment on `[data-agon-tilt].agon-tilt-on` in
+       agon-fx.css. It is removed again in the loop once the spring has
        returned to rest, so a card's own reveal animation owns its
        transform at every other moment. */
     el.addEventListener("pointerenter", function () {
       s.tk = 1;
-      el.classList.add("eq-tilt-on");
+      el.classList.add("agon-tilt-on");
       start();
     }, { passive: true });
     el.addEventListener("pointerleave", function () {
@@ -1164,9 +1164,9 @@
       if (!moving && !sp.live) continue;
       sp.live = moving;
       var st = sp.el.style;
-      st.setProperty("--eq-sx", (sp.x * 100).toFixed(2) + "%");
-      st.setProperty("--eq-sy", (sp.y * 100).toFixed(2) + "%");
-      st.setProperty("--eq-sk", sp.k.toFixed(3));
+      st.setProperty("--agon-sx", (sp.x * 100).toFixed(2) + "%");
+      st.setProperty("--agon-sy", (sp.y * 100).toFixed(2) + "%");
+      st.setProperty("--agon-sk", sp.k.toFixed(3));
       if (moving) busy = true;
     }
 
@@ -1180,12 +1180,12 @@
       ti.k = lerp(ti.k, ti.tk * f, 0.10);
       if (Math.abs(ti.rx - ti.trx * f) > 0.01 || Math.abs(ti.ry - ti.try_ * f) > 0.01 ||
           Math.abs(ti.k - ti.tk * f) > 0.005) busy = true;
-      ti.el.style.setProperty("--eq-rx", ti.rx.toFixed(3) + "deg");
-      ti.el.style.setProperty("--eq-ry", ti.ry.toFixed(3) + "deg");
-      ti.el.style.setProperty("--eq-tk", ti.k.toFixed(3));
+      ti.el.style.setProperty("--agon-rx", ti.rx.toFixed(3) + "deg");
+      ti.el.style.setProperty("--agon-ry", ti.ry.toFixed(3) + "deg");
+      ti.el.style.setProperty("--agon-tk", ti.k.toFixed(3));
       /* Hand the transform back once the lean has fully unwound. */
       if (ti.tk === 0 && Math.abs(ti.rx) < 0.02 && Math.abs(ti.ry) < 0.02 && ti.k < 0.02) {
-        ti.el.classList.remove("eq-tilt-on");
+        ti.el.classList.remove("agon-tilt-on");
       }
     }
 
@@ -1197,8 +1197,8 @@
       mg.x = lerp(mg.x, mg.tx * mf, 0.16);
       mg.y = lerp(mg.y, mg.ty * mf, 0.16);
       if (Math.abs(mg.x - mg.tx * mf) > 0.05 || Math.abs(mg.y - mg.ty * mf) > 0.05) busy = true;
-      mg.el.style.setProperty("--eq-mx", mg.x.toFixed(2) + "px");
-      mg.el.style.setProperty("--eq-my", mg.y.toFixed(2) + "px");
+      mg.el.style.setProperty("--agon-mx", mg.x.toFixed(2) + "px");
+      mg.el.style.setProperty("--agon-my", mg.y.toFixed(2) + "px");
     }
 
     /* --- rails --- */
@@ -1223,7 +1223,7 @@
       ra.tv = prog;
       ra.v = lerp(ra.v, ra.tv, still ? 1 : 0.16);
       if (Math.abs(ra.v - ra.tv) > 0.002) busy = true;
-      ra.el.style.setProperty("--eq-rail", ra.v.toFixed(4));
+      ra.el.style.setProperty("--agon-rail", ra.v.toFixed(4));
     }
 
     /* --- odometers --- */
@@ -1265,20 +1265,20 @@
 
   function scan() {
     /* One mount, one scene. The element is rendered empty by the app and
-       marked `data-eq-scene`, which is what keeps this out of Dioxus's
+       marked `data-agon-scene`, which is what keeps this out of Dioxus's
        way — see the contract at the top of the file. */
-    var mounts = document.querySelectorAll("[data-eq-scene]");
+    var mounts = document.querySelectorAll("[data-agon-scene]");
     for (var i = 0; i < mounts.length; i++) {
       var mount = mounts[i];
-      if (mount.__eqScene || mount.getAttribute("data-eq-scene-state")) continue;
+      if (mount.__eqScene || mount.getAttribute("data-agon-scene-state")) continue;
       var sc = makeScene(mount);
       if (sc) scenes.push(sc);
     }
 
     // Decorative cursor tracking is intentionally not attached. Hover remains
     // available for real controls through their normal CSS states.
-    eachNew(AUTO["data-eq-rail"].join(","), "data-eq-rail", attachRail);
-    eachNew(AUTO["data-eq-odometer"].join(","), "data-eq-odometer", function (el) {
+    eachNew(AUTO["data-agon-rail"].join(","), "data-agon-rail", attachRail);
+    eachNew(AUTO["data-agon-odometer"].join(","), "data-agon-odometer", function (el) {
       var before = odos.length;
       attachOdometer(el);
       if (odos.length > before && odoIo) {
@@ -1350,11 +1350,11 @@
   function observeOutlet() {
     if (!("MutationObserver" in window)) return;
 
-    /* Observe `document.body`, not `#eq-main`.
+    /* Observe `document.body`, not `#agon-main`.
 
        Hydration leaves the server-rendered tree in the document under a
        hidden wrapper and mounts a second copy alongside it, so there are
-       two elements with id `eq-main` on the built page (measured).
+       two elements with id `agon-main` on the built page (measured).
        `getElementById` returns the first — the dead one — and an
        observer bound to it never sees a single mutation in the tree the
        user is actually looking at. Body is the only node guaranteed to

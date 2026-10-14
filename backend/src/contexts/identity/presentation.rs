@@ -341,7 +341,7 @@ pub async fn register_handler(
     };
 
     // Attribute this signup to a marketing-link campaign if the visitor arrived
-    // through a tracked link (eq_ref cookie). Best-effort; never fails signup.
+    // through a tracked link (agon_ref cookie). Best-effort; never fails signup.
     if let Some(user_id) = response.user_id {
         crate::marketing_links::attribute_signup(
             auth_service.pool(),

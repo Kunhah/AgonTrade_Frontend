@@ -25,11 +25,11 @@ const hideBootNotice = () => {
   if (el) el.remove();
 };
 const ensureClientRoot = () => {
-  let root = document.getElementById("eq-client-root");
+  let root = document.getElementById("agon-client-root");
   if (!root) {
     root = document.createElement("div");
-    root.id = "eq-client-root";
-    root.setAttribute("data-eq-client-root", "");
+    root.id = "agon-client-root";
+    root.setAttribute("data-agon-client-root", "");
     const ssrRoot = document.getElementById("main");
     if (ssrRoot && ssrRoot.parentNode) {
       ssrRoot.parentNode.insertBefore(root, ssrRoot.nextSibling);
@@ -87,10 +87,10 @@ const BOOT_FAIL_MS = 15000;
 // inserted. A bare element (a placeholder, a comment anchor) is not a booted app.
 //
 // This predicate is the difference between reporting the truth and reporting `init-ok` for
-// a dead page: on 2026-07-23 a broken bundle left #eq-client-root empty for the full
+// a dead page: on 2026-07-23 a broken bundle left #agon-client-root empty for the full
 // timeout and boot still logged success, which also disarmed both watchdogs below.
 const clientTreeReady = () => {
-  const root = document.getElementById("eq-client-root");
+  const root = document.getElementById("agon-client-root");
   if (!root || !root.children.length) return false;
   return (
     root.textContent.trim().length > 0 ||
@@ -183,11 +183,11 @@ const markHydrated = async (startedAt, ssrHtml, path) => {
   }
   window.__eqHydrated = true;
   window.__eqBootStage = "hydrated";
-  document.documentElement.setAttribute("data-eq-boot", "hydrated");
+  document.documentElement.setAttribute("data-agon-boot", "hydrated");
   hideBootNotice();
   await initVaultFallback();
   const elapsed = Math.round(performance.now() - startedAt);
-  const children = document.getElementById("eq-client-root")?.children.length ?? 0;
+  const children = document.getElementById("agon-client-root")?.children.length ?? 0;
   postLog(
     "info",
     "init-ok",
@@ -205,25 +205,25 @@ const markHydrated = async (startedAt, ssrHtml, path) => {
 };
 
 const BOOTSTRAP_VERSION = "2026-05-12-wasm-mismatch-fix-v1";
-// SSG injects `<meta name="eq-asset-version">` with the canonical asset version. Reading it
+// SSG injects `<meta name="agon-asset-version">` with the canonical asset version. Reading it
 // here means the dynamic `import()` URL matches the `<link rel="modulepreload">` and
 // `<link rel="preload">` URLs the SSG emitted — otherwise the browser fetches each asset
 // twice (once for the preload, once for the import, with different query strings).
 const ASSET_VERSION =
-  document.querySelector('meta[name="eq-asset-version"]')?.getAttribute("content") ||
+  document.querySelector('meta[name="agon-asset-version"]')?.getAttribute("content") ||
   BOOTSTRAP_VERSION;
 const cacheBust = (path) => {
   const sep = path.includes("?") ? "&" : "?";
   return `${path}${sep}v=${encodeURIComponent(ASSET_VERSION)}`;
 };
 
-// `eq-boot-mode=dx` (emitted by the SSG for a `dx build --wasm-split` build) means the dx glue —
+// `agon-boot-mode=dx` (emitted by the SSG for a `dx build --wasm-split` build) means the dx glue —
 // loaded via its own `<script type="module">` — boots the Dioxus app and owns lazy route-chunk
 // loading. In that mode bootstrap.js must NOT import the wasm-pack glue (a fixed name that does
 // not exist in a split build) or call init(); it still runs the auth guard + the SSR→client-root
 // swap below. Default ("wasmpack") preserves the monolith behavior exactly.
 const BOOT_MODE =
-  document.querySelector('meta[name="eq-boot-mode"]')?.getAttribute("content") || "wasmpack";
+  document.querySelector('meta[name="agon-boot-mode"]')?.getAttribute("content") || "wasmpack";
 
 // Resource-load failures (a <script>/<link> whose fetch 404s, or a module script whose
 // *static dependency* 404s) do not bubble, so they are invisible to a normal error
@@ -282,7 +282,7 @@ const frontendModulePromise =
     ? null
     : (() => {
         try {
-          return import(cacheBust("/epochalquant_frontend.js")).catch((err) => {
+          return import(cacheBust("/agontrade_frontend.js")).catch((err) => {
             window.__eqFrontendImportError = err;
             throw err;
           });
@@ -291,7 +291,7 @@ const frontendModulePromise =
           return Promise.reject(err);
         }
       })();
-const LOGOUT_IN_PROGRESS_STORAGE_KEY = "eq_logout_in_progress";
+const LOGOUT_IN_PROGRESS_STORAGE_KEY = "agon_logout_in_progress";
 
 const currentLangFromPath = () => {
   const m = window.location.pathname.match(/^\/(en-us|pt-br|es)(\/|$)/i);
@@ -444,7 +444,7 @@ const showOtpStep = (form) => {
   const otpInput = ensureFallbackOtpInput(form);
   if (!otpInput) return;
 
-  form.dataset.eqOtpMode = "1";
+  form.dataset.agonOtpMode = "1";
   const credentialGroups = [
     form.querySelector('[for="identifier"]')?.closest(".form-group"),
     form.querySelector('[for="password"]')?.closest(".form-group"),
@@ -494,7 +494,7 @@ const showOtpStep = (form) => {
     backBtn.style.marginTop = "0.6rem";
     backBtn.style.width = "100%";
     backBtn.addEventListener("click", () => {
-      form.dataset.eqOtpMode = "0";
+      form.dataset.agonOtpMode = "0";
       credentialGroups.forEach((el) => {
         el.style.display = "";
       });
@@ -765,8 +765,8 @@ const bootstrapAuthRouteGuard = async () => {
 const candidateApiUrls = (path) => {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   const urls = [normalized];
-  if (typeof window !== "undefined" && window.EPOCHALQUANT_API_BASE) {
-    const base = String(window.EPOCHALQUANT_API_BASE).replace(/\/+$/, "");
+  if (typeof window !== "undefined" && window.AGONTRADE_API_BASE) {
+    const base = String(window.AGONTRADE_API_BASE).replace(/\/+$/, "");
     urls.push(`${base}${normalized}`);
   }
   try {
@@ -1217,7 +1217,7 @@ const getCookieValue = (name) => {
   return "";
 };
 
-const COOKIE_CONSENT_KEY = "eq_cookie_consent_v1";
+const COOKIE_CONSENT_KEY = "agon_cookie_consent_v1";
 const COOKIE_CONSENT_PROMPT_DELAY_MS = 2400;
 let cookieConsentPromptTimer = 0;
 
@@ -1233,7 +1233,7 @@ const setCookieConsentFallback = (value) => {
 };
 
 const removeCookieReopenFallback = () => {
-  const chip = document.getElementById("eq-cookie-reopen");
+  const chip = document.getElementById("agon-cookie-reopen");
   if (chip && chip.parentNode) {
     chip.parentNode.removeChild(chip);
   }
@@ -1244,7 +1244,7 @@ const syncCookieConsentFallback = () => {
     clearTimeout(cookieConsentPromptTimer);
     cookieConsentPromptTimer = 0;
   }
-  const banner = document.getElementById("eq-cookie-banner");
+  const banner = document.getElementById("agon-cookie-banner");
   let stored = "";
   try {
     stored = window.localStorage?.getItem(COOKIE_CONSENT_KEY) || "";
@@ -1253,7 +1253,7 @@ const syncCookieConsentFallback = () => {
 
   if (stored === "accepted" || stored === "rejected") {
     if (banner) {
-      banner.classList.remove("eq-cookie-ready");
+      banner.classList.remove("agon-cookie-ready");
       banner.style.display = "none";
     }
     removeCookieReopenFallback();
@@ -1261,7 +1261,7 @@ const syncCookieConsentFallback = () => {
   }
 
   if (banner) {
-    banner.classList.remove("eq-cookie-ready");
+    banner.classList.remove("agon-cookie-ready");
     Object.assign(banner.style, {
       position: "fixed",
       inset: "auto",
@@ -1287,7 +1287,7 @@ const syncCookieConsentFallback = () => {
       if (latest === "accepted" || latest === "rejected") return;
       banner.style.display = "";
       requestAnimationFrame(() => {
-        banner.classList.add("eq-cookie-ready");
+        banner.classList.add("agon-cookie-ready");
         banner.style.opacity = "1";
         banner.style.transform = "translate3d(0, 0, 0)";
       });
@@ -1302,8 +1302,8 @@ const syncCookieConsentFallback = () => {
 // real import is available via `performance.getEntriesByName(...)` if we need to log it.
 const logFrontendAssetTiming = () => {
   if (typeof performance === "undefined" || !performance.getEntriesByType) return;
-  const wasmUrl = cacheBust("/epochalquant_frontend_bg.wasm");
-  const jsUrl = cacheBust("/epochalquant_frontend.js");
+  const wasmUrl = cacheBust("/agontrade_frontend_bg.wasm");
+  const jsUrl = cacheBust("/agontrade_frontend.js");
   const entries = performance.getEntriesByType("resource");
   for (const url of [jsUrl, wasmUrl]) {
     const entry = entries.find((e) => e.name && e.name.endsWith(url));
@@ -1322,7 +1322,7 @@ const clearAuthStorageFallback = async () => {
     document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
   });
   try {
-    window.localStorage?.removeItem("epochalquant_auth_token");
+    window.localStorage?.removeItem("agontrade_auth_token");
   } catch (_) {}
   window.__eqBootstrapUser = null;
   try {
@@ -2198,7 +2198,7 @@ document.addEventListener("submit", async (evt) => {
   const id = form.id || "";
   if (id !== "register-form" && id !== "login-form") return;
 
-  form.dataset.eqSubmitTs = String(Date.now());
+  form.dataset.agonSubmitTs = String(Date.now());
   // After Dioxus has hydrated, it handles the submit via its own onsubmit.
   // Don't run the JS fallback or we'll race two parallel auth requests.
   if (window.__eqHydrated) return;
@@ -2221,11 +2221,11 @@ document.addEventListener("click", (evt) => {
   if (window.__eqHydrated) return;
 
   const clickTs = Date.now();
-  form.dataset.eqClickTs = String(clickTs);
+  form.dataset.agonClickTs = String(clickTs);
   // If Dioxus prevents native submit, execute fallback manually.
   setTimeout(() => {
     if (window.__eqHydrated) return;
-    const submitTs = Number(form.dataset.eqSubmitTs || "0");
+    const submitTs = Number(form.dataset.agonSubmitTs || "0");
     if (submitTs >= clickTs) return;
     runAuthFallback(form, id, "click-fallback");
   }, 120);
@@ -2251,11 +2251,11 @@ window.addEventListener("unhandledrejection", (evt) => {
 (async () => {
   window.__eqBootStage = "start";
   syncCookieConsentFallback();
-  document.getElementById("eq-cookie-accept")?.addEventListener("click", () => {
+  document.getElementById("agon-cookie-accept")?.addEventListener("click", () => {
     setCookieConsentFallback("accepted");
     syncCookieConsentFallback();
   });
-  document.getElementById("eq-cookie-reject")?.addEventListener("click", () => {
+  document.getElementById("agon-cookie-reject")?.addEventListener("click", () => {
     setCookieConsentFallback("rejected");
     syncCookieConsentFallback();
   });
@@ -2295,7 +2295,7 @@ window.addEventListener("unhandledrejection", (evt) => {
     if (BOOT_MODE === "dx") {
       // dx's own `<script type="module">` boots the Dioxus app and lazy-loads route chunks. We
       // don't import/init the wasm here — just await the auth guard, then wait for dx to render
-      // into #eq-client-root and run the SSR→client-root swap (same MutationObserver path).
+      // into #agon-client-root and run the SSR→client-root swap (same MutationObserver path).
       await authGuardPromise;
       window.__eqBootStage = "awaiting_dx_render";
     } else {
@@ -2306,16 +2306,16 @@ window.addEventListener("unhandledrejection", (evt) => {
       }
       window.__eqBootStage = "running_init";
       // CRITICAL: pass the cache-busted WASM URL explicitly. Called with no argument the
-      // wasm-bindgen glue defaults to `new URL('epochalquant_frontend_bg.wasm', import.meta.url)`,
+      // wasm-bindgen glue defaults to `new URL('agontrade_frontend_bg.wasm', import.meta.url)`,
       // which DROPS the `?v=` query — so the actual instantiation fetch hits the bare
-      // `/epochalquant_frontend_bg.wasm` URL. That URL is served `immutable, max-age=1y`, so a CDN
+      // `/agontrade_frontend_bg.wasm` URL. That URL is served `immutable, max-age=1y`, so a CDN
       // pins whatever WASM it first cached: after a deploy that ships a new glue (+ new versioned
       // WASM) the bare URL still serves the PREVIOUS build's WASM, and new-glue + old-WASM dies with
       // `wasm.__wasm_bindgen_func_elem_NNN is not a function`. Passing the versioned URL (object form
       // avoids the deprecation warning) routes the fetch through the same `?v=<wasm-hash>` string as
       // the SSG's `<link rel=preload>`, so the cache-bust actually applies to the WASM and the
       // preload is reused instead of double-fetched.
-      await init({ module_or_path: cacheBust("/epochalquant_frontend_bg.wasm") });
+      await init({ module_or_path: cacheBust("/agontrade_frontend_bg.wasm") });
       window.__eqBootStage = "awaiting_client_tree";
     }
 
@@ -2354,18 +2354,18 @@ window.addEventListener("unhandledrejection", (evt) => {
     // silently disarmed by a premature success flag.
     window.__eqHydrated = false;
     window.__eqBootStage = "failed";
-    document.documentElement.setAttribute("data-eq-boot", "failed");
+    document.documentElement.setAttribute("data-agon-boot", "failed");
     // Signals the CSS backstop to stop hiding the SSR shell. Emptying the client root also
-    // stops `body:has(#eq-client-root > *)` from matching, so either mechanism alone
+    // stops `body:has(#agon-client-root > *)` from matching, so either mechanism alone
     // restores the fallback page.
-    document.body.setAttribute("data-eq-boot-failed", "");
+    document.body.setAttribute("data-agon-boot-failed", "");
     try {
       ensureClientRoot().replaceChildren();
     } catch (_) {}
     const main = document.getElementById("main");
     if (main) {
       // Must be setProperty(..., "important"): the SSR shell is hidden by
-      // `[data-eq-ssr-root] { display: none !important }` from CRITICAL_BOOT_CSS, and a
+      // `[data-agon-ssr-root] { display: none !important }` from CRITICAL_BOOT_CSS, and a
       // plain inline `display: ""` loses to it — which is why this recovery path could
       // never actually un-hide the shell before.
       main.style.setProperty("display", "block", "important");

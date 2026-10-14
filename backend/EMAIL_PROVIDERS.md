@@ -32,7 +32,7 @@ EMAIL_PROVIDER=resend                       # alias of legacy EMAIL_DELIVERY_PRO
 EMAIL_FALLBACKS=brevo,mailjet,smtp2go,smtp  # comma-separated, in order
 
 # From address — full "Name <addr>" (Brevo/Mailjet get name+addr split out).
-EMAIL_FROM="EpochalQuant <no-reply@epochalquant.cloud>"   # falls back to RESEND_FROM_EMAIL
+EMAIL_FROM="Agon Trade <no-reply@agontrade.io>"   # falls back to RESEND_FROM_EMAIL
 
 # Per-provider credentials (set the ones you use; unset providers are skipped).
 RESEND_API_KEY=
@@ -67,6 +67,6 @@ Verify the **same** sending domain in every provider you enable.
   provider in SPF (e.g. `v=spf1 include:_spf.resend.com ~all`) and rely on each
   provider's DKIM for DMARC alignment on fallback sends.
 - **DMARC** — start permissive and tighten:
-  `_dmarc  TXT  "v=DMARC1; p=none; rua=mailto:dmarc@epochalquant.cloud"`,
+  `_dmarc  TXT  "v=DMARC1; p=none; rua=mailto:dmarc@agontrade.io"`,
   then move to `p=quarantine` once you've confirmed DKIM passes from each
   provider in the DMARC aggregate reports.

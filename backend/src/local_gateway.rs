@@ -41,7 +41,7 @@ pub fn local_activation(email: String, tier: i32, billing_period: String) -> Bil
     BillingEvent::SubscriptionActivated(ActivationData {
         email: Some(email),
         tier_number: tier,
-        tier_name: "EpochalQuant Plan".to_string(),
+        tier_name: "Agon Trade Plan".to_string(),
         tier_label: "Local".to_string(),
         billing_period,
         amount_total_cents: None,

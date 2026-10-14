@@ -10,7 +10,7 @@
 //!
 //! Two counters, both incremented, and the **larger** of the two decides:
 //!
-//! * a signed id in the `eq_free_tools` cookie — survives an IP change, dies
+//! * a signed id in the `agon_free_tools` cookie — survives an IP change, dies
 //!   when the browser is cleared;
 //! * a hash of the client IP — survives a cookie wipe or a private window,
 //!   dies behind a shared NAT.
@@ -61,7 +61,7 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// Cookie carrying the anonymous id. Long-lived: the point is to recognise the
 /// same browser tomorrow, not to track a session.
-const ANON_COOKIE: &str = "eq_free_tools";
+const ANON_COOKIE: &str = "agon_free_tools";
 const ANON_COOKIE_MAX_AGE: i64 = 60 * 60 * 24 * 365;
 
 /// Counter TTL. Longer than the window it covers so a run just before midnight

@@ -140,7 +140,7 @@ impl DlocalService {
             "currency": currency,
             "country": country,
             "order_id": external_reference,
-            "description": format!("EpochalQuant — {tier_name} ({billing_period})"),
+            "description": format!("Agon Trade — {tier_name} ({billing_period})"),
             "success_url": format!("{}/payment/success", self.app_base_url),
             "back_url": format!("{}/payment/cancel", self.app_base_url),
             "notification_url": format!("{}/api/payment/webhook/dlocal", self.app_base_url),

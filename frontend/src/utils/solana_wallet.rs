@@ -1,4 +1,4 @@
-//! Rust bindings for the `window.epochalSolana` JS bridge.
+//! Rust bindings for the `window.agonSolana` JS bridge.
 //!
 //! The bridge lives in `static/solana_wallet_bridge.js` and is loaded
 //! at boot from `index.html`. It wraps Phantom / Backpack / Solflare
@@ -34,12 +34,12 @@ pub struct SignAndSendResult {
     pub signature: String,
 }
 
-/// Fetch the `window.epochalSolana` object. Errors if the bridge
+/// Fetch the `window.agonSolana` object. Errors if the bridge
 /// script didn't load (script tag missing, network issue, CSP block).
 fn bridge() -> Result<js_sys::Object, String> {
     let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
-    let val = js_sys::Reflect::get(&window, &JsValue::from_str("epochalSolana"))
-        .map_err(|_| "window.epochalSolana lookup failed".to_string())?;
+    let val = js_sys::Reflect::get(&window, &JsValue::from_str("agonSolana"))
+        .map_err(|_| "window.agonSolana lookup failed".to_string())?;
     if val.is_undefined() || val.is_null() {
         return Err(
             "wallet bridge not loaded — solana_wallet_bridge.js is missing from index.html"
@@ -47,26 +47,26 @@ fn bridge() -> Result<js_sys::Object, String> {
         );
     }
     val.dyn_into::<js_sys::Object>()
-        .map_err(|_| "window.epochalSolana is not an object".to_string())
+        .map_err(|_| "window.agonSolana is not an object".to_string())
 }
 
 fn call_no_args(method: &str) -> Result<JsValue, String> {
     let b = bridge()?;
     let fn_val = js_sys::Reflect::get(&b, &JsValue::from_str(method))
-        .map_err(|_| format!("epochalSolana.{method} missing"))?;
+        .map_err(|_| format!("agonSolana.{method} missing"))?;
     let func: js_sys::Function = fn_val
         .dyn_into()
-        .map_err(|_| format!("epochalSolana.{method} is not a function"))?;
+        .map_err(|_| format!("agonSolana.{method} is not a function"))?;
     func.call0(&b).map_err(|e| stringify_js_error(&e, method))
 }
 
 fn call_one_arg(method: &str, arg: &str) -> Result<JsValue, String> {
     let b = bridge()?;
     let fn_val = js_sys::Reflect::get(&b, &JsValue::from_str(method))
-        .map_err(|_| format!("epochalSolana.{method} missing"))?;
+        .map_err(|_| format!("agonSolana.{method} missing"))?;
     let func: js_sys::Function = fn_val
         .dyn_into()
-        .map_err(|_| format!("epochalSolana.{method} is not a function"))?;
+        .map_err(|_| format!("agonSolana.{method} is not a function"))?;
     func.call1(&b, &JsValue::from_str(arg))
         .map_err(|e| stringify_js_error(&e, method))
 }

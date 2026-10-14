@@ -258,8 +258,8 @@ impl PaddleProvider {
             "items": [{
                 "quantity": 1,
                 "price": {
-                    "description": format!("EpochalQuant Strategy — {title}"),
-                    "product": { "name": "EpochalQuant Strategy", "tax_category": "standard" },
+                    "description": format!("Agon Trade Strategy — {title}"),
+                    "product": { "name": "Agon Trade Strategy", "tax_category": "standard" },
                     "unit_price": {
                         "amount": amount_cents.to_string(),
                         "currency_code": "USD"
@@ -499,7 +499,7 @@ fn map_paddle_event(event_type: &str, data: &Value) -> BillingEvent {
                 email,
                 tier_number,
                 tier_name: custom(data, "tier_name")
-                    .unwrap_or_else(|| "EpochalQuant Plan".to_string()),
+                    .unwrap_or_else(|| "Agon Trade Plan".to_string()),
                 tier_label: custom(data, "tier_name").unwrap_or_else(|| "Unknown".to_string()),
                 billing_period,
                 amount_total_cents: stored_amount_cents,

@@ -28,7 +28,7 @@ thread_local! {
 #[cfg(target_arch = "wasm32")]
 pub async fn refresh_session() -> Result<(), String> {
     // Block refresh attempts while a logout is in flight. Without this guard
-    // the eq-auth-changed listener (and any concurrent 401 retry) can race
+    // the agon-auth-changed listener (and any concurrent 401 retry) can race
     // the logout POST and re-issue tokens, leaving the user logged back in
     // immediately after clicking "log out". Cleared on successful login.
     if crate::components::auth_panel::logout_in_progress() {

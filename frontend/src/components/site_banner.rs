@@ -10,7 +10,7 @@
 //!
 //! Layout: the navbar is `fixed-top`, so a strip in normal flow would render underneath it.
 //! Instead the strip is fixed at `top: 0` and both the navbar and `.app-root` are pushed down by
-//! `--eq-banner-h`. Shifting both by the same amount preserves every page's existing navbar
+//! `--agon-banner-h`. Shifting both by the same amount preserves every page's existing navbar
 //! clearance. The height is a per-breakpoint constant instead of a measured value, so the text
 //! clamps to the strip — banners are meant to be one line, and the full text lives on the news
 //! item this links to.
@@ -26,7 +26,7 @@ use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::get_cookie;
 
-const DISMISSED_STORAGE_KEY: &str = "eq_dismissed_banners_v1";
+const DISMISSED_STORAGE_KEY: &str = "agon_dismissed_banners_v1";
 /// Cap the dismissal list so a long-lived visitor's localStorage entry can't grow forever.
 const DISMISSED_KEEP: usize = 20;
 
@@ -37,18 +37,18 @@ const DISMISSED_KEEP: usize = 20;
 /// audience the strip exists for — saw nothing at all and the whole surface looked broken.
 /// When the API has nothing and the visitor is carrying a session, this stands in instead.
 ///
-/// It is a placeholder with a placeholder's slug: dismissing it writes `eq-mock-*` to the same
+/// It is a placeholder with a placeholder's slug: dismissing it writes `agon-mock-*` to the same
 /// localStorage list as a real announcement, so it behaves exactly like one and cannot come
 /// back after being closed. Replace it by scheduling a real announcement — the moment the API
 /// returns a row, this is never constructed.
 #[cfg(target_arch = "wasm32")]
 fn mock_signed_in_banner(lang: Language) -> ActiveBanner {
     ActiveBanner {
-        slug: "eq-mock-signed-in-v1".to_string(),
+        slug: "agon-mock-signed-in-v1".to_string(),
         text: t(lang, "banner.mock.signed_in").to_string(),
         // A file that already ships in `images/`, so there is no new asset to add and no
         // external host for the CSP to allow.
-        image_url: Some("/images/EpochalQuantLogoV3(logo).svg".to_string()),
+        image_url: Some("/images/agon-touch-icon.png".to_string()),
     }
 }
 
@@ -68,13 +68,13 @@ fn has_session() -> bool {
 /// navbar through the `#mainNav` id, which outranks any class selector. Setting only the class
 /// rule left the navbar pinned at `top: 0`, covering the strip — the banner was being rendered
 /// and then hidden underneath the navbar. Both selectors now resolve to the same variable, and
-/// `#mainNav` itself falls back to `var(--eq-banner-h, 0px)` when no banner is mounted.
+/// `#mainNav` itself falls back to `var(--agon-banner-h, 0px)` when no banner is mounted.
 const BANNER_LAYOUT_CSS: &str = r#"
-:root { --eq-banner-h: 44px; }
-@media (max-width: 720px) { :root { --eq-banner-h: 64px; } }
+:root { --agon-banner-h: 44px; }
+@media (max-width: 720px) { :root { --agon-banner-h: 64px; } }
 .navbar.fixed-top,
-#mainNav { top: var(--eq-banner-h); }
-.app-root { padding-top: var(--eq-banner-h); }
+#mainNav { top: var(--agon-banner-h); }
+.app-root { padding-top: var(--agon-banner-h); }
 "#;
 
 #[derive(Clone, PartialEq, serde::Deserialize)]
@@ -147,10 +147,10 @@ pub fn SiteBanner(lang: Language) -> Element {
     rsx! {
         style { dangerous_inner_html: "{BANNER_LAYOUT_CSS}" }
         div {
-            id: "eq-site-banner",
+            id: "agon-site-banner",
             role: "region",
             "aria-label": t(lang, "banner.aria_label"),
-            style: "position: fixed; top: 0; left: 0; right: 0; z-index: 1035; height: var(--eq-banner-h); display: flex; align-items: center; gap: 0.75rem; padding: 0 clamp(0.75rem, 3vw, 1.5rem); background: linear-gradient(90deg, rgba(45, 212, 191, 0.16), rgba(96, 165, 250, 0.16)), rgba(6, 14, 24, 0.98); border-bottom: 1px solid rgba(148, 163, 184, 0.18); backdrop-filter: blur(12px);",
+            style: "position: fixed; top: 0; left: 0; right: 0; z-index: 1035; height: var(--agon-banner-h); display: flex; align-items: center; gap: 0.75rem; padding: 0 clamp(0.75rem, 3vw, 1.5rem); background: linear-gradient(90deg, rgba(45, 212, 191, 0.16), rgba(96, 165, 250, 0.16)), rgba(6, 14, 24, 0.98); border-bottom: 1px solid rgba(148, 163, 184, 0.18); backdrop-filter: blur(12px);",
             if let Some(image_url) = active.image_url.as_deref() {
                 img {
                     src: "{image_url}",
@@ -161,7 +161,7 @@ pub fn SiteBanner(lang: Language) -> Element {
                 }
             }
             Link {
-                class: "eq-site-banner-link",
+                class: "agon-site-banner-link",
                 to: Route::NewsRoute { lang },
                 style: "flex: 1; min-width: 0; display: block; color: #e2e8f0; text-decoration: none; font-size: 0.9rem; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;",
                 span {

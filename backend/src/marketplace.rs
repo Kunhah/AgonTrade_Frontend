@@ -187,7 +187,7 @@ pub struct MarketplacePurchase {
 
 /// Engine-computed verification record for a strategy config, written by the Bot
 /// (Phase 0). The marketplace only reads it; it never trusts client-supplied
-/// numbers. Lives in the shared `epochalquant` DB.
+/// numbers. Lives in the shared `agontrade` DB.
 #[derive(Clone, Debug, Serialize)]
 pub struct VerificationRecord {
     pub author_id: Uuid,
@@ -1653,7 +1653,7 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     .map_err(|e| format!("Failed to create creator_earnings: {e}"))?;
 
     // Phase 0: engine verification records (written by the Bot, read here). The
-    // shared `epochalquant` DB lets the marketplace gate on them directly.
+    // shared `agontrade` DB lets the marketplace gate on them directly.
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS strategy_verification (

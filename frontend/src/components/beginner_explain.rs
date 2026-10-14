@@ -18,7 +18,7 @@ pub fn BeginnerExplain(
     };
     let icon = if is_open { "−" } else { "?" };
     rsx! {
-        div { class: "eq-explain",
+        div { class: "agon-explain",
             style: "display: flex; flex-direction: column; gap: 0.35rem; margin: 0.35rem 0 0.5rem;",
             div { style: "display: flex; align-items: center; gap: 0.5rem;",
                 strong { style: "font-size: 0.92rem; color: var(--text-primary);", "{label}" }

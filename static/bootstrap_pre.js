@@ -2,11 +2,11 @@
   window.__eqHydrated = false;
 
   const ensureClientRoot = () => {
-    let root = document.getElementById("eq-client-root");
+    let root = document.getElementById("agon-client-root");
     if (!root) {
       root = document.createElement("div");
-      root.id = "eq-client-root";
-      root.setAttribute("data-eq-client-root", "");
+      root.id = "agon-client-root";
+      root.setAttribute("data-agon-client-root", "");
       const ssrRoot = document.getElementById("main");
       if (ssrRoot && ssrRoot.parentNode) {
         ssrRoot.parentNode.insertBefore(root, ssrRoot.nextSibling);
@@ -17,9 +17,9 @@
   };
 
   const prepareCookieBanner = () => {
-    const banner = document.getElementById("eq-cookie-banner");
+    const banner = document.getElementById("agon-cookie-banner");
     if (!banner) return;
-    banner.classList.remove("eq-cookie-ready");
+    banner.classList.remove("agon-cookie-ready");
     Object.assign(banner.style, {
       inset: "auto",
       left: "max(0.85rem, env(safe-area-inset-left))",

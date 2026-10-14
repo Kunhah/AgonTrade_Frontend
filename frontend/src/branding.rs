@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const TENANT_QUERY_PARAM: &str = "tenant";
-pub const TENANT_STORAGE_KEY: &str = "eq_tenant_org";
+pub const TENANT_STORAGE_KEY: &str = "agon_tenant_org";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Branding {
@@ -49,7 +49,7 @@ impl Branding {
         let mut css = String::from(":root {\n");
         if let Some(accent) = accent {
             css.push_str(&format!("  --accent-green: {accent};\n"));
-            css.push_str(&format!("  --eq-accent: {accent};\n"));
+            css.push_str(&format!("  --agon-accent: {accent};\n"));
             css.push_str(&format!("  --success-color: {accent};\n"));
             if let Some((r, g, b)) = parse_hex_rgb(accent) {
                 css.push_str(&format!(
@@ -171,7 +171,7 @@ mod tests {
         b.accent_color = Some("#3fcf9b".into());
         let css = b.css_override().expect("accent set → some");
         assert!(css.contains("--accent-green: #3fcf9b"));
-        assert!(css.contains("--eq-accent: #3fcf9b"));
+        assert!(css.contains("--agon-accent: #3fcf9b"));
         assert!(css.contains("--success-color: #3fcf9b"));
         assert!(css.contains("--accent-green-glow: rgba(63, 207, 155, 0.22)"));
     }

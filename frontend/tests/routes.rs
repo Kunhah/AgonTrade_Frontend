@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
-use epochalquant_frontend::app::Route;
-use epochalquant_frontend::i18n::Language;
+use agontrade_frontend::app::Route;
+use agontrade_frontend::i18n::Language;
 
 #[test]
 fn routes_match_expected_paths() {

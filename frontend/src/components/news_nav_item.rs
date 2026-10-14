@@ -21,7 +21,7 @@ use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 
-pub const NEWS_SEEN_STORAGE_KEY: &str = "eq_news_seen_v1";
+pub const NEWS_SEEN_STORAGE_KEY: &str = "agon_news_seen_v1";
 
 #[derive(Clone, PartialEq, serde::Deserialize)]
 pub struct LatestAnnouncement {

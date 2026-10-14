@@ -3,15 +3,15 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-epochal_swap = "EpochSWaP1111111111111111111111111111111111"
+agon_swap = "EpochSWaP1111111111111111111111111111111111"
 
 [programs.devnet]
-epochal_swap = "EpochSWaP1111111111111111111111111111111111"
+agon_swap = "EpochSWaP1111111111111111111111111111111111"
 
 [programs.mainnet]
 # Replace with the actual mainnet address after `anchor deploy`. The
 # placeholder above keeps localnet/devnet/`anchor build` working end-to-end.
-epochal_swap = "EpochSWaP1111111111111111111111111111111111"
+agon_swap = "EpochSWaP1111111111111111111111111111111111"
 
 [provider]
 cluster = "Localnet"

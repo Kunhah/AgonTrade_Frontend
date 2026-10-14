@@ -162,7 +162,7 @@ pub fn DeveloperApiKeysPanel(lang: Language, paid: bool) -> Element {
             p { class: "profile-section-body", { t(language, "dev_api_keys.body") } }
 
             if !paid {
-                div { class: "eq-panel eq-panel--accent eq-panel--tight",
+                div { class: "agon-panel agon-panel--accent agon-panel--tight",
                     style: "padding: 0.85rem 1rem; margin: 0.6rem 0 0.4rem; display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; justify-content: space-between;",
                     span { style: "font-size: 0.9rem;", { t(language, "dev_api_keys.paid_only") } }
                     Link {
@@ -225,12 +225,12 @@ pub fn DeveloperApiKeysPanel(lang: Language, paid: bool) -> Element {
                     }
                 }
                 if let Some(err) = create_error.read().clone() {
-                    div { class: "eq-form-error", style: "font-size: 0.85rem; margin-top: 0.4rem;", "{err}" }
+                    div { class: "agon-form-error", style: "font-size: 0.85rem; margin-top: 0.4rem;", "{err}" }
                 }
             }
 
             if let Some(key) = created.read().clone() {
-                div { class: "eq-panel eq-panel--accent eq-panel--tight",
+                div { class: "agon-panel agon-panel--accent agon-panel--tight",
                     style: "padding: 0.85rem 1rem; margin-top: 0.8rem;",
                     div { style: "display: flex; justify-content: space-between; gap: 1rem; align-items: baseline;",
                         strong { { format!("{} · {}", t(language, "dev_api_keys.created_title"), key.name) } }
@@ -252,7 +252,7 @@ pub fn DeveloperApiKeysPanel(lang: Language, paid: bool) -> Element {
             }
 
             if let Some(err) = revoke_error.read().clone() {
-                div { class: "eq-form-error", style: "font-size: 0.85rem; margin-top: 0.4rem;", "{err}" }
+                div { class: "agon-form-error", style: "font-size: 0.85rem; margin-top: 0.4rem;", "{err}" }
             }
 
             div { style: "margin-top: 1rem;",
@@ -261,7 +261,7 @@ pub fn DeveloperApiKeysPanel(lang: Language, paid: bool) -> Element {
                         p { style: "margin: 0; color: var(--text-muted);", { t(language, "dev_api_keys.loading") } }
                     },
                     LoadState::Error(message) => rsx! {
-                        div { class: "eq-form-error", "{message}" }
+                        div { class: "agon-form-error", "{message}" }
                     },
                     LoadState::Loaded(list) if list.is_empty() => rsx! {
                         p { style: "margin: 0; color: var(--text-muted);", { t(language, "dev_api_keys.empty") } }
@@ -289,7 +289,7 @@ pub fn DeveloperApiKeysPanel(lang: Language, paid: bool) -> Element {
                                                 .map(short_datetime)
                                                 .unwrap_or_else(|| t(language, "dev_api_keys.never_used").to_string());
                                             rsx! {
-                                                tr { key: "{row_key}", style: "border-top: 1px solid var(--eq-line, rgba(255,255,255,0.08));",
+                                                tr { key: "{row_key}", style: "border-top: 1px solid var(--agon-line, rgba(255,255,255,0.08));",
                                                     td { style: "padding: 0.45rem 0.5rem;", "{key.key_name}" }
                                                     td { style: "padding: 0.45rem 0.5rem;", "{created_cell}" }
                                                     td { style: "padding: 0.45rem 0.5rem;", "{last_used_cell}" }
@@ -343,14 +343,13 @@ async fn revoke_key(key_id: &str) -> Result<(), String> {
 }
 
 /// MCP server name for the connect command: the brand, lowercased and dashed
-/// ("epochalquant", "axiom-finance"). Matches the backend's `mcp::server_slug`;
-/// the brand is written as the exact word so the rebrand script renames it.
+/// ("agon-trade"). Matches the backend's `mcp::server_slug`.
 fn mcp_server_name() -> String {
-    "EpochalQuant".to_lowercase().replace(' ', "-")
+    "Agon Trade".to_lowercase().replace(' ', "-")
 }
 
 /// The origin the page was served from, so the agent prompt names the site
-/// the person is on (each brand has its own host).
+/// the person is on.
 fn site_origin() -> String {
     #[cfg(target_arch = "wasm32")]
     {

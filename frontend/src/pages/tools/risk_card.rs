@@ -280,7 +280,7 @@ pub fn RiskCardToolPage(lang: Language) -> Element {
         div { class: "tools-page gradient-bg",
             section { class: "tool-hero",
                 div { class: "container",
-                    p { class: "eq-kicker", { tools_text(lang, "shell.private") } }
+                    p { class: "agon-kicker", { tools_text(lang, "shell.private") } }
                     h1 { class: "tools-title", { card_text(lang, "title") } }
                     p { class: "tools-subtitle", { card_text(lang, "subtitle") } }
                     QuotaBadge { lang, quota: quota.read().clone() }
@@ -290,7 +290,7 @@ pub fn RiskCardToolPage(lang: Language) -> Element {
                 if is_walled {
                     AccountWall { lang }
                 } else {
-                    div { class: "tool-form eq-panel",
+                    div { class: "tool-form agon-panel",
                         div { class: "tool-field",
                             label { class: "form-label", { card_text(lang, "side") } }
                             select {
@@ -318,7 +318,7 @@ pub fn RiskCardToolPage(lang: Language) -> Element {
                     }
 
                     if let Some(sizing) = sizing {
-                        div { class: "tool-results eq-panel",
+                        div { class: "tool-results agon-panel",
                             ResultRow { label: card_text(lang, "out.loss"), value: money(sizing.loss), emphasis: true }
                             ResultRow { label: card_text(lang, "out.size"), value: money(sizing.size), emphasis: true }
                             ResultRow { label: card_text(lang, "out.notional"), value: money(sizing.notional), emphasis: false }

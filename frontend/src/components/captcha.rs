@@ -10,7 +10,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::spawn_local;
 
 #[cfg(target_arch = "wasm32")]
-const TURNSTILE_SCRIPT_ID: &str = "eq-turnstile-script";
+const TURNSTILE_SCRIPT_ID: &str = "agon-turnstile-script";
 #[cfg(target_arch = "wasm32")]
 const TURNSTILE_SCRIPT_SRC: &str = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
@@ -29,17 +29,17 @@ pub fn Captcha(props: CaptchaProps) -> Element {
     let theme = props.theme.clone();
 
     rsx! {
-        div { class: "eq-captcha", style: "margin: 0.75rem 0; min-height: 65px;",
+        div { class: "agon-captcha", style: "margin: 0.75rem 0; min-height: 65px;",
             // We render Turnstile into the real DOM node handed to us by
             // `onmounted` rather than looking it up by id. The SSG pass and the
             // hydrated client used to allocate *different* element ids
-            // (`eq-captcha-ssr` vs `eq-captcha-0`), so the client could never
+            // (`agon-captcha-ssr` vs `agon-captcha-0`), so the client could never
             // find its own container and the widget silently never rendered —
             // an invisible captcha that blocked registration. Using the mounted
             // element directly sidesteps the id entirely.
             div {
-                class: "eq-captcha__widget",
-                "data-eq-captcha": "true",
+                class: "agon-captcha__widget",
+                "data-agon-captcha": "true",
                 onmounted: move |_event| {
                     #[cfg(target_arch = "wasm32")]
                     {
@@ -60,7 +60,7 @@ pub fn Captcha(props: CaptchaProps) -> Element {
 }
 
 /// Whether a non-empty Turnstile site key is configured on the page
-/// (`<meta name="eq-turnstile-site-key">`). When this is `false` the widget
+/// (`<meta name="agon-turnstile-site-key">`). When this is `false` the widget
 /// cannot render, so callers MUST NOT block form submission on a captcha token —
 /// otherwise a missing/empty build-time key silently locks users out of
 /// registration, login, and password reset.
@@ -94,7 +94,7 @@ fn mount_turnstile(
         Some(value) => value,
         None => {
             web_sys::console::warn_1(
-                &"[captcha] missing meta name=\"eq-turnstile-site-key\" — captcha will not render"
+                &"[captcha] missing meta name=\"agon-turnstile-site-key\" — captcha will not render"
                     .into(),
             );
             return;
@@ -113,14 +113,14 @@ fn mount_turnstile(
                 return;
             }
             // Already rendered into this node (e.g. onmounted re-fired).
-            if container.get_attribute("data-eq-captcha-rendered").is_some() {
+            if container.get_attribute("data-agon-captcha-rendered").is_some() {
                 return;
             }
             let Some(window) = web_sys::window() else {
                 return;
             };
             if let Some(turnstile) = window_turnstile(&window) {
-                let _ = container.set_attribute("data-eq-captcha-rendered", "1");
+                let _ = container.set_attribute("data-agon-captcha-rendered", "1");
                 render_widget(&turnstile, &container, &site_key, &theme, on_token);
                 return;
             }
@@ -133,7 +133,7 @@ fn mount_turnstile(
 #[cfg(target_arch = "wasm32")]
 fn read_site_key(document: &web_sys::Document) -> Option<String> {
     let meta = document
-        .query_selector("meta[name=\"eq-turnstile-site-key\"]")
+        .query_selector("meta[name=\"agon-turnstile-site-key\"]")
         .ok()
         .flatten()?;
     meta.get_attribute("content")

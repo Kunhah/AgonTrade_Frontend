@@ -84,10 +84,10 @@ pub fn LoginPage(lang: Language) -> Element {
             div { class: "main-content", style: "padding-top: 5.5rem;",
                 div { class: "container",
                     if let Some(msg) = registered_message.read().clone() {
-                        div { class: "eq-panel eq-panel--accent eq-panel--tight eq-panel--no-crosshair",
+                        div { class: "agon-panel agon-panel--accent agon-panel--tight agon-panel--no-crosshair",
                             style: "margin-bottom: 1rem; display: flex; align-items: center; gap: 0.75rem;",
-                            span { class: "eq-pill eq-pill--accent eq-live" }
-                            p { style: "margin: 0; color: var(--eq-body-ink);", "{msg}" }
+                            span { class: "agon-pill agon-pill--accent agon-live" }
+                            p { style: "margin: 0; color: var(--agon-body-ink);", "{msg}" }
                         }
                     }
                     if *show_allowance_prompt.read() {

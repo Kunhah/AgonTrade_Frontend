@@ -327,10 +327,10 @@ mod cover {
 #[component]
 fn PostDate(date: String, fallback: String) -> Element {
     if date.is_empty() {
-        return rsx! { span { class: "eq-blog-meta-item", "{fallback}" } };
+        return rsx! { span { class: "agon-blog-meta-item", "{fallback}" } };
     }
     rsx! {
-        time { class: "eq-blog-meta-item", datetime: "{date}", "{date}" }
+        time { class: "agon-blog-meta-item", datetime: "{date}", "{date}" }
     }
 }
 
@@ -343,7 +343,7 @@ fn PostDate(date: String, fallback: String) -> Element {
 fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element {
     if let Some(source) = image_url {
         return rsx! {
-            div { class: "eq-blog-cover",
+            div { class: "agon-blog-cover",
                 img { src: "{source}", alt: "{title}", loading: "lazy", decoding: "async" }
             }
         };
@@ -353,7 +353,7 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
     let (w, h) = (cover::W, cover::H);
 
     rsx! {
-        div { class: "eq-blog-cover eq-blog-cover--drawn",
+        div { class: "agon-blog-cover agon-blog-cover--drawn",
             svg {
                 view_box: "0 0 {w} {h}",
                 preserve_aspect_ratio: "none",
@@ -364,10 +364,10 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
 
                 match motif {
                     cover::Motif::Curve { line, area, marker } => rsx! {
-                        path { class: "eq-blog-cover-area", d: "{area}" }
-                        path { class: "eq-blog-cover-line", d: "{line}" }
+                        path { class: "agon-blog-cover-area", d: "{area}" }
+                        path { class: "agon-blog-cover-line", d: "{line}" }
                         circle {
-                            class: "eq-blog-cover-mark",
+                            class: "agon-blog-cover-mark",
                             cx: "{marker.0:.1}",
                             cy: "{marker.1:.1}",
                             r: "3.4",
@@ -377,7 +377,7 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
                         for (index, (x, y, width, height, ink)) in bars.into_iter().enumerate() {
                             rect {
                                 key: "{index}",
-                                class: "eq-blog-cover-bar",
+                                class: "agon-blog-cover-bar",
                                 x: "{x:.1}",
                                 y: "{y:.1}",
                                 width: "{width:.1}",
@@ -386,9 +386,9 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
                                 opacity: "{ink:.3}",
                             }
                         }
-                        path { class: "eq-blog-cover-fit", d: "{fit}" }
+                        path { class: "agon-blog-cover-fit", d: "{fit}" }
                         line {
-                            class: "eq-blog-cover-rule",
+                            class: "agon-blog-cover-rule",
                             x1: "14",
                             y1: "{baseline:.1}",
                             x2: "{w - 14.0:.1}",
@@ -399,7 +399,7 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
                         for (index, (x, y, width, height, ink)) in cells.into_iter().enumerate() {
                             rect {
                                 key: "{index}",
-                                class: "eq-blog-cover-cell",
+                                class: "agon-blog-cover-cell",
                                 x: "{x:.1}",
                                 y: "{y:.1}",
                                 width: "{width:.1}",
@@ -413,7 +413,7 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
                         for (index, (x, y, width, height, ink)) in cells.into_iter().enumerate() {
                             rect {
                                 key: "{index}",
-                                class: "eq-blog-cover-bar",
+                                class: "agon-blog-cover-bar",
                                 x: "{x:.1}",
                                 y: "{y:.1}",
                                 width: "{width:.1}",
@@ -423,7 +423,7 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
                             }
                         }
                         line {
-                            class: "eq-blog-cover-rule",
+                            class: "agon-blog-cover-rule",
                             x1: "{mid:.1}",
                             y1: "14",
                             x2: "{mid:.1}",
@@ -480,55 +480,55 @@ pub fn BlogPage(lang: Language) -> Element {
     });
 
     rsx! {
-        div { class: "gradient-bg eq-blog-shell",
-            div { class: "container eq-blog-container",
+        div { class: "gradient-bg agon-blog-shell",
+            div { class: "container agon-blog-container",
 
                 // Masthead. The lede column carries the publication's name and
                 // what it is; the desk column carries the two standing notes
                 // and the counts. Neither is a card — the rule between them is
                 // what separates them, which keeps the top of the page flat and
                 // lets the lead article below be the first real object.
-                header { class: "eq-blog-masthead",
-                    div { class: "eq-blog-masthead-lede",
-                        h1 { class: "eq-blog-title", { t(language, "blog.title") } }
-                        p { class: "eq-blog-copy", { t(language, "blog.subtitle") } }
-                        ul { class: "eq-blog-topics",
-                            li { class: "eq-blog-topic",
+                header { class: "agon-blog-masthead",
+                    div { class: "agon-blog-masthead-lede",
+                        h1 { class: "agon-blog-title", { t(language, "blog.title") } }
+                        p { class: "agon-blog-copy", { t(language, "blog.subtitle") } }
+                        ul { class: "agon-blog-topics",
+                            li { class: "agon-blog-topic",
                                 Icon { name: "zap", size: 15 }
                                 { t(language, "blog.pill.automation") }
                             }
-                            li { class: "eq-blog-topic",
+                            li { class: "agon-blog-topic",
                                 Icon { name: "shield-check", size: 15 }
                                 { t(language, "blog.pill.risk") }
                             }
-                            li { class: "eq-blog-topic",
+                            li { class: "agon-blog-topic",
                                 Icon { name: "wave", size: 15 }
                                 { t(language, "blog.pill.field_notes") }
                             }
                         }
                     }
 
-                    aside { class: "eq-blog-desk", aria_label: t(language, "blog.side.editorial_label"),
-                        div { class: "eq-blog-desk-note",
-                            h2 { class: "eq-blog-desk-title", { t(language, "blog.side.editorial_title") } }
-                            p { class: "eq-blog-desk-copy", { t(language, "blog.side.editorial_copy") } }
+                    aside { class: "agon-blog-desk", aria_label: t(language, "blog.side.editorial_label"),
+                        div { class: "agon-blog-desk-note",
+                            h2 { class: "agon-blog-desk-title", { t(language, "blog.side.editorial_title") } }
+                            p { class: "agon-blog-desk-copy", { t(language, "blog.side.editorial_copy") } }
                         }
-                        div { class: "eq-blog-desk-note",
-                            h2 { class: "eq-blog-desk-title", { t(language, "blog.side.next_title") } }
-                            p { class: "eq-blog-desk-copy", { t(language, "blog.side.next_copy") } }
+                        div { class: "agon-blog-desk-note",
+                            h2 { class: "agon-blog-desk-title", { t(language, "blog.side.next_title") } }
+                            p { class: "agon-blog-desk-copy", { t(language, "blog.side.next_copy") } }
                         }
                         // Counts, not achievements: three facts about the
                         // archive, sized as metadata rather than as a scoreboard.
-                        dl { class: "eq-blog-counts",
-                            div { class: "eq-blog-count",
+                        dl { class: "agon-blog-counts",
+                            div { class: "agon-blog-count",
                                 dt { { t(language, "blog.metric.published") } }
                                 dd { "{total_posts}" }
                             }
-                            div { class: "eq-blog-count",
+                            div { class: "agon-blog-count",
                                 dt { { t(language, "blog.metric.tracks") } }
                                 dd { "{unique_tags}" }
                             }
-                            div { class: "eq-blog-count",
+                            div { class: "agon-blog-count",
                                 dt { { t(language, "blog.metric.cadence_label") } }
                                 dd { { t(language, "blog.metric.cadence_value") } }
                             }
@@ -541,37 +541,37 @@ pub fn BlogPage(lang: Language) -> Element {
                     // cover and its title at display size, so the hierarchy
                     // between "the one to read" and "the archive" is carried by
                     // scale rather than by a badge.
-                    article { class: "eq-blog-lead",
-                        div { class: "eq-blog-lead-media",
+                    article { class: "agon-blog-lead",
+                        div { class: "agon-blog-lead-media",
                             PostCover {
                                 slug: post.slug.clone(),
                                 title: post.title.clone(),
                                 image_url: post.image_url.clone(),
                             }
                         }
-                        div { class: "eq-blog-lead-body",
+                        div { class: "agon-blog-lead-body",
                             if !post.tags.is_empty() {
-                                ul { class: "eq-blog-tag-row",
+                                ul { class: "agon-blog-tag-row",
                                     for tag in post.tags.iter().take(3) {
-                                        li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                        li { key: "{tag}", class: "agon-blog-tag", "{tag}" }
                                     }
                                 }
                             }
-                            h2 { class: "eq-blog-lead-title",
-                                a { class: "eq-blog-cover-link",
+                            h2 { class: "agon-blog-lead-title",
+                                a { class: "agon-blog-cover-link",
                                     href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                     "{post.title}"
                                 }
                             }
-                            p { class: "eq-blog-lead-copy", "{post.excerpt}" }
-                            p { class: "eq-blog-lead-note", { t(language, "blog.feature.lead_value") } }
-                            div { class: "eq-blog-meta",
+                            p { class: "agon-blog-lead-copy", "{post.excerpt}" }
+                            p { class: "agon-blog-lead-note", { t(language, "blog.feature.lead_value") } }
+                            div { class: "agon-blog-meta",
                                 PostDate {
                                     date: post.date.clone(),
                                     fallback: t(language, "blog.date_recent").to_string(),
                                 }
                                 if !featured_read.is_empty() {
-                                    span { class: "eq-blog-meta-item eq-blog-meta-item--accent", "{featured_read}" }
+                                    span { class: "agon-blog-meta-item agon-blog-meta-item--accent", "{featured_read}" }
                                 }
                             }
                         }
@@ -579,18 +579,18 @@ pub fn BlogPage(lang: Language) -> Element {
                 } else {
                     // Empty archive. Says what the blog is rather than showing
                     // the frame of an article that is not there.
-                    div { class: "eq-blog-empty",
-                        h2 { class: "eq-blog-lead-title", { t(language, "blog.feature.fallback_title") } }
-                        p { class: "eq-blog-lead-copy", { t(language, "blog.feature.fallback_copy") } }
+                    div { class: "agon-blog-empty",
+                        h2 { class: "agon-blog-lead-title", { t(language, "blog.feature.fallback_title") } }
+                        p { class: "agon-blog-lead-copy", { t(language, "blog.feature.fallback_copy") } }
                     }
                 }
 
-                div { class: "eq-blog-section-head",
-                    h2 { class: "eq-blog-section-title", { t(language, "blog.section.title") } }
-                    p { class: "eq-blog-section-copy", { t(language, "blog.section.copy") } }
+                div { class: "agon-blog-section-head",
+                    h2 { class: "agon-blog-section-title", { t(language, "blog.section.title") } }
+                    p { class: "agon-blog-section-copy", { t(language, "blog.section.copy") } }
                 }
 
-                div { class: "eq-blog-post-grid",
+                div { class: "agon-blog-post-grid",
                     {blog_posts.read().iter().map(|post| {
                         let read_label = if post.read_time > 0 {
                             format!("{} {}", post.read_time, t(language, "blog.min_read"))
@@ -598,40 +598,40 @@ pub fn BlogPage(lang: Language) -> Element {
                             t(language, "blog.feature.fresh").to_string()
                         };
                         rsx!(
-                            article { key: "{post.slug}", class: "eq-blog-post-card",
+                            article { key: "{post.slug}", class: "agon-blog-post-card",
                                 PostCover {
                                     slug: post.slug.clone(),
                                     title: post.title.clone(),
                                     image_url: post.image_url.clone(),
                                 }
-                                div { class: "eq-blog-post-text",
+                                div { class: "agon-blog-post-text",
                                     if !post.tags.is_empty() {
-                                        ul { class: "eq-blog-tag-row",
+                                        ul { class: "agon-blog-tag-row",
                                             for tag in post.tags.iter().take(2) {
-                                                li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                                li { key: "{tag}", class: "agon-blog-tag", "{tag}" }
                                             }
                                         }
                                     }
                                     // One link per card rather than a card-wide
                                     // wrapper: the anchor stretches over the
-                                    // whole card visually (see .eq-blog-cover-link
+                                    // whole card visually (see .agon-blog-cover-link
                                     // ::after) so the click target is the card,
                                     // while a screen reader still hears exactly
                                     // one link, named by the post's title.
-                                    h3 { class: "eq-blog-post-title",
-                                        a { class: "eq-blog-cover-link",
+                                    h3 { class: "agon-blog-post-title",
+                                        a { class: "agon-blog-cover-link",
                                             href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                             "{post.title}"
                                         }
                                     }
-                                    p { class: "eq-blog-post-copy", "{post.excerpt}" }
+                                    p { class: "agon-blog-post-copy", "{post.excerpt}" }
                                 }
-                                div { class: "eq-blog-meta eq-blog-post-footer",
+                                div { class: "agon-blog-meta agon-blog-post-footer",
                                     PostDate {
                                         date: post.date.clone(),
                                         fallback: t(language, "blog.date_recent").to_string(),
                                     }
-                                    span { class: "eq-blog-meta-item eq-blog-meta-item--accent", "{read_label}" }
+                                    span { class: "agon-blog-meta-item agon-blog-meta-item--accent", "{read_label}" }
                                 }
                             }
                         )
@@ -706,36 +706,36 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
         .unwrap_or_default();
 
     rsx! {
-        div { class: "gradient-bg eq-blog-shell eq-blog-shell--read",
-            div { class: "container eq-blog-container",
+        div { class: "gradient-bg agon-blog-shell agon-blog-shell--read",
+            div { class: "container agon-blog-container",
                 match post_value {
                     Some(post) => rsx! {
                         // The reading surface is the page, not a card. A card
                         // around 2,000 words adds a frame the reader has to
                         // look past on every line.
-                        article { class: "eq-blog-read",
-                            header { class: "eq-blog-read-head",
-                                a { class: "eq-blog-back",
+                        article { class: "agon-blog-read",
+                            header { class: "agon-blog-read-head",
+                                a { class: "agon-blog-back",
                                     href: format!("/{}/blog", language.as_path()),
                                     Icon { name: "arrow-left", size: 15 }
                                     { t(language, "blog.back") }
                                 }
                                 if !post.tags.is_empty() {
-                                    ul { class: "eq-blog-tag-row",
+                                    ul { class: "agon-blog-tag-row",
                                         for tag in post.tags.iter() {
-                                            li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                            li { key: "{tag}", class: "agon-blog-tag", "{tag}" }
                                         }
                                     }
                                 }
-                                h1 { class: "eq-blog-read-title", "{post.title}" }
-                                p { class: "eq-blog-read-standfirst", "{post.excerpt}" }
-                                div { class: "eq-blog-meta eq-blog-read-meta",
-                                    span { class: "eq-blog-meta-item", "EpochalQuant Research Team" }
+                                h1 { class: "agon-blog-read-title", "{post.title}" }
+                                p { class: "agon-blog-read-standfirst", "{post.excerpt}" }
+                                div { class: "agon-blog-meta agon-blog-read-meta",
+                                    span { class: "agon-blog-meta-item", "Agon Trade Research Team" }
                                     if !post.date.is_empty() {
-                                        time { class: "eq-blog-meta-item", datetime: "{post.date}", "{post.date}" }
+                                        time { class: "agon-blog-meta-item", datetime: "{post.date}", "{post.date}" }
                                     }
                                     if post.read_time > 0 {
-                                        span { class: "eq-blog-meta-item eq-blog-meta-item--accent",
+                                        span { class: "agon-blog-meta-item agon-blog-meta-item--accent",
                                             {format!("{} {}", post.read_time, t(language, "blog.min_read"))}
                                         }
                                     }
@@ -745,7 +745,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                             // The same motif the post carries in the index, so
                             // arriving from a card confirms you opened the one
                             // you clicked.
-                            div { class: "eq-blog-read-media",
+                            div { class: "agon-blog-read-media",
                                 PostCover {
                                     slug: post.slug.clone(),
                                     title: post.title.clone(),
@@ -753,42 +753,42 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                                 }
                             }
 
-                            div { class: "blog-content eq-blog-article",
+                            div { class: "blog-content agon-blog-article",
                                 dangerous_inner_html: "{post.content}"
                             }
                         }
 
                         if !related.is_empty() {
-                            section { class: "eq-blog-related", aria_labelledby: "eq-blog-related-title",
-                                h2 { id: "eq-blog-related-title", class: "eq-blog-section-title",
+                            section { class: "agon-blog-related", aria_labelledby: "agon-blog-related-title",
+                                h2 { id: "agon-blog-related-title", class: "agon-blog-section-title",
                                     { t(language, "blog.section.title") }
                                 }
-                                div { class: "eq-blog-related-grid",
+                                div { class: "agon-blog-related-grid",
                                     for other in related.iter() {
-                                        article { key: "{other.slug}", class: "eq-blog-post-card",
+                                        article { key: "{other.slug}", class: "agon-blog-post-card",
                                             PostCover {
                                                 slug: other.slug.clone(),
                                                 title: other.title.clone(),
                                                 image_url: other.image_url.clone(),
                                             }
-                                            div { class: "eq-blog-post-text",
+                                            div { class: "agon-blog-post-text",
                                                 if !other.tags.is_empty() {
-                                                    ul { class: "eq-blog-tag-row",
+                                                    ul { class: "agon-blog-tag-row",
                                                         for tag in other.tags.iter().take(1) {
-                                                            li { key: "{tag}", class: "eq-blog-tag", "{tag}" }
+                                                            li { key: "{tag}", class: "agon-blog-tag", "{tag}" }
                                                         }
                                                     }
                                                 }
-                                                h3 { class: "eq-blog-post-title",
-                                                    a { class: "eq-blog-cover-link",
+                                                h3 { class: "agon-blog-post-title",
+                                                    a { class: "agon-blog-cover-link",
                                                         href: format!("/{}/blog/{}", language.as_path(), other.slug),
                                                         "{other.title}"
                                                     }
                                                 }
-                                                p { class: "eq-blog-post-copy", "{other.excerpt}" }
+                                                p { class: "agon-blog-post-copy", "{other.excerpt}" }
                                             }
-                                            div { class: "eq-blog-meta eq-blog-post-footer",
-                                                span { class: "eq-blog-meta-item eq-blog-meta-item--accent",
+                                            div { class: "agon-blog-meta agon-blog-post-footer",
+                                                span { class: "agon-blog-meta-item agon-blog-meta-item--accent",
                                                     if other.read_time > 0 {
                                                         {format!("{} {}", other.read_time, t(language, "blog.min_read"))}
                                                     } else {
@@ -807,9 +807,9 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                     None => rsx! {
                         // A missing article is a dead end unless it offers the
                         // way out, so the recovery link is the loudest thing here.
-                        div { class: "eq-blog-missing",
-                            h1 { class: "eq-blog-lead-title", { t(language, "blog.not_found.title") } }
-                            p { class: "eq-blog-lead-copy", { t(language, "blog.not_found.copy") } }
+                        div { class: "agon-blog-missing",
+                            h1 { class: "agon-blog-lead-title", { t(language, "blog.not_found.title") } }
+                            p { class: "agon-blog-lead-copy", { t(language, "blog.not_found.copy") } }
                             a { class: "btn btn-primary-custom", href: format!("/{}/blog", language.as_path()),
                                 { t(language, "blog.back") }
                             }
@@ -879,39 +879,39 @@ fn NewsletterSignup(language: Language) -> Element {
     };
 
     rsx! {
-        section { class: "eq-blog-newsletter", aria_labelledby: "eq-blog-newsletter-title",
-            div { class: "eq-blog-newsletter-copyblock",
-                h2 { id: "eq-blog-newsletter-title", class: "eq-blog-newsletter-title",
+        section { class: "agon-blog-newsletter", aria_labelledby: "agon-blog-newsletter-title",
+            div { class: "agon-blog-newsletter-copyblock",
+                h2 { id: "agon-blog-newsletter-title", class: "agon-blog-newsletter-title",
                     { t(language, "blog.newsletter.title") }
                 }
-                p { class: "eq-blog-newsletter-copy", { t(language, "blog.newsletter.copy") } }
+                p { class: "agon-blog-newsletter-copy", { t(language, "blog.newsletter.copy") } }
             }
-            div { class: "eq-blog-newsletter-action",
+            div { class: "agon-blog-newsletter-action",
                 // A real `form`, so Enter submits — the field looked submittable
                 // and was not, which is the kind of dead end a visitor reads as
                 // the product being broken rather than the form being wrong.
                 form {
-                    class: "eq-blog-newsletter-form",
+                    class: "agon-blog-newsletter-form",
                     onsubmit: subscribe,
                     // The placeholder was carrying the label, which disappears
                     // the moment the field has a value and is never announced
                     // as a name. The label is now real and visually hidden.
-                    label { class: "eq-sr-only", r#for: "eq-blog-newsletter-email",
+                    label { class: "agon-sr-only", r#for: "agon-blog-newsletter-email",
                         { t(language, "blog.newsletter.placeholder") }
                     }
                     input {
-                        id: "eq-blog-newsletter-email",
+                        id: "agon-blog-newsletter-email",
                         name: "email",
                         r#type: "email",
                         autocomplete: "email",
                         value: "{email}",
                         placeholder: t(language, "blog.newsletter.placeholder"),
-                        class: "eq-blog-input",
+                        class: "agon-blog-input",
                         oninput: move |event| email.set(event.value()),
                     }
                     button {
                         r#type: "submit",
-                        class: "btn btn-primary-custom eq-blog-newsletter-submit",
+                        class: "btn btn-primary-custom agon-blog-newsletter-submit",
                         disabled: *pending.read(),
                         if *pending.read() {
                             { t(language, "blog.newsletter.pending") }
@@ -922,9 +922,9 @@ fn NewsletterSignup(language: Language) -> Element {
                 }
                 // Announced when it arrives: the result of a submit is the one
                 // thing on this page a screen-reader user cannot see happen.
-                div { class: "eq-blog-newsletter-status", role: "status", aria_live: "polite",
+                div { class: "agon-blog-newsletter-status", role: "status", aria_live: "polite",
                     if let Some(message) = status.read().clone() {
-                        p { class: "eq-blog-newsletter-message", "{message}" }
+                        p { class: "agon-blog-newsletter-message", "{message}" }
                     }
                 }
             }

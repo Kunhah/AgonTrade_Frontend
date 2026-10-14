@@ -41,8 +41,8 @@ struct MirrorUserSyncRequest<'a> {
 
 impl BotUserSyncService {
     pub async fn new_from_env() -> Result<Self> {
-        let base_url = std::env::var("EPOCHALQUANT_BACKEND_URL")
-            .map_err(|_| anyhow!("EPOCHALQUANT_BACKEND_URL is required"))?;
+        let base_url = std::env::var("AGONTRADE_BACKEND_URL")
+            .map_err(|_| anyhow!("AGONTRADE_BACKEND_URL is required"))?;
         let shared_secret = std::env::var("INTERNAL_SYNC_SECRET")
             .map_err(|_| anyhow!("INTERNAL_SYNC_SECRET is required"))?;
         if shared_secret.trim().is_empty() {

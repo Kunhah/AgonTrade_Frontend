@@ -550,7 +550,7 @@ async fn maybe_seed_demo_banner(pool: &PgPool) -> Result<(), AnnouncementError> 
             (slug, title, body, banner_text, published, starts_at, ends_at, created_at, updated_at)
         VALUES (
             'demo-banner',
-            'Welcome to EpochalQuant',
+            'Welcome to Agon Trade',
             '<p>This is a demo announcement seeded by <code>ANNOUNCEMENTS_SEED_DEMO</code>. Delete it from the Vault admin panel once you have confirmed banners work.</p>',
             'This is a test banner — you can dismiss it, and delete it from the Vault admin.',
             TRUE,

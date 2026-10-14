@@ -103,7 +103,7 @@ pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 0.85rem;",
             div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;",
                 h3 { style: "margin: 0;", { t(language, "sla.title") } }
@@ -114,17 +114,17 @@ pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
                     { t(language, "sla.reload") }
                 }
             }
-            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
+            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
                 { t(language, "sla.help") }
             }
             match state.read().clone() {
                 LoadState::Idle | LoadState::Loading => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "sla.loading") }
                     }
                 },
                 LoadState::Error(message) => rsx! {
-                    div { class: "eq-form-error", "{message}" }
+                    div { class: "agon-form-error", "{message}" }
                 },
                 LoadState::Loaded(org_report) => {
                     let report = org_report.engine.clone();
@@ -148,18 +148,18 @@ pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
                                 ),
                                 "{status_label}"
                             }
-                            span { style: "font-size: 0.85rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.7));",
+                            span { style: "font-size: 0.85rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.7));",
                                 { format!("{}: {}", t(language, "sla.target"), target_pct) }
                             }
                         }
                         div { style: "display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.7rem; font-size: 0.85rem;",
-                            span { style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                            span { style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                                 { t(language, "sla.last_heartbeat") }
                             }
                             code { "{last_hb}" }
                         }
                         if report.windows.is_empty() {
-                            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                 { t(language, "sla.no_windows") }
                             }
                         } else {
@@ -167,16 +167,16 @@ pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
                                 style: "width: 100%; border-collapse: collapse; font-size: 0.85rem;",
                                 thead {
                                     tr {
-                                        th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                                        th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                                             { t(language, "sla.col_window") }
                                         }
-                                        th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                                        th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                                             { t(language, "sla.col_uptime") }
                                         }
-                                        th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                                        th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                                             { t(language, "sla.col_up_minutes") }
                                         }
-                                        th { style: "text-align: center; padding: 0.35rem 0.5rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.6));",
+                                        th { style: "text-align: center; padding: 0.35rem 0.5rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.6));",
                                             { t(language, "sla.col_meets_target") }
                                         }
                                     }
@@ -190,7 +190,7 @@ pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
                                             td { style: "padding: 0.3rem 0.5rem; text-align: right;",
                                                 { format!("{:.4}%", window.uptime_ratio * 100.0) }
                                             }
-                                            td { style: "padding: 0.3rem 0.5rem; text-align: right; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.7));",
+                                            td { style: "padding: 0.3rem 0.5rem; text-align: right; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.7));",
                                                 "{window.up_minutes}"
                                             }
                                             td { style: "padding: 0.3rem 0.5rem; text-align: center;",

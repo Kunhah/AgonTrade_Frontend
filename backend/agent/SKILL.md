@@ -1,11 +1,11 @@
 ---
-name: epochalquant
-description: Backtest and stress-test trading strategies, read a portfolio, and price DEX swaps through the EpochalQuant API. Use when a person asks you to test a trading idea, check how a strategy would have performed, run a Monte Carlo on it, summarise their EpochalQuant portfolio, or quote an on-chain swap.
+name: agontrade
+description: Backtest and stress-test trading strategies, read a portfolio, and price DEX swaps through the Agon Trade API. Use when a person asks you to test a trading idea, check how a strategy would have performed, run a Monte Carlo on it, summarise their Agon Trade portfolio, or quote an on-chain swap.
 ---
 
-# EpochalQuant for AI agents
+# Agon Trade for AI agents
 
-EpochalQuant is a platform for building, validating and automating trading
+Agon Trade is a platform for building, validating and automating trading
 strategies. This file tells you, an AI agent, how to use its API on behalf of
 the person you are working for.
 
@@ -14,7 +14,7 @@ Base URL: `{{BASE_URL}}`
 ## 1. Get access
 
 You need an API key that belongs to the person you are helping. API keys come
-with EpochalQuant's paid plans; on the free plan the page offers an upgrade
+with Agon Trade's paid plans; on the free plan the page offers an upgrade
 instead of a key.
 
 1. Ask them to sign in at {{BASE_URL}}/profile and open **Developer API keys**.
@@ -46,7 +46,7 @@ If your client supports remote MCP servers, you can skip the raw HTTP below.
 The same key works at `{{BASE_URL}}/mcp` (Streamable HTTP). Claude Code:
 
 ```bash
-claude mcp add --transport http {{MCP_NAME}} {{BASE_URL}}/mcp --header "x-api-key: $EQ_API_KEY"
+claude mcp add --transport http {{MCP_NAME}} {{BASE_URL}}/mcp --header "x-api-key: $AGON_API_KEY"
 ```
 
 Other clients: point them at `{{BASE_URL}}/mcp` and send the key as
@@ -60,7 +60,7 @@ routes below, and sections 7 and 8 apply to them too.
 ## 2. Check the key works
 
 ```bash
-curl -s {{BASE_URL}}/api/products/portfolio/summary -H "x-api-key: $EQ_API_KEY"
+curl -s {{BASE_URL}}/api/products/portfolio/summary -H "x-api-key: $AGON_API_KEY"
 ```
 
 A JSON portfolio summary means you are in. `401` means the key is wrong,
@@ -78,7 +78,7 @@ for an agent.
 
 ```bash
 curl -s {{BASE_URL}}/api/products/research/backtests \
-  -H "x-api-key: $EQ_API_KEY" -H "content-type: application/json" \
+  -H "x-api-key: $AGON_API_KEY" -H "content-type: application/json" \
   -d '{
     "backtest_name": "btc-1h-default",
     "initial_balance": 10000,

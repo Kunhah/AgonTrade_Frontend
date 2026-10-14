@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 use crate::i18n::{t, Language};
 
-const MOBILE_APP_PROMPT_STORAGE_KEY: &str = "eq_mobile_app_prompt_dismissed_v1";
+const MOBILE_APP_PROMPT_STORAGE_KEY: &str = "agon_mobile_app_prompt_dismissed_v1";
 
 #[component]
 pub fn MobileAppPrompt(lang: Language) -> Element {

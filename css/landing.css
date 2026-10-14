@@ -407,7 +407,7 @@ body {
 }
 
 /* Pointer activation only — the keyboard ring is authored in
-   css/eq-system.css § 3 and must survive here. */
+   css/agon-system.css § 3 and must survive here. */
 .navbar-toggler:focus:not(:focus-visible) {
   outline: none;
   box-shadow: none !important;
@@ -562,7 +562,7 @@ body {
    keyboard case. It used to list :focus-visible for all five button classes with
    `outline: none !important`, which removed the focus indicator from every button
    on the site (WCAG 2.4.7 AA). The authored keyboard ring lives in
-   css/eq-system.css § 3. */
+   css/agon-system.css § 3. */
 .btn:focus:not(:focus-visible),
 .btn-primary-custom:focus:not(:focus-visible),
 .btn-outline-custom:focus:not(:focus-visible),
@@ -669,7 +669,7 @@ body {
   align-items: center;
   gap: 0.45rem;
   padding: 0.44rem 0.8rem;
-  border-radius: var(--eq-radius-chip, 999px);
+  border-radius: var(--agon-radius-chip, 999px);
   border: 1px solid rgba(211, 223, 236, 0.1);
   background: rgba(255, 255, 255, 0.03);
   color: rgba(206, 220, 229, 0.9);
@@ -882,7 +882,7 @@ body {
 }
 
 /* The 3px mint stripe that used to fade in across the top edge on hover is
-   gone. eq-system.css section 9 had already settled what hover means on a
+   gone. agon-system.css section 9 had already settled what hover means on a
    surface in this system — the boundary moves toward the accent — so the
    stripe was a second, contradictory answer to the same question. The
    border-color transition that replaces it is already on .feature-card. */
@@ -1049,9 +1049,9 @@ body {
   position: relative;
   overflow: hidden;
   padding: 0.85rem 0.9rem 0.75rem;
-  border-radius: var(--eq-radius-tile, 14px);
-  border: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.08));
-  background: var(--eq-surface-inline, rgba(255, 255, 255, 0.025));
+  border-radius: var(--agon-radius-tile, 14px);
+  border: 1px solid var(--agon-hairline, rgba(211, 223, 236, 0.08));
+  background: var(--agon-surface-inline, rgba(255, 255, 255, 0.025));
   min-height: 98px;
   display: flex;
   flex-direction: column;
@@ -1070,7 +1070,7 @@ body {
         color-mix(in srgb, var(--mover-accent) 9%, transparent),
         transparent 62%
       ),
-      var(--eq-surface-inline, rgba(255, 255, 255, 0.025));
+      var(--agon-surface-inline, rgba(255, 255, 255, 0.025));
   }
 }
 
@@ -1145,10 +1145,10 @@ body {
 /* ============================================
    PRICING SECTION
    ============================================ */
-/* Background is supplied by the `eq-band--plate` slab this section carries; a
+/* Background is supplied by the `agon-band--plate` slab this section carries; a
    second gradient here would muddy it. The earlier top-hairline rule is gone
    too — the plate's own border-top and rounded corners mark the boundary, and
-   `.eq-band::before` needs the pseudo-element for the dot pattern. */
+   `.agon-band::before` needs the pseudo-element for the dot pattern. */
 .pricing-section {
   padding: 80px 0;
   position: relative;
@@ -1166,7 +1166,7 @@ body {
 .pricing-card {
   padding: 2rem 1.5rem;
   position: relative;
-  border-radius: var(--eq-radius-panel, 22px);
+  border-radius: var(--agon-radius-panel, 22px);
   transition: transform var(--transition-smooth), border-color var(--transition-smooth),
     box-shadow var(--transition-smooth), background var(--transition-smooth);
 }
@@ -1181,7 +1181,7 @@ body {
   box-shadow: 0 0 50px rgba(0, 200, 150, 0.13), 0 20px 40px rgba(0, 0, 0, 0.25);
   background:
     linear-gradient(180deg, rgba(63, 207, 155, 0.07), transparent 46%),
-    var(--eq-surface-inline, rgba(255, 255, 255, 0.028));
+    var(--agon-surface-inline, rgba(255, 255, 255, 0.028));
 }
 
 .pricing-card.featured:hover {
@@ -1249,12 +1249,12 @@ body {
   padding: 1.25rem 0 0;
   margin: 0.25rem 0 0;
   text-align: left;
-  border-top: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.08));
+  border-top: 1px solid var(--agon-hairline, rgba(211, 223, 236, 0.08));
 }
 
 .pricing-features li {
   padding: 0.42rem 0;
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
   font-size: 0.88rem;
   line-height: 1.45;
   display: flex;
@@ -1273,7 +1273,7 @@ body {
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: var(--eq-accent-wash, rgba(63, 207, 155, 0.08));
+  background: var(--agon-accent-wash, rgba(63, 207, 155, 0.08));
   color: var(--accent-green);
   font-size: 0.58rem;
 }
@@ -1345,7 +1345,7 @@ body {
 
 .pricing-volume-blurb {
   margin: 0;
-  color: var(--eq-body-ink, var(--text-muted));
+  color: var(--agon-body-ink, var(--text-muted));
   font-size: 0.95rem;
   line-height: 1.55;
   max-width: 46rem;
@@ -1548,7 +1548,7 @@ body {
    The landing page used to open on a split row: a claim on the left,
    the live desk squeezed into the right half. Neither won. The claim
    now owns the fold with the scene behind it, and the desk has a
-   full-width section of its own immediately below (`.eq-desk`), which
+   full-width section of its own immediately below (`.agon-desk`), which
    is where it can actually be read.
 
    The copy column is capped well short of half the section so the
@@ -1556,7 +1556,7 @@ body {
    arrangement of objects around a centred headline is the layout that
    looks generated.
    ================================================================ */
-.eq-open {
+.agon-open {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -1581,7 +1581,7 @@ body {
    measurement plane — not behind a headline. It was also doing no work:
    the coins are real solids now and they carry the whole opening. What
    is left is the ground, which is enough. */
-.eq-open::before {
+.agon-open::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1595,7 +1595,7 @@ body {
      lens flare is, not what a light is. A light is known by what it
      lands on. What is left is directional — one wide band running down
      and to the right along exactly the axis every gradient on the coins
-     is built from (`KEY` in eq-fx.js) — so the section and the objects
+     is built from (`KEY` in agon-fx.js) — so the section and the objects
      in it agree about where the source is, and nothing in the picture is
      the source. */
   background-image:
@@ -1611,18 +1611,18 @@ body {
    right, so they could not be grabbed at all. Events fall through the
    empty part and are re-enabled on the column that actually has
    something in it. */
-.eq-open__inner {
+.agon-open__inner {
   position: relative;
   z-index: 2;
   pointer-events: none;
 }
 
-.eq-open__copy {
+.agon-open__copy {
   max-width: 35rem;
   pointer-events: auto;
 }
 
-.eq-open__copy .hero-title {
+.agon-open__copy .hero-title {
   text-wrap: balance;
 }
 
@@ -1634,7 +1634,7 @@ body {
    engine reaches), so it gets the room to be seen as a system rather
    than as an ornament behind a headline. Stacks below 992px, copy first.
    ================================================================ */
-.eq-venues {
+.agon-venues {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -1645,7 +1645,7 @@ body {
     linear-gradient(180deg, #070c14 0%, #05080d 50%, #070c14 100%);
 }
 
-.eq-venues__inner {
+.agon-venues__inner {
   display: grid;
   grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
   gap: clamp(1.5rem, 3vw, 3rem);
@@ -1653,12 +1653,12 @@ body {
   max-width: 1320px;
 }
 
-.eq-venues__copy .hero-title {
+.agon-venues__copy .hero-title {
   font-size: clamp(2.3rem, 3.6vw, 3.5rem);
   max-width: 14ch;
 }
 
-.eq-venues__list {
+.agon-venues__list {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -1667,7 +1667,7 @@ body {
   list-style: none;
 }
 
-.eq-venues__venue {
+.agon-venues__venue {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -1682,16 +1682,16 @@ body {
   color: #dcebe4;
 }
 
-.eq-venues__note {
+.agon-venues__note {
   margin: 0;
   font-size: 0.86rem;
   color: rgba(176, 198, 187, 0.72);
 }
 
 /* The mount is absolutely positioned inside this box (see
-   `.eq-scene-mount`), so the box alone decides how much room the orbit
+   `.agon-scene-mount`), so the box alone decides how much room the orbit
    has. */
-.eq-venues__stage {
+.agon-venues__stage {
   position: relative;
   min-width: 0;
   height: clamp(480px, 70vh, 740px);
@@ -1703,7 +1703,7 @@ body {
    Copy on the left says what the chart is; the instrument takes the
    larger share on the right. Stacks below 992px, copy first.
    ================================================================ */
-.eq-live-hero {
+.agon-live-hero {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -1714,7 +1714,7 @@ body {
     linear-gradient(180deg, #04070c 0%, #05080d 60%, #070c14 100%);
 }
 
-.eq-live-hero__inner {
+.agon-live-hero__inner {
   display: grid;
   grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
   gap: clamp(2rem, 4vw, 3.5rem);
@@ -1722,16 +1722,16 @@ body {
   max-width: 1320px;
 }
 
-.eq-live-hero__copy .hero-title {
+.agon-live-hero__copy .hero-title {
   font-size: clamp(2.4rem, 3.8vw, 3.7rem);
   max-width: 13ch;
 }
 
-.eq-live-hero__copy .hero-description {
+.agon-live-hero__copy .hero-description {
   margin-bottom: 1.6rem;
 }
 
-.eq-live-hero__rotate {
+.agon-live-hero__rotate {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -1742,16 +1742,16 @@ body {
   color: rgba(176, 198, 187, 0.72);
 }
 
-.eq-live-hero__stage {
+.agon-live-hero__stage {
   min-width: 0;
 }
 
-.eq-live-hero__stage .hero-terminal {
+.agon-live-hero__stage .hero-terminal {
   margin-top: 0;
 }
 
 @media (max-width: 991px) {
-  .eq-open {
+  .agon-open {
     min-height: 0;
     padding-top: clamp(6rem, 16vh, 8rem);
     /* Room under the copy for the scene, which drops to the foot of the
@@ -1759,32 +1759,32 @@ body {
     padding-bottom: clamp(15rem, 42vw, 21rem);
   }
 
-  .eq-venues__inner {
+  .agon-venues__inner {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .eq-venues__copy .hero-title {
+  .agon-venues__copy .hero-title {
     max-width: none;
   }
 
-  .eq-venues__stage {
+  .agon-venues__stage {
     height: clamp(260px, 72vw, 400px);
     margin: 0 -16px;
   }
 
-  .eq-open__copy {
+  .agon-open__copy {
     max-width: none;
   }
 
-  .eq-live-hero {
+  .agon-live-hero {
     padding-top: clamp(6rem, 16vh, 8rem);
   }
 
-  .eq-live-hero__inner {
+  .agon-live-hero__inner {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .eq-live-hero__copy .hero-title {
+  .agon-live-hero__copy .hero-title {
     max-width: none;
   }
 }
@@ -2204,7 +2204,7 @@ body {
 }
 
 .freebies-subtitle {
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
   font-size: 1.04rem;
   line-height: 1.7;
   max-width: 56ch;
@@ -2229,10 +2229,10 @@ body {
   align-items: center;
   gap: 0.45rem;
   padding: 0.42rem 0.8rem;
-  border-radius: var(--eq-radius-chip, 999px);
+  border-radius: var(--agon-radius-chip, 999px);
   background: rgba(255, 255, 255, 0.03);
   color: rgba(206, 220, 229, 0.9);
-  border: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.1));
+  border: 1px solid var(--agon-hairline, rgba(211, 223, 236, 0.1));
   font-size: 0.82rem;
   font-weight: 600;
   transition: border-color var(--transition-fast), background var(--transition-fast),
@@ -2245,8 +2245,8 @@ body {
 }
 
 .freebies-pill:hover {
-  border-color: var(--eq-accent-edge, rgba(141, 227, 187, 0.22));
-  background: var(--eq-accent-wash, rgba(63, 207, 155, 0.08));
+  border-color: var(--agon-accent-edge, rgba(141, 227, 187, 0.22));
+  background: var(--agon-accent-wash, rgba(63, 207, 155, 0.08));
   color: #dff8ec;
   transform: translateY(-1px);
 }
@@ -2255,8 +2255,8 @@ body {
   list-style: none;
   padding: 1.25rem 0 0;
   margin: 0;
-  border-top: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.08));
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  border-top: 1px solid var(--agon-hairline, rgba(211, 223, 236, 0.08));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
   display: grid;
   gap: 0.6rem;
   font-size: 0.93rem;
@@ -2327,13 +2327,13 @@ body {
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--eq-label-ink, rgba(170, 189, 179, 0.72));
+  color: var(--agon-label-ink, rgba(170, 189, 179, 0.72));
 }
 
 .freebies-page .form-input {
   width: 100%;
   padding: 0.72rem 0.9rem;
-  border: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.1));
+  border: 1px solid var(--agon-hairline, rgba(211, 223, 236, 0.1));
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.28);
   color: var(--text-light);
@@ -2359,7 +2359,7 @@ body {
   align-items: flex-start;
   font-size: 0.88rem;
   line-height: 1.5;
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
   cursor: pointer;
 }
 
@@ -2417,7 +2417,7 @@ body {
   align-items: center;
 }
 
-.freebies-vision-copy .eq-index {
+.freebies-vision-copy .agon-index {
   margin-bottom: 1.15rem;
 }
 
@@ -2458,7 +2458,7 @@ body {
   grid-template-columns: 2.6rem minmax(0, 1fr);
   gap: 0.9rem;
   padding: 1rem 0;
-  border-bottom: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.1));
+  border-bottom: 1px solid var(--agon-hairline, rgba(211, 223, 236, 0.1));
 }
 
 .freebies-vision-step:first-child {
@@ -2476,8 +2476,8 @@ body {
   display: grid;
   place-items: center;
   color: var(--accent-green-light);
-  background: var(--eq-accent-wash, rgba(63, 207, 155, 0.08));
-  border: 1px solid var(--eq-accent-edge, rgba(141, 227, 187, 0.22));
+  background: var(--agon-accent-wash, rgba(63, 207, 155, 0.08));
+  border: 1px solid var(--agon-accent-edge, rgba(141, 227, 187, 0.22));
   border-radius: 0.7rem;
 }
 
@@ -2555,7 +2555,7 @@ body {
 }
 
 .freebies-section-title p {
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
 }
 
 .freebies-grid {
@@ -2572,10 +2572,10 @@ body {
   flex-direction: column;
   padding: 1.5rem 1.45rem;
   position: relative;
-  border-radius: var(--eq-radius-panel, 22px);
-  background: var(--eq-surface-inline, rgba(255, 255, 255, 0.025));
-  border: 1px solid var(--eq-hairline, rgba(211, 223, 236, 0.08));
-  box-shadow: var(--eq-shadow-inset, inset 0 1px 0 rgba(255, 255, 255, 0.04));
+  border-radius: var(--agon-radius-panel, 22px);
+  background: var(--agon-surface-inline, rgba(255, 255, 255, 0.025));
+  border: 1px solid var(--agon-hairline, rgba(211, 223, 236, 0.08));
+  box-shadow: var(--agon-shadow-inset, inset 0 1px 0 rgba(255, 255, 255, 0.04));
   transition: border-color var(--transition-smooth), transform var(--transition-smooth),
     background var(--transition-smooth), box-shadow var(--transition-smooth);
 }
@@ -2592,7 +2592,7 @@ body {
 
 .freebies-card p {
   margin: 0;
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
   font-size: 0.9rem;
   line-height: 1.55;
 }
@@ -2609,8 +2609,8 @@ body {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: var(--eq-accent-wash, rgba(63, 207, 155, 0.08));
-  border: 1px solid var(--eq-accent-edge, rgba(141, 227, 187, 0.22));
+  background: var(--agon-accent-wash, rgba(63, 207, 155, 0.08));
+  border: 1px solid var(--agon-accent-edge, rgba(141, 227, 187, 0.22));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2642,7 +2642,7 @@ body {
   text-decoration: none;
   color: inherit;
   transform: translateY(-3px);
-  border-color: var(--eq-accent-edge, rgba(141, 227, 187, 0.22));
+  border-color: var(--agon-accent-edge, rgba(141, 227, 187, 0.22));
   background: rgba(255, 255, 255, 0.042);
   box-shadow: 0 18px 38px rgba(0, 0, 0, 0.26);
 }
@@ -2701,7 +2701,7 @@ body {
 }
 
 .freebies-bonus-copy p {
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
   margin: 1rem 0 1.5rem;
   line-height: 1.65;
 }
@@ -2770,7 +2770,7 @@ body {
 
 .freebies-step p {
   margin: 0;
-  color: var(--eq-body-ink, rgba(223, 232, 228, 0.82));
+  color: var(--agon-body-ink, rgba(223, 232, 228, 0.82));
   font-size: 0.88rem;
   line-height: 1.5;
 }
@@ -3855,42 +3855,42 @@ body {
 .biz-badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
   padding: 0.4rem 0.85rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-edge-accent);
-  background: var(--eq-accent-wash);
-  color: var(--eq-accent-ink);
-  font-size: var(--eq-text-2xs);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-edge-accent);
+  background: var(--agon-accent-wash);
+  color: var(--agon-accent-ink);
+  font-size: var(--agon-text-2xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
 }
 
 .biz-hero-copy h1 {
-  margin: var(--eq-space-6) 0 var(--eq-space-5);
-  /* Not --eq-text-4xl: this headline is a full sentence, and at 3.5rem in a
+  margin: var(--agon-space-6) 0 var(--agon-space-5);
+  /* Not --agon-text-4xl: this headline is a full sentence, and at 3.5rem in a
      two-column hero it broke over five lines against a panel that filled
      three. The scale below fits it in three lines at every width. */
   font-size: clamp(2.2rem, 1.35rem + 2.6vw, 3.1rem);
   font-weight: 700;
-  line-height: var(--eq-leading-display);
-  letter-spacing: var(--eq-tracking-display);
+  line-height: var(--agon-leading-display);
+  letter-spacing: var(--agon-tracking-display);
   text-wrap: balance;
 }
 
 .biz-lede {
   margin: 0;
   max-width: 52ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-lg);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-lg);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-hero-actions {
   display: flex;
-  gap: var(--eq-space-4);
-  margin: var(--eq-space-8) 0;
+  gap: var(--agon-space-4);
+  margin: var(--agon-space-8) 0;
   flex-wrap: wrap;
 }
 
@@ -3899,30 +3899,30 @@ body {
 .biz-hero-meta {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--eq-space-5);
-  padding-top: var(--eq-space-6);
-  border-top: 1px solid var(--eq-edge-strong);
+  gap: var(--agon-space-5);
+  padding-top: var(--agon-space-6);
+  border-top: 1px solid var(--agon-edge-strong);
 }
 
 .biz-meta-card {
   display: flex;
   flex-direction: column;
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
   min-width: 0;
 }
 
 .biz-meta-label {
-  font-size: var(--eq-text-2xs);
+  font-size: var(--agon-text-2xs);
   font-weight: 600;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 .biz-meta-value {
   color: var(--text-light);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-ui);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-ui);
   font-weight: 600;
 }
 
@@ -3933,47 +3933,47 @@ body {
    the same panel, hairline and label language the dashboard uses. */
 .biz-hero-panel {
   position: relative;
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-edge-strong);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-edge-strong);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015) 44%),
     rgba(8, 14, 21, 0.92);
-  box-shadow: var(--eq-elev-3);
-  padding: var(--eq-space-5);
+  box-shadow: var(--agon-elev-3);
+  padding: var(--agon-space-5);
 }
 
 .biz-panel-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--eq-space-4);
-  padding-bottom: var(--eq-space-4);
-  margin-bottom: var(--eq-space-4);
-  border-bottom: 1px solid var(--eq-edge);
-  font-size: var(--eq-text-2xs);
+  gap: var(--agon-space-4);
+  padding-bottom: var(--agon-space-4);
+  margin-bottom: var(--agon-space-4);
+  border-bottom: 1px solid var(--agon-edge);
+  font-size: var(--agon-text-2xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 .biz-pill {
   padding: 0.24rem 0.6rem;
-  border-radius: var(--eq-radius-chip);
-  background: var(--eq-accent-wash);
-  border: 1px solid var(--eq-edge-accent);
-  color: var(--eq-accent-ink);
-  font-size: var(--eq-text-2xs);
-  letter-spacing: var(--eq-tracking-label);
+  border-radius: var(--agon-radius-chip);
+  background: var(--agon-accent-wash);
+  border: 1px solid var(--agon-edge-accent);
+  color: var(--agon-accent-ink);
+  font-size: var(--agon-text-2xs);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
 }
 
 .biz-panel-body {
   display: grid;
   gap: 1px;
-  background: var(--eq-edge);
-  border: 1px solid var(--eq-edge);
-  border-radius: var(--eq-radius-tile);
+  background: var(--agon-edge);
+  border: 1px solid var(--agon-edge);
+  border-radius: var(--agon-radius-tile);
   overflow: hidden;
 }
 
@@ -3983,26 +3983,26 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: var(--eq-space-4);
+  gap: var(--agon-space-4);
   padding: 0.7rem 0.9rem;
   background: rgba(5, 10, 16, 0.86);
-  font-size: var(--eq-text-md);
-  color: var(--eq-body-ink);
+  font-size: var(--agon-text-md);
+  color: var(--agon-body-ink);
 }
 
 .biz-panel-value {
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-weight: 600;
-  color: var(--eq-accent);
+  color: var(--agon-accent);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .biz-panel-footer {
-  margin-top: var(--eq-space-4);
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-sm);
-  line-height: var(--eq-leading-body);
+  margin-top: var(--agon-space-4);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-sm);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-panel-footer p {
@@ -4010,14 +4010,14 @@ body {
 }
 
 .biz-panel-disclaimer {
-  margin: var(--eq-space-3) 0 0;
-  padding-top: var(--eq-space-3);
-  border-top: 1px solid var(--eq-edge);
+  margin: var(--agon-space-3) 0 0;
+  padding-top: var(--agon-space-3);
+  border-top: 1px solid var(--agon-edge);
   /* 4.6:1 on this ground. The old value sat at 0.45 alpha, which is
      under 3:1 — a disclaimer nobody can read is not a disclaimer. */
   color: #93a2b0;
-  font-size: var(--eq-text-xs);
-  line-height: var(--eq-leading-ui);
+  font-size: var(--agon-text-xs);
+  line-height: var(--agon-leading-ui);
 }
 
 /* -- Section frame -------------------------------------------------------- */
@@ -4036,17 +4036,17 @@ body {
    1.5% lift rather than another border radius. */
 .biz-band {
   background: rgba(255, 255, 255, 0.016);
-  border-top: 1px solid var(--eq-edge);
-  border-bottom: 1px solid var(--eq-edge);
+  border-top: 1px solid var(--agon-edge);
+  border-bottom: 1px solid var(--agon-edge);
 }
 
 .biz-section-title {
-  margin: 0 0 var(--eq-space-4);
+  margin: 0 0 var(--agon-space-4);
   max-width: 22ch;
-  font-size: var(--eq-text-2xl);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
   text-wrap: balance;
 }
@@ -4054,9 +4054,9 @@ body {
 .biz-section-lede {
   margin: 0;
   max-width: 62ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-lg);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-lg);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Plate: a card that has earned a surface ------------------------------- */
@@ -4064,7 +4064,7 @@ body {
   display: grid;
   gap: clamp(1rem, 2vw, 1.5rem);
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: var(--eq-space-10);
+  margin-top: var(--agon-space-10);
 }
 
 .biz-grid-4 {
@@ -4074,34 +4074,34 @@ body {
 .biz-card {
   display: flex;
   flex-direction: column;
-  gap: var(--eq-space-3);
+  gap: var(--agon-space-3);
   padding: clamp(1.25rem, 2.2vw, 1.6rem);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-edge);
-  background: var(--eq-surface-inline);
-  transition: border-color var(--eq-dur-base) var(--eq-ease-out),
-    background-color var(--eq-dur-base) var(--eq-ease-out);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-edge);
+  background: var(--agon-surface-inline);
+  transition: border-color var(--agon-dur-base) var(--agon-ease-out),
+    background-color var(--agon-dur-base) var(--agon-ease-out);
 }
 
 .biz-card:hover {
-  border-color: var(--eq-edge-accent);
+  border-color: var(--agon-edge-accent);
   background: rgba(255, 255, 255, 0.04);
 }
 
 .biz-card h3 {
   margin: 0;
-  font-size: var(--eq-text-lg);
+  font-size: var(--agon-text-lg);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
 .biz-card p {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Item: an entry in an enumeration --------------------------------------
@@ -4113,35 +4113,35 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: 0 clamp(1.5rem, 3vw, 2.75rem);
-  margin-top: var(--eq-space-8);
+  margin-top: var(--agon-space-8);
 }
 
 .biz-item {
-  padding: var(--eq-space-5) 0;
-  border-top: 1px solid var(--eq-edge);
+  padding: var(--agon-space-5) 0;
+  border-top: 1px solid var(--agon-edge);
 }
 
 .biz-item h3,
 .biz-item h4 {
-  margin: 0 0 var(--eq-space-2);
-  font-size: var(--eq-text-base);
+  margin: 0 0 var(--agon-space-2);
+  font-size: var(--agon-text-base);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
 .biz-item p {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* The rule is the item's own top edge, so the first row of a grid needs
    the accent to mark where the list starts. */
 .biz-items--accent .biz-item {
-  border-top-color: var(--eq-edge-accent);
+  border-top-color: var(--agon-edge-accent);
 }
 
 /* -- Stats strip -----------------------------------------------------------
@@ -4155,31 +4155,31 @@ body {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(1rem, 2.5vw, 2rem);
-  padding-top: var(--eq-space-8);
-  border-top: 1px solid var(--eq-edge-strong);
+  padding-top: var(--agon-space-8);
+  border-top: 1px solid var(--agon-edge-strong);
 }
 
 .biz-stat {
   display: flex;
   flex-direction: column;
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
   min-width: 0;
 }
 
 .biz-stat-value {
-  font-size: var(--eq-text-2xl);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
   font-variant-numeric: tabular-nums;
 }
 
 .biz-stat-label {
-  font-size: var(--eq-text-2xs);
+  font-size: var(--agon-text-2xs);
   font-weight: 600;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 /* -- Gain ------------------------------------------------------------------
@@ -4187,13 +4187,13 @@ body {
    display scale and in gold — these are the only figures on the page
    that are estimates rather than facts, and the footnote says so. */
 .biz-gain-card {
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
 }
 
 .biz-gain-metric {
-  font-size: var(--eq-text-2xl);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-display);
+  letter-spacing: var(--agon-tracking-display);
   color: var(--biz-gold);
   font-variant-numeric: tabular-nums;
 }
@@ -4207,36 +4207,36 @@ body {
 }
 
 .biz-stack-copy h2 {
-  margin: 0 0 var(--eq-space-4);
-  font-size: var(--eq-text-2xl);
+  margin: 0 0 var(--agon-space-4);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   text-wrap: balance;
 }
 
 .biz-stack-copy p {
   margin: 0;
   max-width: 58ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-base);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-base);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-list {
-  margin: var(--eq-space-6) 0 0;
+  margin: var(--agon-space-6) 0 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: var(--eq-space-3);
+  gap: var(--agon-space-3);
 }
 
 .biz-list li {
   position: relative;
-  padding-left: var(--eq-space-6);
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  padding-left: var(--agon-space-6);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* A drawn tick rather than a coral bullet: the list is a list of things
@@ -4248,8 +4248,8 @@ body {
   top: 0.42em;
   width: 0.6rem;
   height: 0.34rem;
-  border-left: 1.5px solid var(--eq-accent);
-  border-bottom: 1.5px solid var(--eq-accent);
+  border-left: 1.5px solid var(--agon-accent);
+  border-bottom: 1.5px solid var(--agon-accent);
   transform: rotate(-45deg);
 }
 
@@ -4259,37 +4259,37 @@ body {
 }
 
 .biz-tile {
-  padding: var(--eq-space-5) 0;
-  border-top: 1px solid var(--eq-edge);
+  padding: var(--agon-space-5) 0;
+  border-top: 1px solid var(--agon-edge);
 }
 
 .biz-tile:first-child {
-  border-top-color: var(--eq-edge-accent);
+  border-top-color: var(--agon-edge-accent);
 }
 
 .biz-tile-label {
   display: block;
-  margin-bottom: var(--eq-space-2);
-  font-size: var(--eq-text-2xs);
+  margin-bottom: var(--agon-space-2);
+  font-size: var(--agon-text-2xs);
   font-weight: 600;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-accent);
+  color: var(--agon-accent);
 }
 
 .biz-tile h4 {
-  margin: 0 0 var(--eq-space-2);
-  font-size: var(--eq-text-base);
+  margin: 0 0 var(--agon-space-2);
+  font-size: var(--agon-text-base);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
 .biz-tile p {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* The three deployment modes are their own group with no heading above them,
@@ -4297,8 +4297,8 @@ body {
    are the only three-up row in this part of the page. */
 .biz-deploy-grid {
   margin-top: 0;
-  padding-top: var(--eq-space-8);
-  border-top: 1px solid var(--eq-edge-strong);
+  padding-top: var(--agon-space-8);
+  border-top: 1px solid var(--agon-edge-strong);
 }
 
 /* -- Build vs buy ----------------------------------------------------------
@@ -4308,9 +4308,9 @@ body {
    paragraphs stacked on a phone with no way to tell which column was
    which. */
 .biz-compare-table {
-  margin-top: var(--eq-space-10);
-  border: 1px solid var(--eq-edge-strong);
-  border-radius: var(--eq-radius-panel);
+  margin-top: var(--agon-space-10);
+  border: 1px solid var(--agon-edge-strong);
+  border-radius: var(--agon-radius-panel);
   overflow: hidden;
   background: rgba(5, 10, 16, 0.55);
 }
@@ -4318,7 +4318,7 @@ body {
 .biz-compare-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1.35fr);
-  border-bottom: 1px solid var(--eq-edge);
+  border-bottom: 1px solid var(--agon-edge);
 }
 
 .biz-compare-row:last-child {
@@ -4330,23 +4330,23 @@ body {
 }
 
 .biz-compare-head .biz-compare-cell {
-  font-size: var(--eq-text-2xs);
+  font-size: var(--agon-text-2xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 .biz-compare-head .biz-compare-buy {
-  color: var(--eq-accent);
+  color: var(--agon-accent);
 }
 
 .biz-compare-cell {
-  padding: var(--eq-space-4) var(--eq-space-5);
-  border-right: 1px solid var(--eq-edge);
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  padding: var(--agon-space-4) var(--agon-space-5);
+  border-right: 1px solid var(--agon-edge);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-compare-cell:last-child {
@@ -4360,7 +4360,7 @@ body {
 
 .biz-compare-buy {
   background: rgba(63, 207, 155, 0.045);
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
 }
 
 /* -- Integrations ----------------------------------------------------------- */
@@ -4372,31 +4372,31 @@ body {
 }
 
 .biz-integrations-copy h2 {
-  margin: 0 0 var(--eq-space-4);
-  font-size: var(--eq-text-2xl);
+  margin: 0 0 var(--agon-space-4);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   text-wrap: balance;
 }
 
 .biz-integrations-copy p {
   margin: 0;
   max-width: 56ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-base);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-base);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-code {
-  margin-top: var(--eq-space-6);
-  padding: var(--eq-space-4) var(--eq-space-5);
-  border-radius: var(--eq-radius-tile);
-  border: 1px solid var(--eq-edge-strong);
+  margin-top: var(--agon-space-6);
+  padding: var(--agon-space-4) var(--agon-space-5);
+  border-radius: var(--agon-radius-tile);
+  border: 1px solid var(--agon-edge-strong);
   background: rgba(0, 0, 0, 0.42);
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: var(--eq-text-sm);
+  font-size: var(--agon-text-sm);
   line-height: 1.65;
   white-space: pre-line;
   overflow-x: auto;
@@ -4409,37 +4409,37 @@ body {
 }
 
 .biz-sdk-card {
-  padding: var(--eq-space-5) 0;
-  border-top: 1px solid var(--eq-edge);
+  padding: var(--agon-space-5) 0;
+  border-top: 1px solid var(--agon-edge);
 }
 
 .biz-sdk-card:first-child {
-  border-top-color: var(--eq-edge-accent);
+  border-top-color: var(--agon-edge-accent);
 }
 
 .biz-sdk-card > span {
   display: block;
-  margin-bottom: var(--eq-space-2);
-  font-size: var(--eq-text-2xs);
+  margin-bottom: var(--agon-space-2);
+  font-size: var(--agon-text-2xs);
   font-weight: 600;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 .biz-sdk-card h4 {
-  margin: 0 0 var(--eq-space-2);
-  font-size: var(--eq-text-base);
+  margin: 0 0 var(--agon-space-2);
+  font-size: var(--agon-text-base);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
 .biz-sdk-card p {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Pricing ----------------------------------------------------------------
@@ -4449,22 +4449,22 @@ body {
    the two blocks is deliberately identical so the colour is the only
    variable the reader has to track. */
 .biz-offer-block {
-  margin-top: var(--eq-space-12);
+  margin-top: var(--agon-space-12);
 }
 
 .biz-offer-label {
   display: inline-flex;
   align-items: center;
-  gap: var(--eq-space-2);
-  margin-bottom: var(--eq-space-3);
+  gap: var(--agon-space-2);
+  margin-bottom: var(--agon-space-3);
   padding: 0.3rem 0.75rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-edge-accent);
-  background: var(--eq-accent-wash);
-  color: var(--eq-accent-ink);
-  font-size: var(--eq-text-2xs);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-edge-accent);
+  background: var(--agon-accent-wash);
+  color: var(--agon-accent-ink);
+  font-size: var(--agon-text-2xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
 }
 
@@ -4477,16 +4477,16 @@ body {
 .biz-offer-note {
   margin: 0;
   max-width: 66ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-base);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-base);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-cap-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(1rem, 2vw, 1.5rem);
-  margin-top: var(--eq-space-6);
+  margin-top: var(--agon-space-6);
 }
 
 /* Equal height, with the disclosure pushed to the foot of each card. Side by
@@ -4497,16 +4497,16 @@ body {
   display: flex;
   flex-direction: column;
   padding: clamp(1.25rem, 2.2vw, 1.6rem);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-edge);
-  background: var(--eq-surface-inline);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-edge);
+  background: var(--agon-surface-inline);
 }
 
 .biz-cap-title {
-  margin: 0 0 var(--eq-space-4);
-  font-size: var(--eq-text-lg);
+  margin: 0 0 var(--agon-space-4);
+  font-size: var(--agon-text-lg);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
@@ -4515,15 +4515,15 @@ body {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: var(--eq-space-3);
+  gap: var(--agon-space-3);
 }
 
 .biz-price-list li {
   position: relative;
-  padding-left: var(--eq-space-6);
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  padding-left: var(--agon-space-6);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* One tick, drawn once, shared with .biz-list. The old one built a
@@ -4536,8 +4536,8 @@ body {
   top: 0.42em;
   width: 0.6rem;
   height: 0.34rem;
-  border-left: 1.5px solid var(--eq-accent);
-  border-bottom: 1.5px solid var(--eq-accent);
+  border-left: 1.5px solid var(--agon-accent);
+  border-bottom: 1.5px solid var(--agon-accent);
   transform: rotate(-45deg);
 }
 
@@ -4545,12 +4545,12 @@ body {
    of the way for everyone else. */
 .biz-cap-detail {
   margin-top: auto;
-  padding-top: var(--eq-space-4);
-  border-top: 1px solid var(--eq-edge);
+  padding-top: var(--agon-space-4);
+  border-top: 1px solid var(--agon-edge);
 }
 
 .biz-price-list {
-  margin-bottom: var(--eq-space-5);
+  margin-bottom: var(--agon-space-5);
 }
 
 .biz-cap-detail summary,
@@ -4567,12 +4567,12 @@ body {
 .biz-cap-detail summary {
   display: inline-flex;
   align-items: center;
-  gap: var(--eq-space-2);
-  font-size: var(--eq-text-xs);
+  gap: var(--agon-space-2);
+  font-size: var(--agon-text-xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-accent);
+  color: var(--agon-accent);
 }
 
 /* The chevron is drawn, not typed: a rotating "+" is a glyph doing an
@@ -4586,7 +4586,7 @@ body {
   border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg);
   transform-origin: center;
-  transition: transform var(--eq-dur-fast) var(--eq-ease-out);
+  transition: transform var(--agon-dur-fast) var(--agon-ease-out);
   flex: none;
 }
 
@@ -4596,10 +4596,10 @@ body {
 }
 
 .biz-cap-detail p {
-  margin: var(--eq-space-4) 0 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  margin: var(--agon-space-4) 0 0;
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-tailored-grid,
@@ -4607,13 +4607,13 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: 0 clamp(1.5rem, 3vw, 2.75rem);
-  margin-top: var(--eq-space-6);
+  margin-top: var(--agon-space-6);
 }
 
 .biz-tailored-card,
 .biz-driver-card {
-  padding: var(--eq-space-5) 0;
-  border-top: 1px solid var(--eq-edge);
+  padding: var(--agon-space-5) 0;
+  border-top: 1px solid var(--agon-edge);
 }
 
 /* Gold marks the tailored axis, and only there. */
@@ -4623,42 +4623,42 @@ body {
 
 .biz-tailored-card h4,
 .biz-driver-card h4 {
-  margin: 0 0 var(--eq-space-2);
-  font-size: var(--eq-text-base);
+  margin: 0 0 var(--agon-space-2);
+  font-size: var(--agon-text-base);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
-  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
+  line-height: var(--agon-leading-heading);
   color: var(--text-light);
 }
 
 .biz-tailored-card p,
 .biz-driver-card p {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-drivers {
-  margin-top: var(--eq-space-16);
-  padding-top: var(--eq-space-10);
-  border-top: 1px solid var(--eq-edge-strong);
+  margin-top: var(--agon-space-16);
+  padding-top: var(--agon-space-10);
+  border-top: 1px solid var(--agon-edge-strong);
 }
 
 .biz-pricing-final {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--eq-space-5);
-  margin-top: var(--eq-space-12);
+  gap: var(--agon-space-5);
+  margin-top: var(--agon-space-12);
 }
 
 .biz-pricing-note {
   margin: 0;
   max-width: 66ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Timeline ---------------------------------------------------------------
@@ -4671,12 +4671,12 @@ body {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(1rem, 2.5vw, 2rem);
-  margin-top: var(--eq-space-12);
+  margin-top: var(--agon-space-12);
 }
 
 .biz-timeline-step {
   position: relative;
-  padding-top: var(--eq-space-8);
+  padding-top: var(--agon-space-8);
 }
 
 /* The connecting rule. Drawn per step and stopped at the last one, so it
@@ -4688,7 +4688,7 @@ body {
   left: 0;
   right: calc(-1 * clamp(1rem, 2.5vw, 2rem));
   height: 1px;
-  background: var(--eq-edge-strong);
+  background: var(--agon-edge-strong);
 }
 
 .biz-timeline-step:last-child::before {
@@ -4703,34 +4703,34 @@ body {
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  border: 2px solid var(--eq-accent);
+  border: 2px solid var(--agon-accent);
   background: var(--primary-dark);
 }
 
 .biz-timeline-week {
   display: block;
-  margin-bottom: var(--eq-space-2);
+  margin-bottom: var(--agon-space-2);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: var(--eq-text-2xs);
+  font-size: var(--agon-text-2xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-accent);
+  color: var(--agon-accent);
 }
 
 .biz-timeline-step h4 {
-  margin: 0 0 var(--eq-space-2);
-  font-size: var(--eq-text-base);
+  margin: 0 0 var(--agon-space-2);
+  font-size: var(--agon-text-base);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
 .biz-timeline-step p {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- FAQ --------------------------------------------------------------------- */
@@ -4738,40 +4738,40 @@ body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 clamp(1.5rem, 3vw, 2.75rem);
-  margin-top: var(--eq-space-10);
+  margin-top: var(--agon-space-10);
 }
 
 .biz-faq-item {
-  border-top: 1px solid var(--eq-edge);
-  padding: var(--eq-space-4) 0;
+  border-top: 1px solid var(--agon-edge);
+  padding: var(--agon-space-4) 0;
 }
 
 .biz-faq-item summary {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--eq-space-4);
-  font-size: var(--eq-text-base);
+  gap: var(--agon-space-4);
+  font-size: var(--agon-text-base);
   font-weight: 600;
-  line-height: var(--eq-leading-heading);
+  line-height: var(--agon-leading-heading);
   color: var(--text-light);
-  transition: color var(--eq-dur-fast) var(--eq-ease-out);
+  transition: color var(--agon-dur-fast) var(--agon-ease-out);
 }
 
 .biz-faq-item summary:hover {
-  color: var(--eq-accent-strong);
+  color: var(--agon-accent-strong);
 }
 
 .biz-faq-item summary::after {
-  color: var(--eq-accent);
+  color: var(--agon-accent);
 }
 
 .biz-faq-item p {
-  margin: var(--eq-space-3) 0 0;
+  margin: var(--agon-space-3) 0 0;
   max-width: 62ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Footnotes ---------------------------------------------------------------
@@ -4780,13 +4780,13 @@ body {
    the qualification was the least readable text on a page whose whole
    argument is that it does not overstate. They now read. */
 .biz-footnote {
-  margin: var(--eq-space-8) 0 0;
+  margin: var(--agon-space-8) 0 0;
   max-width: 76ch;
-  padding-left: var(--eq-space-4);
-  border-left: 1px solid var(--eq-edge-strong);
+  padding-left: var(--agon-space-4);
+  border-left: 1px solid var(--agon-edge-strong);
   color: #93a2b0;
-  font-size: var(--eq-text-sm);
-  line-height: var(--eq-leading-body);
+  font-size: var(--agon-text-sm);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Closing CTA --------------------------------------------------------------- */
@@ -4800,33 +4800,33 @@ body {
   align-items: center;
   gap: clamp(1.5rem, 4vw, 3rem);
   padding: clamp(1.75rem, 4vw, 3rem);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-edge-accent);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-edge-accent);
   background:
     linear-gradient(140deg, rgba(63, 207, 155, 0.12), transparent 60%),
     rgba(6, 12, 19, 0.9);
 }
 
 .biz-cta-copy h2 {
-  margin: 0 0 var(--eq-space-3);
-  font-size: var(--eq-text-2xl);
+  margin: 0 0 var(--agon-space-3);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   text-wrap: balance;
 }
 
 .biz-cta-copy p {
   margin: 0;
   max-width: 52ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-base);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-base);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-cta-actions {
   display: flex;
-  gap: var(--eq-space-4);
+  gap: var(--agon-space-4);
   flex-wrap: wrap;
   flex: none;
 }
@@ -4845,17 +4845,17 @@ body {
 
 .biz-request-form {
   padding: clamp(1.5rem, 3vw, 2.25rem);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-edge-strong);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-edge-strong);
   background: rgba(8, 14, 21, 0.9);
-  box-shadow: var(--eq-elev-2);
+  box-shadow: var(--agon-elev-2);
 }
 
 /* Fieldsets carry the two sections. Browser defaults for the element are a
    border, padding and a legend that sits in a gap in that border; none of
    that is wanted, but the grouping it announces is. */
 .biz-form-fieldset {
-  margin: 0 0 var(--eq-space-8);
+  margin: 0 0 var(--agon-space-8);
   padding: 0;
   border: 0;
   min-width: 0;
@@ -4867,8 +4867,8 @@ body {
 
 .biz-form-grid {
   display: grid;
-  gap: var(--eq-space-4);
-  margin: var(--eq-space-3) 0 0;
+  gap: var(--agon-space-4);
+  margin: var(--agon-space-3) 0 0;
 }
 
 /* Label above field. Every control on this form used to carry its question
@@ -4878,20 +4878,20 @@ body {
 .biz-field {
   display: flex;
   flex-direction: column;
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
   min-width: 0;
 }
 
 .biz-field label {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-sm);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-sm);
   font-weight: 600;
-  line-height: var(--eq-leading-ui);
+  line-height: var(--agon-leading-ui);
 }
 
 .biz-form-captcha {
-  margin: var(--eq-space-5) 0;
+  margin: var(--agon-space-5) 0;
 }
 
 .biz-form-grid input,
@@ -4900,11 +4900,11 @@ body {
   width: 100%;
   padding: 0.75rem 0.95rem;
   border-radius: 12px;
-  border: 1px solid var(--eq-edge-strong);
+  border: 1px solid var(--agon-edge-strong);
   background: rgba(0, 0, 0, 0.32);
   color: var(--text-light);
-  font-size: var(--eq-text-base);
-  transition: border-color var(--eq-dur-fast) var(--eq-ease-out);
+  font-size: var(--agon-text-base);
+  transition: border-color var(--agon-dur-fast) var(--agon-ease-out);
 }
 
 .biz-form-textarea {
@@ -4924,36 +4924,36 @@ body {
 }
 
 .biz-form-status {
-  margin-bottom: var(--eq-space-3);
-  color: var(--eq-accent);
+  margin-bottom: var(--agon-space-3);
+  color: var(--agon-accent);
 }
 
 .biz-form-error {
-  margin-bottom: var(--eq-space-3);
+  margin-bottom: var(--agon-space-3);
   color: #ff8a8a;
 }
 
 .biz-form-helper {
-  margin: calc(-1 * var(--eq-space-2)) 0 var(--eq-space-4);
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  margin: calc(-1 * var(--agon-space-2)) 0 var(--agon-space-4);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 .biz-form-section-label {
-  margin: 0 0 var(--eq-space-2);
-  font-size: var(--eq-text-2xs);
+  margin: 0 0 var(--agon-space-2);
+  font-size: var(--agon-text-2xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 .biz-form-privacy {
-  margin-top: var(--eq-space-4);
+  margin-top: var(--agon-space-4);
   color: #93a2b0;
-  font-size: var(--eq-text-sm);
-  line-height: var(--eq-leading-ui);
+  font-size: var(--agon-text-sm);
+  line-height: var(--agon-leading-ui);
 }
 
 /* The two standing facts beside the form. Same ruled-entry treatment as
@@ -4962,32 +4962,32 @@ body {
 .biz-request-points {
   display: grid;
   gap: 0;
-  margin-top: var(--eq-space-8);
+  margin-top: var(--agon-space-8);
 }
 
 .biz-request-points .biz-meta-card {
-  padding: var(--eq-space-4) 0;
-  border-top: 1px solid var(--eq-edge);
+  padding: var(--agon-space-4) 0;
+  border-top: 1px solid var(--agon-edge);
 }
 
 .biz-request-points .biz-meta-card:first-child {
-  border-top-color: var(--eq-edge-accent);
+  border-top-color: var(--agon-edge-accent);
 }
 
 .biz-request-form h3 {
-  margin: 0 0 var(--eq-space-2);
-  font-size: var(--eq-text-xl);
+  margin: 0 0 var(--agon-space-2);
+  font-size: var(--agon-text-xl);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
 .biz-request-copy h1 {
-  margin: var(--eq-space-6) 0 var(--eq-space-5);
-  font-size: var(--eq-text-4xl);
+  margin: var(--agon-space-6) 0 var(--agon-space-5);
+  font-size: var(--agon-text-4xl);
   font-weight: 700;
-  line-height: var(--eq-leading-display);
-  letter-spacing: var(--eq-tracking-display);
+  line-height: var(--agon-leading-display);
+  letter-spacing: var(--agon-tracking-display);
   text-wrap: balance;
 }
 
@@ -5009,7 +5009,7 @@ body {
 }
 
 .reveal-ready .reveal-on-scroll.is-visible .biz-reveal {
-  animation: biz-fade-up var(--eq-dur-slow) var(--eq-ease-out) forwards;
+  animation: biz-fade-up var(--agon-dur-slow) var(--agon-ease-out) forwards;
 }
 
 @keyframes biz-fade-up {
@@ -5042,12 +5042,12 @@ body {
 
   .biz-stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--eq-space-6) clamp(1rem, 3vw, 2rem);
+    gap: var(--agon-space-6) clamp(1rem, 3vw, 2rem);
   }
 
   .biz-timeline-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--eq-space-8) clamp(1rem, 2.5vw, 2rem);
+    gap: var(--agon-space-8) clamp(1rem, 2.5vw, 2rem);
   }
 
   /* The connector only reads across a single row, so on a wrapped grid
@@ -5081,16 +5081,16 @@ body {
 
   .biz-compare-row {
     grid-template-columns: 1fr;
-    margin-bottom: var(--eq-space-4);
-    border: 1px solid var(--eq-edge-strong);
-    border-radius: var(--eq-radius-tile);
+    margin-bottom: var(--agon-space-4);
+    border: 1px solid var(--agon-edge-strong);
+    border-radius: var(--agon-radius-tile);
     overflow: hidden;
     background: rgba(5, 10, 16, 0.55);
   }
 
   .biz-compare-cell {
     border-right: none;
-    border-bottom: 1px solid var(--eq-edge);
+    border-bottom: 1px solid var(--agon-edge);
   }
 
   .biz-compare-cell:last-child {
@@ -5100,23 +5100,23 @@ body {
   .biz-compare-cell[data-label]::before {
     content: attr(data-label);
     display: block;
-    margin-bottom: var(--eq-space-2);
-    font-size: var(--eq-text-2xs);
+    margin-bottom: var(--agon-space-2);
+    font-size: var(--agon-text-2xs);
     font-weight: 700;
-    letter-spacing: var(--eq-tracking-label);
+    letter-spacing: var(--agon-tracking-label);
     text-transform: uppercase;
-    color: var(--eq-label-ink);
+    color: var(--agon-label-ink);
   }
 
   .biz-compare-buy[data-label]::before {
-    color: var(--eq-accent);
+    color: var(--agon-accent);
   }
 
   /* The dimension is the block's heading now, so it does not need to
      repeat its own column name. */
   .biz-compare-dimension {
     background: rgba(63, 207, 155, 0.06);
-    font-size: var(--eq-text-base);
+    font-size: var(--agon-text-base);
   }
 
   .biz-compare-head {
@@ -5126,12 +5126,12 @@ body {
 
 @media (max-width: 720px) {
   .biz-hero-grid {
-    gap: var(--eq-space-10);
+    gap: var(--agon-space-10);
   }
 
   .biz-hero-meta {
     grid-template-columns: 1fr;
-    gap: var(--eq-space-4);
+    gap: var(--agon-space-4);
   }
 
   .biz-grid,
@@ -5142,7 +5142,7 @@ body {
   }
 
   .biz-stats-grid {
-    gap: var(--eq-space-5);
+    gap: var(--agon-space-5);
   }
 
   .biz-cta-actions {
@@ -5399,7 +5399,7 @@ img {
 }
 
 /* The `.blog-content` prose rules that used to sit here are gone. The class is
-   only ever applied together with `.eq-blog-article` (see blog.rs), and the BLOG
+   only ever applied together with `.agon-blog-article` (see blog.rs), and the BLOG
    block further down styles every element they styled — from the eq tokens, and
    with a 1px quote rule rather than the 3px mint bar this pair carried. Keeping
    both meant two answers for every prose element and a cascade race between
@@ -5556,97 +5556,97 @@ h1, h2, h3, h4, h5 {
 }
 
 /* ================================================================
-   EQ DESIGN SYSTEM — extracted from the homepage hero.
+   Agon DESIGN SYSTEM — extracted from the homepage hero.
    Reusable classes for anywhere below the hero, and across pages.
-   Naming: eq-* prefix to avoid collision with existing/bootstrap.
+   Naming: agon-* prefix to avoid collision with existing/bootstrap.
    ================================================================ */
 
 :root {
   /* Tokens derived from hero-signal-card + hero-fact-card. */
-  --eq-surface-0: rgba(5, 9, 14, 0.72);
-  --eq-surface-1: rgba(8, 13, 22, 0.96);
-  --eq-surface-2: rgba(7, 12, 20, 0.95);
-  --eq-surface-inline: rgba(255, 255, 255, 0.025);
-  --eq-hairline: rgba(211, 223, 236, 0.08);
-  --eq-hairline-strong: rgba(211, 223, 236, 0.18);
-  --eq-kicker-ink: rgba(164, 182, 173, 0.82);
-  --eq-label-ink: rgba(170, 189, 179, 0.72);
-  --eq-body-ink: rgba(223, 232, 228, 0.82);
-  --eq-accent-ink: #cbf5e1;
-  --eq-accent-wash: rgba(63, 207, 155, 0.08);
-  --eq-accent-edge: rgba(141, 227, 187, 0.22);
-  --eq-shadow-panel: 0 24px 56px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --eq-shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --eq-radius-panel: 22px;
-  --eq-radius-tile: 14px;
-  --eq-radius-chip: 999px;
+  --agon-surface-0: rgba(5, 9, 14, 0.72);
+  --agon-surface-1: rgba(8, 13, 22, 0.96);
+  --agon-surface-2: rgba(7, 12, 20, 0.95);
+  --agon-surface-inline: rgba(255, 255, 255, 0.025);
+  --agon-hairline: rgba(211, 223, 236, 0.08);
+  --agon-hairline-strong: rgba(211, 223, 236, 0.18);
+  --agon-kicker-ink: rgba(164, 182, 173, 0.82);
+  --agon-label-ink: rgba(170, 189, 179, 0.72);
+  --agon-body-ink: rgba(223, 232, 228, 0.82);
+  --agon-accent-ink: #cbf5e1;
+  --agon-accent-wash: rgba(63, 207, 155, 0.08);
+  --agon-accent-edge: rgba(141, 227, 187, 0.22);
+  --agon-shadow-panel: 0 24px 56px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --agon-shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --agon-radius-panel: 22px;
+  --agon-radius-tile: 14px;
+  --agon-radius-chip: 999px;
 }
 
 /* -- Panel: the signature layered-gradient surface with hairline and inset glow. */
-.eq-panel {
+.agon-panel {
   position: relative;
   padding: clamp(1.2rem, 2vw, 1.5rem);
-  border-radius: var(--eq-radius-panel);
+  border-radius: var(--agon-radius-panel);
   background:
-    linear-gradient(180deg, var(--eq-surface-1), var(--eq-surface-2)),
+    linear-gradient(180deg, var(--agon-surface-1), var(--agon-surface-2)),
     radial-gradient(circle at top right, rgba(63, 207, 155, 0.12), transparent 38%);
-  border: 1px solid var(--eq-hairline);
-  box-shadow: var(--eq-shadow-panel);
+  border: 1px solid var(--agon-hairline);
+  box-shadow: var(--agon-shadow-panel);
   color: var(--text-light);
 }
 
-.eq-panel--flat {
-  background: var(--eq-surface-inline);
-  box-shadow: var(--eq-shadow-inset);
+.agon-panel--flat {
+  background: var(--agon-surface-inline);
+  box-shadow: var(--agon-shadow-inset);
 }
 
-.eq-panel--accent {
+.agon-panel--accent {
   background:
-    linear-gradient(180deg, var(--eq-surface-1), var(--eq-surface-2)),
+    linear-gradient(180deg, var(--agon-surface-1), var(--agon-surface-2)),
     radial-gradient(circle at 88% 8%, rgba(63, 207, 155, 0.28), transparent 38%),
     radial-gradient(circle at 10% 98%, rgba(106, 166, 255, 0.16), transparent 42%);
-  border-color: var(--eq-accent-edge);
+  border-color: var(--agon-accent-edge);
 }
 
-.eq-panel--tight {
+.agon-panel--tight {
   padding: 0.85rem;
-  border-radius: var(--eq-radius-tile);
+  border-radius: var(--agon-radius-tile);
 }
 
 /* -- Corner crosshairs: unique brutalist-ish hairlines that say "trading terminal"
       without being gimmicky. Purely decorative; pointer-events off. */
-.eq-panel::before,
-.eq-panel::after {
+.agon-panel::before,
+.agon-panel::after {
   content: "";
   position: absolute;
   width: 18px;
   height: 18px;
-  border-color: var(--eq-hairline-strong);
+  border-color: var(--agon-hairline-strong);
   border-style: solid;
   pointer-events: none;
   opacity: 0.65;
 }
 
-.eq-panel::before {
+.agon-panel::before {
   top: 10px;
   left: 10px;
   border-width: 1px 0 0 1px;
 }
 
-.eq-panel::after {
+.agon-panel::after {
   bottom: 10px;
   right: 10px;
   border-width: 0 1px 1px 0;
 }
 
-.eq-panel--no-crosshair::before,
-.eq-panel--no-crosshair::after {
+.agon-panel--no-crosshair::before,
+.agon-panel--no-crosshair::after {
   display: none;
 }
 
 /* -- Kicker: the uppercase mono micro-label used above headings.
       "Copy-trading live desk" / "Live" / "24h" style. */
-.eq-kicker {
+.agon-kicker {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -5656,32 +5656,32 @@ h1, h2, h3, h4, h5 {
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: var(--eq-kicker-ink);
+  color: var(--agon-kicker-ink);
 }
 
-.eq-kicker::before {
+.agon-kicker::before {
   content: "";
   display: inline-block;
   width: 24px;
   height: 1px;
-  background: var(--eq-accent-edge);
+  background: var(--agon-accent-edge);
 }
 
-.eq-kicker--center {
+.agon-kicker--center {
   justify-content: center;
 }
 
-.eq-kicker--center::after {
+.agon-kicker--center::after {
   content: "";
   display: inline-block;
   width: 24px;
   height: 1px;
-  background: var(--eq-accent-edge);
+  background: var(--agon-accent-edge);
 }
 
 /* -- Display heading: Space Grotesk with tight negative tracking.
-      Pair with .eq-kicker above it. */
-.eq-display {
+      Pair with .agon-kicker above it. */
+.agon-display {
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
   font-weight: 700;
   letter-spacing: -0.035em;
@@ -5690,32 +5690,32 @@ h1, h2, h3, h4, h5 {
   margin: 0;
 }
 
-.eq-display--xl { font-size: clamp(2rem, 4.6vw, 3.2rem); }
-.eq-display--lg { font-size: clamp(1.6rem, 3vw, 2.35rem); }
-.eq-display--md { font-size: clamp(1.3rem, 2vw, 1.7rem); }
+.agon-display--xl { font-size: clamp(2rem, 4.6vw, 3.2rem); }
+.agon-display--lg { font-size: clamp(1.6rem, 3vw, 2.35rem); }
+.agon-display--md { font-size: clamp(1.3rem, 2vw, 1.7rem); }
 
 /* -- Body copy tuned for dark surfaces. */
-.eq-lede {
-  color: var(--eq-body-ink);
+.agon-lede {
+  color: var(--agon-body-ink);
   font-size: clamp(1rem, 1.3vw, 1.1rem);
   line-height: 1.65;
   max-width: 62ch;
   margin: 0.75rem auto 0;
 }
 
-.eq-lede--left {
+.agon-lede--left {
   margin-left: 0;
   margin-right: auto;
 }
 
 /* -- Pill: small, translucent, rounded-full info chip.
       Matches the "Live" / "+2.41% 24h" pills in the hero. */
-.eq-pill {
+.agon-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   padding: 0.32rem 0.72rem;
-  border-radius: var(--eq-radius-chip);
+  border-radius: var(--agon-radius-chip);
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(245, 250, 252, 0.9);
@@ -5726,19 +5726,19 @@ h1, h2, h3, h4, h5 {
   white-space: nowrap;
 }
 
-.eq-pill--accent {
-  background: var(--eq-accent-wash);
-  border-color: var(--eq-accent-edge);
-  color: var(--eq-accent-ink);
+.agon-pill--accent {
+  background: var(--agon-accent-wash);
+  border-color: var(--agon-accent-edge);
+  color: var(--agon-accent-ink);
 }
 
-.eq-pill--gold {
+.agon-pill--gold {
   background: var(--accent-gold-glow);
   border-color: rgba(208, 176, 106, 0.28);
   color: #f0dca0;
 }
 
-.eq-pill__dot {
+.agon-pill__dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
@@ -5747,34 +5747,34 @@ h1, h2, h3, h4, h5 {
 }
 
 /* -- Stat tile: label-above-value terminal cell. */
-.eq-stat {
+.agon-stat {
   min-width: 0;
   padding: 0.7rem 0.85rem;
-  border-radius: var(--eq-radius-tile);
-  background: var(--eq-surface-inline);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-tile);
+  background: var(--agon-surface-inline);
+  border: 1px solid var(--agon-hairline);
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 
-.eq-stat:hover {
-  border-color: var(--eq-accent-edge);
+.agon-stat:hover {
+  border-color: var(--agon-accent-edge);
   background: rgba(255, 255, 255, 0.04);
 }
 
-.eq-stat__label {
+.agon-stat__label {
   margin: 0 0 0.2rem;
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.eq-stat__value {
+.agon-stat__value {
   margin: 0;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
   font-size: 1.05rem;
@@ -5783,16 +5783,16 @@ h1, h2, h3, h4, h5 {
   line-height: 1.25;
 }
 
-.eq-stat__value--xl { font-size: 1.6rem; }
+.agon-stat__value--xl { font-size: 1.6rem; }
 
-.eq-stat__hint {
+.agon-stat__hint {
   margin: 0.3rem 0 0;
   font-size: 0.72rem;
   color: var(--text-muted);
   line-height: 1.4;
 }
 
-.eq-stat-grid {
+.agon-stat-grid {
   display: grid;
   gap: 0.55rem;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -5800,7 +5800,7 @@ h1, h2, h3, h4, h5 {
 
 /* -- Divider label: section separator with a label in the middle,
       flanked by hairlines. Used between page sections instead of a big H2. */
-.eq-divider-label {
+.agon-divider-label {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -5812,61 +5812,61 @@ h1, h2, h3, h4, h5 {
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: var(--eq-kicker-ink);
+  color: var(--agon-kicker-ink);
 }
 
-.eq-divider-label::before,
-.eq-divider-label::after {
+.agon-divider-label::before,
+.agon-divider-label::after {
   content: "";
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--eq-hairline-strong), transparent);
+  background: linear-gradient(90deg, transparent, var(--agon-hairline-strong), transparent);
 }
 
 /* -- Section wrapper: consistent vertical rhythm below the hero. */
-.eq-section {
+.agon-section {
   padding: 4.5rem 0 3rem;
   position: relative;
 }
 
-.eq-section--tight {
+.agon-section--tight {
   padding: 2.75rem 0 2rem;
 }
 
-.eq-section__header {
+.agon-section__header {
   max-width: 720px;
   margin: 0 auto 2.25rem;
   text-align: center;
 }
 
-.eq-section__header--left {
+.agon-section__header--left {
   margin-left: 0;
   margin-right: auto;
   text-align: left;
 }
 
 /* -- Grid of panels with breathable gutter. */
-.eq-grid {
+.agon-grid {
   display: grid;
   gap: 1rem;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
-.eq-grid--3 {
+.agon-grid--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.eq-grid--2 {
+.agon-grid--2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 @media (max-width: 960px) {
-  .eq-grid--3 { grid-template-columns: 1fr; }
-  .eq-grid--2 { grid-template-columns: 1fr; }
+  .agon-grid--3 { grid-template-columns: 1fr; }
+  .agon-grid--2 { grid-template-columns: 1fr; }
 }
 
 /* -- Feature block: icon on left, copy on right.
       Replaces the generic "icon above, three lines below" AI-template look. */
-.eq-feature {
+.agon-feature {
   position: relative;
   overflow: hidden;
   display: grid;
@@ -5874,16 +5874,16 @@ h1, h2, h3, h4, h5 {
   gap: 1rem;
   align-items: start;
   padding: 1.35rem 1.4rem;
-  border-radius: var(--eq-radius-panel);
-  background: var(--eq-surface-inline);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-panel);
+  background: var(--agon-surface-inline);
+  border: 1px solid var(--agon-hairline);
   transition: border-color var(--transition-smooth), transform var(--transition-smooth),
     background var(--transition-smooth), box-shadow var(--transition-smooth);
 }
 
 /* Accent wash that only appears on hover, anchored to the icon corner so the
    highlight reads as lighting the card rather than repainting it. */
-.eq-feature::before {
+.agon-feature::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -5893,44 +5893,44 @@ h1, h2, h3, h4, h5 {
   pointer-events: none;
 }
 
-.eq-feature:hover {
-  border-color: var(--eq-accent-edge);
+.agon-feature:hover {
+  border-color: var(--agon-accent-edge);
   background: rgba(255, 255, 255, 0.04);
   transform: translateY(-2px);
   box-shadow: 0 16px 34px rgba(0, 0, 0, 0.24);
 }
 
-.eq-feature:hover::before {
+.agon-feature:hover::before {
   opacity: 1;
 }
 
-.eq-feature > * {
+.agon-feature > * {
   position: relative;
 }
 
-.eq-feature:hover .eq-feature__icon {
+.agon-feature:hover .agon-feature__icon {
   background: rgba(63, 207, 155, 0.16);
   color: #dff8ec;
 }
 
-.eq-feature__icon {
+.agon-feature__icon {
   transition: background var(--transition-smooth), color var(--transition-smooth);
 }
 
-.eq-feature__icon {
+.agon-feature__icon {
   width: 46px;
   height: 46px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  border: 1px solid var(--eq-accent-edge);
-  background: var(--eq-accent-wash);
+  border: 1px solid var(--agon-accent-edge);
+  background: var(--agon-accent-wash);
   color: var(--accent-green-light);
   font-size: 1.15rem;
 }
 
-.eq-feature__title {
+.agon-feature__title {
   margin: 0 0 0.35rem;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
   font-size: 1.05rem;
@@ -5939,14 +5939,14 @@ h1, h2, h3, h4, h5 {
   color: var(--text-light);
 }
 
-.eq-feature__body {
+.agon-feature__body {
   margin: 0;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   font-size: 0.92rem;
   line-height: 1.55;
 }
 
-.eq-feature__list {
+.agon-feature__list {
   list-style: none;
   margin: 0.7rem 0 0;
   padding: 0;
@@ -5954,15 +5954,15 @@ h1, h2, h3, h4, h5 {
   gap: 0.25rem;
 }
 
-.eq-feature__list li {
+.agon-feature__list li {
   position: relative;
   padding-left: 1.1rem;
   font-size: 0.85rem;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   line-height: 1.5;
 }
 
-.eq-feature__list li::before {
+.agon-feature__list li::before {
   content: "›";
   position: absolute;
   left: 0;
@@ -5972,30 +5972,30 @@ h1, h2, h3, h4, h5 {
 }
 
 /* -- Row divider: fine hairline with fade-out at edges. */
-.eq-hairline {
+.agon-hairline {
   height: 1px;
   border: 0;
-  background: linear-gradient(90deg, transparent, var(--eq-hairline-strong), transparent);
+  background: linear-gradient(90deg, transparent, var(--agon-hairline-strong), transparent);
   margin: 2.5rem 0;
 }
 
 /* -- CTA surface: accent-edged panel with subtle corner glow.
       Contrasts visually with regular panels so end-of-page CTAs
       read as a destination instead of another card. */
-.eq-cta {
+.agon-cta {
   position: relative;
   padding: clamp(2rem, 5vw, 3.5rem);
-  border-radius: var(--eq-radius-panel);
+  border-radius: var(--agon-radius-panel);
   background:
     linear-gradient(160deg, rgba(6, 11, 18, 0.94), rgba(4, 9, 14, 0.94)),
     radial-gradient(circle at 15% 20%, rgba(63, 207, 155, 0.18), transparent 40%),
     radial-gradient(circle at 85% 80%, rgba(106, 166, 255, 0.12), transparent 42%);
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   overflow: hidden;
   text-align: center;
 }
 
-.eq-cta::before {
+.agon-cta::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -6007,11 +6007,11 @@ h1, h2, h3, h4, h5 {
   pointer-events: none;
 }
 
-.eq-cta > * { position: relative; }
+.agon-cta > * { position: relative; }
 
 /* -- Typed cursor for hero-style kickers that should feel "live".
-      Opt-in only — add .eq-live to an .eq-pill. */
-.eq-live::before {
+      Opt-in only — add .agon-live to an .agon-pill. */
+.agon-live::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -6019,16 +6019,16 @@ h1, h2, h3, h4, h5 {
   border-radius: 999px;
   background: var(--accent-green);
   box-shadow: 0 0 10px rgba(63, 207, 155, 0.6);
-  animation: eqLivePulse 1.6s ease-in-out infinite;
+  animation: agonLivePulse 1.6s ease-in-out infinite;
 }
 
-@keyframes eqLivePulse {
+@keyframes agonLivePulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.85); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .eq-live::before { animation: none; }
+  .agon-live::before { animation: none; }
 }
 
 /* ============================================
@@ -6381,21 +6381,21 @@ h1, h2, h3, h4, h5 {
    treatment plus a pattern layer in `::before`, so sections are told
    apart by material rather than by spacing alone.
 
-   Usage: add `eq-band eq-band--<variant>` to the <section>. The
+   Usage: add `agon-band agon-band--<variant>` to the <section>. The
    pattern sits at z-index 0 and direct children are lifted to 1, so
    nothing inside needs to know a band is there.
    ================================================================ */
-.eq-band {
+.agon-band {
   position: relative;
   isolation: isolate;
 }
 
-.eq-band > * {
+.agon-band > * {
   position: relative;
   z-index: 1;
 }
 
-.eq-band::before {
+.agon-band::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -6406,16 +6406,16 @@ h1, h2, h3, h4, h5 {
 /* -- Tape: a recessed console well. Inset shadows on the top and
       bottom edges make it read as cut INTO the page, and the fine
       scanlines give the live market data a readout texture. */
-.eq-band--tape {
+.agon-band--tape {
   background: linear-gradient(180deg, rgba(3, 6, 10, 0.88), rgba(5, 9, 14, 0.7));
-  border-top: 1px solid var(--eq-hairline);
-  border-bottom: 1px solid var(--eq-hairline);
+  border-top: 1px solid var(--agon-hairline);
+  border-bottom: 1px solid var(--agon-hairline);
   box-shadow:
     inset 0 26px 46px -34px rgba(0, 0, 0, 0.95),
     inset 0 -26px 46px -34px rgba(0, 0, 0, 0.95);
 }
 
-.eq-band--tape::before {
+.agon-band--tape::before {
   background-image: repeating-linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.022) 0 1px,
@@ -6427,7 +6427,7 @@ h1, h2, h3, h4, h5 {
 /* -- Mesh: a raised plane with a shallow diagonal weave and one soft
       accent bloom. Masked top and bottom so the weave fades out
       instead of ending on a hard line. */
-.eq-band--mesh::before {
+.agon-band--mesh::before {
   background-image:
     linear-gradient(115deg, rgba(255, 255, 255, 0.021) 1px, transparent 1px),
     linear-gradient(-115deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px),
@@ -6440,14 +6440,14 @@ h1, h2, h3, h4, h5 {
 /* -- Plate: pricing gets a physically distinct slab, lighter than the
       page and with rounded top corners, so the commercial section is
       unmistakably its own surface. */
-.eq-band--plate {
+.agon-band--plate {
   margin-top: 2rem;
-  border-top: 1px solid var(--eq-hairline-strong);
+  border-top: 1px solid var(--agon-hairline-strong);
   border-radius: 28px 28px 0 0;
   background: linear-gradient(180deg, rgba(13, 20, 30, 0.94), rgba(7, 12, 19, 0.97));
 }
 
-.eq-band--plate::before {
+.agon-band--plate::before {
   border-radius: inherit;
   background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0);
   background-size: 22px 22px;
@@ -6458,7 +6458,7 @@ h1, h2, h3, h4, h5 {
 
 /* -- Glow: the closing call to action, lit from below so the eye is
       pulled down into the button rather than drifting past it. */
-.eq-band--glow::before {
+.agon-band--glow::before {
   background:
     radial-gradient(ellipse 62% 72% at 50% 112%, rgba(63, 207, 155, 0.17), transparent 62%),
     radial-gradient(ellipse 48% 58% at 10% -8%, rgba(106, 166, 255, 0.09), transparent 60%);
@@ -6467,15 +6467,15 @@ h1, h2, h3, h4, h5 {
 /* -- Quiet: deliberately the least decorated band on the page. It
       follows the CTA, and stacking another treatment there would
       compete with the thing we actually want clicked. */
-.eq-band--quiet {
-  border-top: 1px solid var(--eq-hairline);
+.agon-band--quiet {
+  border-top: 1px solid var(--agon-hairline);
   background: rgba(4, 8, 12, 0.55);
 }
 
 /* -- Section index: the small "01 / MARKET" marker that numbers the
       chapters. Sits above the heading and reuses the divider hairline
       so it reads as chrome, not content. */
-.eq-index {
+.agon-index {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6486,17 +6486,17 @@ h1, h2, h3, h4, h5 {
   font-weight: 600;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: var(--eq-kicker-ink);
+  color: var(--agon-kicker-ink);
 }
 
-.eq-index__num {
+.agon-index__num {
   color: var(--accent-green);
 }
 
-.eq-index__rule {
+.agon-index__rule {
   width: 30px;
   height: 1px;
-  background: var(--eq-accent-edge);
+  background: var(--agon-accent-edge);
 }
 
 /* ================================================================
@@ -6509,10 +6509,10 @@ h1, h2, h3, h4, h5 {
    against inside the tape band.
    ================================================================ */
 .market-console {
-  border: 1px solid var(--eq-hairline);
-  border-radius: var(--eq-radius-panel);
+  border: 1px solid var(--agon-hairline);
+  border-radius: var(--agon-radius-panel);
   background: rgba(6, 11, 17, 0.62);
-  box-shadow: var(--eq-shadow-inset);
+  box-shadow: var(--agon-shadow-inset);
   overflow: hidden;
 }
 
@@ -6523,13 +6523,13 @@ h1, h2, h3, h4, h5 {
   gap: 1rem;
   flex-wrap: wrap;
   padding: 0.8rem 1rem;
-  border-bottom: 1px solid var(--eq-hairline);
+  border-bottom: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.018);
 }
 
 .market-console__caption {
   margin: 0;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   font-size: 0.88rem;
   line-height: 1.5;
   max-width: 62ch;
@@ -6547,7 +6547,7 @@ h1, h2, h3, h4, h5 {
 /* -- Capability index watermark. Sits behind the copy in the corner of
       the card; large and very low contrast so it numbers the grid
       without competing with the title. */
-.eq-feature__index {
+.agon-feature__index {
   position: absolute;
   right: 0.9rem;
   bottom: 0.5rem;
@@ -6562,13 +6562,13 @@ h1, h2, h3, h4, h5 {
   pointer-events: none;
 }
 
-.eq-feature:hover .eq-feature__index {
+.agon-feature:hover .agon-feature__index {
   color: rgba(141, 227, 187, 0.14);
 }
 
 /* The icon and copy columns are already lifted above the hover wash by
-   `.eq-feature > *`; the watermark must stay under them. */
-.eq-feature > .eq-feature__index {
+   `.agon-feature > *`; the watermark must stay under them. */
+.agon-feature > .agon-feature__index {
   z-index: 0;
 }
 
@@ -6579,9 +6579,9 @@ h1, h2, h3, h4, h5 {
   position: relative;
   overflow: hidden;
   padding: 1.35rem 1.15rem;
-  border-radius: var(--eq-radius-tile);
-  background: var(--eq-surface-inline);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-tile);
+  background: var(--agon-surface-inline);
+  border: 1px solid var(--agon-hairline);
 }
 
 .founder-contact__link::before {
@@ -6616,8 +6616,8 @@ div.founder-contact__link {
 
 div.founder-contact__link:hover {
   transform: none;
-  border-color: var(--eq-hairline);
-  background: var(--eq-surface-inline);
+  border-color: var(--agon-hairline);
+  background: var(--agon-surface-inline);
 }
 
 div.founder-contact__link:hover::before {
@@ -6654,9 +6654,9 @@ div.founder-contact__link:hover::before {
   height: 1px;
   background: linear-gradient(
     90deg,
-    var(--eq-accent-edge),
-    var(--eq-hairline-strong),
-    var(--eq-accent-edge)
+    var(--agon-accent-edge),
+    var(--agon-hairline-strong),
+    var(--agon-accent-edge)
   );
   opacity: 0.7;
 }
@@ -6680,7 +6680,7 @@ div.founder-contact__link:hover::before {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   /* Opaque, so the rail passes behind the circle rather than through it. */
   background: linear-gradient(180deg, #0c141d, #080e15);
   box-shadow: 0 0 0 6px rgba(5, 9, 14, 0.9), 0 10px 24px rgba(0, 0, 0, 0.35);
@@ -6718,7 +6718,7 @@ div.founder-contact__link:hover::before {
 .freebies-track__copy {
   margin: 0 auto;
   max-width: 34ch;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   font-size: 0.89rem;
   line-height: 1.55;
 }
@@ -6740,9 +6740,9 @@ div.founder-contact__link:hover::before {
     height: auto;
     background: linear-gradient(
       180deg,
-      var(--eq-accent-edge),
-      var(--eq-hairline-strong),
-      var(--eq-accent-edge)
+      var(--agon-accent-edge),
+      var(--agon-hairline-strong),
+      var(--agon-accent-edge)
     );
   }
 
@@ -6791,14 +6791,14 @@ div.founder-contact__link:hover::before {
 
 /* -- Gate rules: the vertical checkpoints ---------------------------- */
 .validation-engine__gate-rule {
-  stroke: var(--eq-hairline-strong);
+  stroke: var(--agon-hairline-strong);
   stroke-width: 1;
   stroke-dasharray: 3 7;
   opacity: 0.5;
-  animation: eqGatePulse 4.5s ease-in-out infinite;
+  animation: agonGatePulse 4.5s ease-in-out infinite;
 }
 
-@keyframes eqGatePulse {
+@keyframes agonGatePulse {
   0%, 100% { opacity: 0.32; }
   50% { opacity: 0.72; }
 }
@@ -6808,15 +6808,15 @@ div.founder-contact__link:hover::before {
    make it", so they must stay visible rather than replay forever. */
 .validation-engine__branch {
   fill: none;
-  stroke: url(#eqRejected);
+  stroke: url(#agonRejected);
   stroke-width: 1.4;
   stroke-linecap: round;
   stroke-dasharray: 1000;
   stroke-dashoffset: 1000;
-  animation: eqDraw 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonDraw 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes eqDraw {
+@keyframes agonDraw {
   to { stroke-dashoffset: 0; }
 }
 
@@ -6829,10 +6829,10 @@ div.founder-contact__link:hover::before {
 
 .validation-engine__cull {
   opacity: 0;
-  animation: eqCullIn 0.5s ease-out forwards;
+  animation: agonCullIn 0.5s ease-out forwards;
 }
 
-@keyframes eqCullIn {
+@keyframes agonCullIn {
   from { opacity: 0; transform: scale(0.4); }
   to { opacity: 1; }
 }
@@ -6840,12 +6840,12 @@ div.founder-contact__link:hover::before {
 /* -- The survivor ---------------------------------------------------- */
 .validation-engine__survivor {
   fill: none;
-  stroke: url(#eqSurvivor);
+  stroke: url(#agonSurvivor);
   stroke-width: 2.6;
   stroke-linecap: round;
   stroke-dasharray: 1000;
   stroke-dashoffset: 1000;
-  animation: eqDraw 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.35s forwards;
+  animation: agonDraw 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.35s forwards;
   filter: drop-shadow(0 0 6px rgba(63, 207, 155, 0.35));
 }
 
@@ -6859,10 +6859,10 @@ div.founder-contact__link:hover::before {
   stroke-dasharray: 26 974;
   stroke-dashoffset: 1000;
   opacity: 0.9;
-  animation: eqPulseRun 5s linear 2.4s infinite;
+  animation: agonPulseRun 5s linear 2.4s infinite;
 }
 
-@keyframes eqPulseRun {
+@keyframes agonPulseRun {
   from { stroke-dashoffset: 1000; }
   to { stroke-dashoffset: 0; }
 }
@@ -6870,17 +6870,17 @@ div.founder-contact__link:hover::before {
 /* -- Gate nodes ------------------------------------------------------ */
 .validation-engine__node {
   opacity: 0;
-  animation: eqNodeIn 0.55s ease-out forwards;
+  animation: agonNodeIn 0.55s ease-out forwards;
 }
 
-@keyframes eqNodeIn {
+@keyframes agonNodeIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
 .validation-engine__node-ring {
   fill: rgba(8, 14, 21, 0.92);
-  stroke: var(--eq-accent-edge);
+  stroke: var(--agon-accent-edge);
   stroke-width: 1.2;
 }
 
@@ -6905,12 +6905,12 @@ div.founder-contact__link:hover::before {
   fill: rgba(6, 17, 12, 0.95);
   stroke: var(--accent-green);
   stroke-width: 1.6;
-  animation: eqLiveBreathe 3.6s ease-in-out infinite;
+  animation: agonLiveBreathe 3.6s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
 
-@keyframes eqLiveBreathe {
+@keyframes agonLiveBreathe {
   0%, 100% { opacity: 0.85; }
   50% { opacity: 1; }
 }
@@ -6962,7 +6962,7 @@ div.founder-contact__link:hover::before {
   padding: 0.5rem 0.75rem 0.75rem;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.022);
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--agon-hairline);
 }
 
 .hero-signal-chart__engine-note {
@@ -6978,13 +6978,13 @@ div.founder-contact__link:hover::before {
 
 /* The engine band is the darkest ground on the page: the diagram is
    luminous, and it needs somewhere dark to be luminous against. */
-.eq-band--engine {
+.agon-band--engine {
   background: linear-gradient(180deg, rgba(4, 7, 11, 0.96), rgba(6, 11, 17, 0.9));
-  border-top: 1px solid var(--eq-hairline);
-  border-bottom: 1px solid var(--eq-hairline);
+  border-top: 1px solid var(--agon-hairline);
+  border-bottom: 1px solid var(--agon-hairline);
 }
 
-.eq-band--engine::before {
+.agon-band--engine::before {
   background:
     radial-gradient(ellipse 55% 60% at 50% 42%, rgba(63, 207, 155, 0.075), transparent 66%),
     repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 72px);
@@ -6996,10 +6996,10 @@ div.founder-contact__link:hover::before {
   margin: 0 auto 2.5rem;
   max-width: 1000px;
   padding: 1.25rem clamp(0.5rem, 2vw, 1.5rem) 1rem;
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-hairline);
   background: rgba(6, 11, 17, 0.55);
-  box-shadow: var(--eq-shadow-inset);
+  box-shadow: var(--agon-shadow-inset);
 }
 
 .engine-stage__caption {
@@ -7033,11 +7033,11 @@ div.founder-contact__link:hover::before {
 .engine-gate {
   position: relative;
   padding: 1.2rem 1.15rem 1.25rem;
-  border-radius: var(--eq-radius-tile);
-  background: var(--eq-surface-inline);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-tile);
+  background: var(--agon-surface-inline);
+  border: 1px solid var(--agon-hairline);
   /* Top rule doubles as the "gate" motif from the diagram above. */
-  border-top: 2px solid var(--eq-accent-edge);
+  border-top: 2px solid var(--agon-accent-edge);
   transition: border-color var(--transition-smooth), transform var(--transition-smooth),
     background var(--transition-smooth);
 }
@@ -7069,7 +7069,7 @@ div.founder-contact__link:hover::before {
 
 .engine-gate__body {
   margin: 0;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   font-size: 0.88rem;
   line-height: 1.55;
 }
@@ -7081,8 +7081,8 @@ div.founder-contact__link:hover::before {
   gap: 1.75rem;
   align-items: center;
   padding: clamp(1.4rem, 3vw, 2rem);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-accent-edge);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-accent-edge);
   background:
     linear-gradient(160deg, rgba(8, 15, 22, 0.95), rgba(5, 10, 16, 0.95)),
     radial-gradient(circle at 88% 12%, rgba(63, 207, 155, 0.16), transparent 46%);
@@ -7094,7 +7094,7 @@ div.founder-contact__link:hover::before {
 
 .engine-verdict__body {
   margin: 0.7rem 0 0;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   font-size: 0.95rem;
   line-height: 1.65;
 }
@@ -7113,7 +7113,7 @@ div.founder-contact__link:hover::before {
   align-items: center;
   gap: 0.6rem;
   padding: 0.55rem 0.9rem;
-  border-radius: var(--eq-radius-tile);
+  border-radius: var(--agon-radius-tile);
   border: 1px solid currentColor;
   background: rgba(255, 255, 255, 0.02);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
@@ -7128,10 +7128,10 @@ div.founder-contact__link:hover::before {
   border-radius: 999px;
   background: currentColor;
   box-shadow: 0 0 8px currentColor;
-  animation: eqLedBlink 2.8s ease-in-out infinite;
+  animation: agonLedBlink 2.8s ease-in-out infinite;
 }
 
-@keyframes eqLedBlink {
+@keyframes agonLedBlink {
   0%, 100% { opacity: 1; }
   55% { opacity: 0.35; }
 }
@@ -7165,10 +7165,10 @@ div.founder-contact__link:hover::before {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.25rem;
   margin-top: 1.25rem;
-  animation: eqPlansExpand 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: agonPlansExpand 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes eqPlansExpand {
+@keyframes agonPlansExpand {
   from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: none; }
 }
@@ -7200,10 +7200,10 @@ div.founder-contact__link:hover::before {
   align-items: center;
   gap: 0.55rem;
   padding: 0.6rem 1.2rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.025);
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.74rem;
   font-weight: 600;
@@ -7215,9 +7215,9 @@ div.founder-contact__link:hover::before {
 }
 
 .pricing-toggle:hover {
-  border-color: var(--eq-accent-edge);
-  background: var(--eq-accent-wash);
-  color: var(--eq-accent-ink);
+  border-color: var(--agon-accent-edge);
+  background: var(--agon-accent-wash);
+  color: var(--agon-accent-ink);
 }
 
 .pricing-toggle:focus-visible {
@@ -7277,7 +7277,7 @@ div.founder-contact__link:hover::before {
 /* -- Figure caption. Every illustration on this page is schematic,
       and each one says so directly underneath rather than in a
       footnote nobody reads. */
-.eq-figure-note {
+.agon-figure-note {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -7290,12 +7290,12 @@ div.founder-contact__link:hover::before {
   text-align: center;
 }
 
-.eq-figure-note i {
+.agon-figure-note i {
   font-size: 0.78rem;
   color: rgba(63, 207, 155, 0.5);
 }
 
-.eq-figure-note--flush {
+.agon-figure-note--flush {
   justify-content: flex-start;
   margin-top: 0.9rem;
   text-align: left;
@@ -7308,7 +7308,7 @@ div.founder-contact__link:hover::before {
 /* -- Rail: a faint vertical ruling that echoes the pipeline running
       through the section. Masked at both ends so the rules fade
       instead of colliding with the section borders. */
-.eq-band--rail::before {
+.agon-band--rail::before {
   background-image:
     repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 132px),
     radial-gradient(ellipse 60% 46% at 50% 0%, rgba(63, 207, 155, 0.07), transparent 64%);
@@ -7318,12 +7318,12 @@ div.founder-contact__link:hover::before {
 
 /* -- Vault: heavier and cooler than the rest of the page. The
       custody section should feel like a different, sturdier room. */
-.eq-band--vault {
-  border-top: 1px solid var(--eq-hairline);
+.agon-band--vault {
+  border-top: 1px solid var(--agon-hairline);
   background: linear-gradient(180deg, rgba(6, 11, 17, 0.9), rgba(4, 8, 13, 0.96));
 }
 
-.eq-band--vault::before {
+.agon-band--vault::before {
   background-image:
     linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
     linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
@@ -7339,8 +7339,8 @@ div.founder-contact__link:hover::before {
 
 .hero-terminal {
   margin-top: 2rem;
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-hairline);
   background: linear-gradient(180deg, rgba(14, 21, 30, 0.94), rgba(7, 12, 19, 0.9));
   box-shadow:
     0 30px 70px rgba(0, 0, 0, 0.42),
@@ -7353,7 +7353,7 @@ div.founder-contact__link:hover::before {
   align-items: center;
   gap: 0.7rem;
   padding: 0.6rem 0.85rem;
-  border-bottom: 1px solid var(--eq-hairline);
+  border-bottom: 1px solid var(--agon-hairline);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.008));
 }
 
@@ -7399,14 +7399,14 @@ div.founder-contact__link:hover::before {
   gap: 0.4rem;
   flex: 0 0 auto;
   padding: 0.2rem 0.55rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.03);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.62rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
   white-space: nowrap;
 }
 
@@ -7416,10 +7416,10 @@ div.founder-contact__link:hover::before {
   border-radius: 50%;
   background: var(--accent-green);
   box-shadow: 0 0 8px var(--accent-green-glow);
-  animation: eqLedBreathe 2.6s ease-in-out infinite;
+  animation: agonLedBreathe 2.6s ease-in-out infinite;
 }
 
-@keyframes eqLedBreathe {
+@keyframes agonLedBreathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.34; }
 }
@@ -7469,15 +7469,15 @@ div.founder-contact__link:hover::before {
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 900;
   stroke-dashoffset: 900;
-  animation: eqDraw 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonDraw 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .stage-viz__area {
   opacity: 0;
-  animation: eqFadeIn 1.1s ease-out 0.5s forwards;
+  animation: agonFadeIn 1.1s ease-out 0.5s forwards;
 }
 
-@keyframes eqFadeIn {
+@keyframes agonFadeIn {
   to { opacity: 1; }
 }
 
@@ -7489,7 +7489,7 @@ div.founder-contact__link:hover::before {
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 700;
   stroke-dashoffset: 700;
-  animation: eqDraw 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonDraw 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .stage-viz__mc--median {
@@ -7515,10 +7515,10 @@ div.founder-contact__link:hover::before {
 .stage-viz__wf-row {
   opacity: 0;
   transform: translateX(-10px);
-  animation: eqSlideIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonSlideIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes eqSlideIn {
+@keyframes agonSlideIn {
   to { opacity: 1; transform: translateX(0); }
 }
 
@@ -7534,10 +7534,10 @@ div.founder-contact__link:hover::before {
 .stage-viz__log-row {
   opacity: 0;
   transform: translateY(-6px);
-  animation: eqDropIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonDropIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes eqDropIn {
+@keyframes agonDropIn {
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -7550,10 +7550,10 @@ div.founder-contact__link:hover::before {
   transform-origin: center bottom;
   transform-box: fill-box;
   opacity: 0;
-  animation: eqGrowUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonGrowUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes eqGrowUp {
+@keyframes agonGrowUp {
   from { opacity: 0; transform: scaleY(0.1); }
   to { opacity: 1; transform: scaleY(1); }
 }
@@ -7577,10 +7577,10 @@ div.founder-contact__link:hover::before {
   display: flex;
   flex-direction: column;
   padding: 1rem 0.95rem 1.1rem;
-  border-radius: var(--eq-radius-tile);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-tile);
+  border: 1px solid var(--agon-hairline);
   background: linear-gradient(180deg, rgba(12, 19, 28, 0.9), rgba(7, 12, 19, 0.86));
-  box-shadow: var(--eq-shadow-inset);
+  box-shadow: var(--agon-shadow-inset);
   transition:
     transform var(--transition-smooth),
     border-color var(--transition-smooth),
@@ -7597,7 +7597,7 @@ div.founder-contact__link:hover::before {
   right: -0.9rem;
   width: 0.9rem;
   height: 1px;
-  background: linear-gradient(90deg, var(--eq-accent-edge), transparent);
+  background: linear-gradient(90deg, var(--agon-accent-edge), transparent);
   pointer-events: none;
 }
 
@@ -7607,8 +7607,8 @@ div.founder-contact__link:hover::before {
 
 .pipeline-card:hover {
   transform: translateY(-4px);
-  border-color: var(--eq-accent-edge);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.34), var(--eq-shadow-inset);
+  border-color: var(--agon-accent-edge);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.34), var(--agon-shadow-inset);
 }
 
 .pipeline-card__head {
@@ -7626,12 +7626,12 @@ div.founder-contact__link:hover::before {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   background: rgba(63, 207, 155, 0.09);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.68rem;
   font-weight: 700;
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
 }
 
 .pipeline-card__heading {
@@ -7655,7 +7655,7 @@ div.founder-contact__link:hover::before {
   font-size: 0.63rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 /* The inset screen. This is the rule from the top of the block: the
@@ -7675,7 +7675,7 @@ div.founder-contact__link:hover::before {
   margin: 0 0 0.8rem;
   font-size: 0.83rem;
   line-height: 1.55;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
 }
 
 .pipeline-card__points {
@@ -7755,7 +7755,7 @@ div.founder-contact__link:hover::before {
   gap: 0.55rem;
   font-size: 0.88rem;
   line-height: 1.45;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
 }
 
 .research-checklist i {
@@ -7768,7 +7768,7 @@ div.founder-contact__link:hover::before {
   margin-top: 0.16rem;
   border-radius: 50%;
   background: rgba(63, 207, 155, 0.12);
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   font-size: 0.56rem;
   color: var(--accent-green-light);
 }
@@ -7790,8 +7790,8 @@ div.founder-contact__link:hover::before {
    ================================================================ */
 
 .console {
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-hairline);
   background: linear-gradient(180deg, rgba(13, 20, 29, 0.95), rgba(6, 11, 18, 0.95));
   box-shadow:
     0 34px 80px rgba(0, 0, 0, 0.46),
@@ -7804,7 +7804,7 @@ div.founder-contact__link:hover::before {
   align-items: center;
   gap: 0.7rem;
   padding: 0.6rem 0.9rem;
-  border-bottom: 1px solid var(--eq-hairline);
+  border-bottom: 1px solid var(--agon-hairline);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.006));
 }
 
@@ -7835,14 +7835,14 @@ div.founder-contact__link:hover::before {
 
 .console__badge {
   padding: 0.2rem 0.6rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-accent-edge);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-accent-edge);
   background: rgba(63, 207, 155, 0.08);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.6rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
   white-space: nowrap;
 }
 
@@ -7852,7 +7852,7 @@ div.founder-contact__link:hover::before {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 1px;
-  background: var(--eq-hairline);
+  background: var(--agon-hairline);
 }
 
 .console-pane {
@@ -7884,7 +7884,7 @@ div.founder-contact__link:hover::before {
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7933,11 +7933,11 @@ div.founder-contact__link:hover::before {
   gap: 0.45rem;
   padding: 0.42rem 0.55rem;
   border-radius: 8px;
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.026);
   font-size: 0.74rem;
   line-height: 1.3;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
 }
 
 /* Vertical wire between nodes, drawn from each node down to the
@@ -7949,7 +7949,7 @@ div.founder-contact__link:hover::before {
   bottom: -0.45rem;
   width: 1px;
   height: 0.45rem;
-  background: var(--eq-hairline-strong);
+  background: var(--agon-hairline-strong);
 }
 
 .console-flow__dot {
@@ -7961,9 +7961,9 @@ div.founder-contact__link:hover::before {
 }
 
 .console-flow__node--terminal {
-  border-color: var(--eq-accent-edge);
+  border-color: var(--agon-accent-edge);
   background: rgba(63, 207, 155, 0.08);
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
 }
 
 .console-flow__node--terminal .console-flow__dot {
@@ -7992,9 +7992,9 @@ div.founder-contact__link:hover::before {
 }
 
 .console-tab--active {
-  border-color: var(--eq-accent-edge);
+  border-color: var(--agon-accent-edge);
   background: rgba(63, 207, 155, 0.1);
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
 }
 
 /* -- Tables (parameter sweep + execution log) ------------------------ */
@@ -8006,7 +8006,7 @@ div.founder-contact__link:hover::before {
 
 .console-table th {
   padding: 0.3rem 0.35rem;
-  border-bottom: 1px solid var(--eq-hairline);
+  border-bottom: 1px solid var(--agon-hairline);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.55rem;
   font-weight: 600;
@@ -8034,7 +8034,7 @@ div.founder-contact__link:hover::before {
 
 .console-table__name {
   text-align: left !important;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -8048,7 +8048,7 @@ div.founder-contact__link:hover::before {
   color: rgba(200, 216, 226, 0.72);
 }
 
-.console-table__num--live { color: var(--eq-accent-ink); }
+.console-table__num--live { color: var(--agon-accent-ink); }
 .console-table__num--up   { color: #28e4a4; }
 .console-table__num--down { color: #ff7a7a; }
 
@@ -8094,7 +8094,7 @@ div.founder-contact__link:hover::before {
   gap: 0.6rem;
   padding: 0.6rem 0.7rem;
   border-radius: 10px;
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   background:
     linear-gradient(180deg, rgba(63, 207, 155, 0.12), rgba(63, 207, 155, 0.04));
 }
@@ -8143,7 +8143,7 @@ div.founder-contact__link:hover::before {
   margin: 0;
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.68rem;
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
   white-space: nowrap;
 }
 
@@ -8154,7 +8154,7 @@ div.founder-contact__link:hover::before {
   display: block;
   padding: 0.42rem 0.6rem;
   border-radius: 8px;
-  border: 1px solid var(--eq-hairline-strong);
+  border: 1px solid var(--agon-hairline-strong);
   background: rgba(255, 255, 255, 0.028);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.58rem;
@@ -8172,7 +8172,7 @@ div.founder-contact__link:hover::before {
   padding: 2px;
   margin-bottom: 0.8rem;
   border-radius: 9px;
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--agon-hairline);
   background: rgba(2, 5, 9, 0.55);
 }
 
@@ -8192,8 +8192,8 @@ div.founder-contact__link:hover::before {
 
 .console-segment__opt--on {
   background: rgba(63, 207, 155, 0.14);
-  border: 1px solid var(--eq-accent-edge);
-  color: var(--eq-accent-ink);
+  border: 1px solid var(--agon-accent-edge);
+  color: var(--agon-accent-ink);
 }
 
 .console-segment__led {
@@ -8202,7 +8202,7 @@ div.founder-contact__link:hover::before {
   border-radius: 50%;
   background: var(--accent-green);
   box-shadow: 0 0 7px var(--accent-green-glow);
-  animation: eqLedBreathe 2.6s ease-in-out infinite;
+  animation: agonLedBreathe 2.6s ease-in-out infinite;
 }
 
 .console-meter {
@@ -8245,7 +8245,7 @@ div.founder-contact__link:hover::before {
   gap: 0.42rem;
   margin-top: auto;
   padding-top: 0.6rem;
-  border-top: 1px solid var(--eq-hairline);
+  border-top: 1px solid var(--agon-hairline);
   font-size: 0.7rem;
   color: rgba(170, 189, 179, 0.62);
 }
@@ -8311,10 +8311,10 @@ div.founder-contact__link:hover::before {
 .arch-map {
   margin: 2.2rem 0 2.6rem;
   padding: clamp(1.1rem, 2.2vw, 1.8rem);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-hairline);
   background: linear-gradient(180deg, rgba(10, 16, 24, 0.82), rgba(6, 11, 18, 0.8));
-  box-shadow: var(--eq-shadow-inset);
+  box-shadow: var(--agon-shadow-inset);
   /* Belt and braces: even if the wire layer is ever mis-sized again, it
      cannot draw outside the panel and over the section below. */
   overflow: hidden;
@@ -8360,7 +8360,7 @@ div.founder-contact__link:hover::before {
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 260;
   stroke-dashoffset: 260;
-  animation: eqDraw 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonDraw 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Outbound wires carry a result, so they get the accent; inbound
@@ -8382,14 +8382,14 @@ div.founder-contact__link:hover::before {
   gap: 0.6rem;
   padding: 0.55rem 0.7rem;
   border-radius: 10px;
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--agon-hairline);
   background: rgba(9, 15, 23, 0.92);
-  box-shadow: var(--eq-shadow-inset);
+  box-shadow: var(--agon-shadow-inset);
   transition: border-color var(--transition-fast), transform var(--transition-fast);
 }
 
 .arch-node:hover {
-  border-color: var(--eq-accent-edge);
+  border-color: var(--agon-accent-edge);
   transform: translateY(-2px);
 }
 
@@ -8401,7 +8401,7 @@ div.founder-contact__link:hover::before {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.03);
   font-size: 0.8rem;
   color: var(--accent-green-light);
@@ -8441,11 +8441,11 @@ div.founder-contact__link:hover::before {
   max-width: 210px;
   padding: 1.15rem 0.9rem 1rem;
   border-radius: 16px;
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   background:
     radial-gradient(circle at 50% 12%, rgba(63, 207, 155, 0.16), transparent 62%),
     linear-gradient(180deg, rgba(12, 20, 29, 0.98), rgba(6, 11, 18, 0.98));
-  box-shadow: 0 0 44px rgba(63, 207, 155, 0.12), var(--eq-shadow-inset);
+  box-shadow: 0 0 44px rgba(63, 207, 155, 0.12), var(--agon-shadow-inset);
   text-align: center;
 }
 
@@ -8456,11 +8456,11 @@ div.founder-contact__link:hover::before {
   inset: -9px;
   border-radius: 22px;
   border: 1px solid rgba(63, 207, 155, 0.16);
-  animation: eqHubBreathe 5s ease-in-out infinite;
+  animation: agonHubBreathe 5s ease-in-out infinite;
   pointer-events: none;
 }
 
-@keyframes eqHubBreathe {
+@keyframes agonHubBreathe {
   0%, 100% { opacity: 0.5; transform: scale(1); }
   50% { opacity: 0.95; transform: scale(1.018); }
 }
@@ -8473,7 +8473,7 @@ div.founder-contact__link:hover::before {
   height: 40px;
   margin-bottom: 0.35rem;
   border-radius: 11px;
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   background: rgba(63, 207, 155, 0.1);
   font-size: 1.05rem;
   color: var(--accent-green-light);
@@ -8499,7 +8499,7 @@ div.founder-contact__link:hover::before {
   z-index: 1;
   margin: 1.4rem 0 0;
   padding-top: 0.9rem;
-  border-top: 1px solid var(--eq-hairline);
+  border-top: 1px solid var(--agon-hairline);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.64rem;
   letter-spacing: 0.1em;
@@ -8545,7 +8545,7 @@ div.founder-contact__link:hover::before {
   margin: 0.6rem 0 1.2rem;
   font-size: 0.92rem;
   line-height: 1.6;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
 }
 
 /* -- Custody --------------------------------------------------------- */
@@ -8577,7 +8577,7 @@ div.founder-contact__link:hover::before {
   gap: 0.5rem;
   padding: 0.4rem 0.55rem;
   border-radius: 9px;
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.024);
 }
 
@@ -8589,7 +8589,7 @@ div.founder-contact__link:hover::before {
   width: 24px;
   height: 24px;
   border-radius: 7px;
-  border: 1px solid var(--eq-hairline-strong);
+  border: 1px solid var(--agon-hairline-strong);
   background: rgba(255, 255, 255, 0.04);
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
   font-size: 0.62rem;
@@ -8600,7 +8600,7 @@ div.founder-contact__link:hover::before {
 
 .safety-venue__name {
   font-size: 0.78rem;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8625,7 +8625,7 @@ div.founder-contact__link:hover::before {
   gap: 0.5rem;
   font-size: 0.8rem;
   line-height: 1.45;
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
 }
 
 .safety-facts i {
@@ -8638,7 +8638,7 @@ div.founder-contact__link:hover::before {
   margin-top: 0.13rem;
   border-radius: 50%;
   background: rgba(63, 207, 155, 0.12);
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   font-size: 0.52rem;
   color: var(--accent-green-light);
 }
@@ -8655,10 +8655,10 @@ div.founder-contact__link:hover::before {
   stroke: rgba(63, 207, 155, 0.45);
   stroke-width: 1.4;
   vector-effect: non-scaling-stroke;
-  animation: eqCrestPulse 4.5s ease-in-out infinite;
+  animation: agonCrestPulse 4.5s ease-in-out infinite;
 }
 
-@keyframes eqCrestPulse {
+@keyframes agonCrestPulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.012); }
 }
@@ -8695,14 +8695,14 @@ div.founder-contact__link:hover::before {
   align-items: center;
   gap: 0.4rem;
   padding: 0.22rem 0.6rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-hairline);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.026);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.6rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 .risk-phase__led {
@@ -8716,8 +8716,8 @@ div.founder-contact__link:hover::before {
 .risk-phase--safe .risk-phase__led { background: var(--accent-green); }
 
 .risk-phase--safe {
-  border-color: var(--eq-accent-edge);
-  color: var(--eq-accent-ink);
+  border-color: var(--agon-accent-edge);
+  color: var(--agon-accent-ink);
 }
 
 .risk-curve-slot {
@@ -8755,29 +8755,29 @@ div.founder-contact__link:hover::before {
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 700;
   stroke-dashoffset: 700;
-  animation: eqDraw 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: agonDraw 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .risk-curve__loss {
   fill: none;
-  stroke: url(#eqRiskLoss);
+  stroke: url(#agonRiskLoss);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-dasharray: 5 5;
   vector-effect: non-scaling-stroke;
   opacity: 0;
-  animation: eqFadeIn 0.8s ease-out 1.3s forwards;
+  animation: agonFadeIn 0.8s ease-out 1.3s forwards;
 }
 
 .risk-curve__safe {
   fill: none;
-  stroke: url(#eqRiskSafe);
+  stroke: url(#agonRiskSafe);
   stroke-width: 2.6;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 400;
   stroke-dashoffset: 400;
-  animation: eqDraw 1.2s cubic-bezier(0.22, 1, 0.36, 1) 1.3s forwards;
+  animation: agonDraw 1.2s cubic-bezier(0.22, 1, 0.36, 1) 1.3s forwards;
 }
 
 .risk-curve__break {
@@ -8794,12 +8794,12 @@ div.founder-contact__link:hover::before {
 
 .risk-curve__trip-halo {
   fill: var(--accent-gold-glow);
-  animation: eqTripPing 3.2s ease-out infinite;
+  animation: agonTripPing 3.2s ease-out infinite;
   transform-origin: center;
   transform-box: fill-box;
 }
 
-@keyframes eqTripPing {
+@keyframes agonTripPing {
   0% { opacity: 0.6; transform: scale(0.6); }
   70%, 100% { opacity: 0; transform: scale(1.25); }
 }
@@ -8818,14 +8818,14 @@ div.founder-contact__link:hover::before {
   gap: 0.35rem;
   padding: 0.6rem 0.4rem;
   border-radius: 10px;
-  border: 1px solid var(--eq-hairline);
+  border: 1px solid var(--agon-hairline);
   background: rgba(255, 255, 255, 0.022);
   text-align: center;
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 
 .risk-control:hover {
-  border-color: var(--eq-accent-edge);
+  border-color: var(--agon-accent-edge);
   background: rgba(63, 207, 155, 0.05);
 }
 
@@ -8836,7 +8836,7 @@ div.founder-contact__link:hover::before {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 1px solid var(--eq-hairline-strong);
+  border: 1px solid var(--agon-hairline-strong);
   background: rgba(255, 255, 255, 0.03);
   font-size: 0.72rem;
   color: var(--accent-green-light);
@@ -8925,7 +8925,7 @@ div.founder-contact__link:hover::before {
 
    Applied to every card family at once so they stay one system.
    ================================================================ */
-.eq-feature,
+.agon-feature,
 .freebies-card,
 .engine-gate {
   background:
@@ -8938,7 +8938,7 @@ div.founder-contact__link:hover::before {
     0 14px 30px -16px rgba(0, 0, 0, 0.85);
 }
 
-.eq-feature:hover,
+.agon-feature:hover,
 .freebies-card--guide:hover,
 .engine-gate:hover {
   background:
@@ -8953,7 +8953,7 @@ div.founder-contact__link:hover::before {
 }
 
 /* -- Icon tiles: bigger, lit, and clearly the card's anchor ---------- */
-.eq-feature__icon,
+.agon-feature__icon,
 .freebies-card-icon {
   width: 46px;
   height: 46px;
@@ -8967,7 +8967,7 @@ div.founder-contact__link:hover::before {
     0 6px 16px -6px rgba(63, 207, 155, 0.5);
 }
 
-.eq-feature:hover .eq-feature__icon,
+.agon-feature:hover .agon-feature__icon,
 .freebies-card--guide:hover .freebies-card-icon {
   background: linear-gradient(160deg, rgba(63, 207, 155, 0.42), rgba(63, 207, 155, 0.14));
   border-color: rgba(141, 227, 187, 0.6);
@@ -8978,20 +8978,20 @@ div.founder-contact__link:hover::before {
 }
 
 /* -- Typography: the titles were competing with body copy ----------- */
-.eq-feature__title,
+.agon-feature__title,
 .freebies-card h3,
 .engine-gate__title {
   font-size: 1.1rem;
   color: #f2f7fa;
 }
 
-.eq-feature__body,
+.agon-feature__body,
 .freebies-card p,
 .engine-gate__body {
   color: rgba(206, 219, 227, 0.9);
 }
 
-.eq-feature__list li {
+.agon-feature__list li {
   color: rgba(197, 211, 220, 0.88);
 }
 
@@ -9005,44 +9005,44 @@ div.founder-contact__link:hover::before {
    two reads 1+1+1. Five cards, no orphan, and the lead card earns its
    width.
    ================================================================ */
-.eq-grid--capabilities {
+.agon-grid--capabilities {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.1rem;
 }
 
-.eq-feature--lead {
+.agon-feature--lead {
   grid-column: span 2;
 }
 
 /* The wide card gets room to breathe and puts its bullets beside the
    copy instead of stacking them into a narrow ribbon. */
-.eq-feature--lead .eq-feature__list {
+.agon-feature--lead .agon-feature__list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 1.25rem;
 }
 
 @media (max-width: 1040px) {
-  .eq-grid--capabilities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .eq-feature--lead { grid-column: span 2; }
+  .agon-grid--capabilities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agon-feature--lead { grid-column: span 2; }
 }
 
 @media (max-width: 660px) {
-  .eq-grid--capabilities { grid-template-columns: 1fr; }
-  .eq-feature--lead { grid-column: auto; }
-  .eq-feature--lead .eq-feature__list { grid-template-columns: 1fr; }
+  .agon-grid--capabilities { grid-template-columns: 1fr; }
+  .agon-feature--lead { grid-column: auto; }
+  .agon-feature--lead .agon-feature__list { grid-template-columns: 1fr; }
 }
 
 /* Watermark index sat almost invisible at 0.055 alpha; it is part of
    the card's character, so let it be seen. */
-.eq-feature__index {
+.agon-feature__index {
   right: 1.1rem;
   bottom: 0.7rem;
   font-size: 3rem;
   color: rgba(211, 223, 236, 0.085);
 }
 
-.eq-feature:hover .eq-feature__index {
+.agon-feature:hover .agon-feature__index {
   color: rgba(141, 227, 187, 0.2);
 }
 
@@ -9124,82 +9124,82 @@ div.founder-contact__link:hover::before {
    each `<i>` element, so icon presentation now lives with the design
    system instead of scattered through the page components.
    ================================================================ */
-.eq-icon {
+.agon-icon {
   display: inline-block;
   flex: 0 0 auto;
   vertical-align: -0.14em;
 }
 
 /* Icons that sit inside a lit tile fill the tile. */
-.eq-feature__icon .eq-icon,
-.freebies-card-icon .eq-icon,
-.freebies-track__marker .eq-icon {
+.agon-feature__icon .agon-icon,
+.freebies-card-icon .agon-icon,
+.freebies-track__marker .agon-icon {
   width: 21px;
   height: 21px;
 }
 
-.freebies-track__marker .eq-icon {
+.freebies-track__marker .agon-icon {
   width: 23px;
   height: 23px;
 }
 
 /* Inline-with-text icons: chips, list markers, buttons, notes. */
-.trust-chip .eq-icon,
-.freebies-pill .eq-icon {
+.trust-chip .agon-icon,
+.freebies-pill .agon-icon {
   width: 16px;
   height: 16px;
   color: var(--accent-green-light);
 }
 
-.market-mover-change .eq-icon {
+.market-mover-change .agon-icon {
   width: 15px;
   height: 15px;
 }
 
-.engine-stage__caption .eq-icon,
-.pricing-volume-foot .eq-icon {
+.engine-stage__caption .agon-icon,
+.pricing-volume-foot .agon-icon {
   width: 14px;
   height: 14px;
 }
 
-.freebies-card-read .eq-icon {
+.freebies-card-read .agon-icon {
   width: 15px;
   height: 15px;
   transition: transform var(--transition-fast);
 }
 
-.freebies-card--guide:hover .freebies-card-read .eq-icon {
+.freebies-card--guide:hover .freebies-card-read .agon-icon {
   transform: translateX(4px);
 }
 
-.pricing-features li .eq-icon {
+.pricing-features li .agon-icon {
   width: 11px;
   height: 11px;
   stroke-width: 2.6;
 }
 
-.founder-contact__link .eq-icon {
+.founder-contact__link .agon-icon {
   width: 26px;
   height: 26px;
 }
 
-.footer .social-links .eq-icon,
-.social-links .eq-icon {
+.footer .social-links .agon-icon,
+.social-links .agon-icon {
   width: 17px;
   height: 17px;
 }
 
-.pricing-toggle .eq-icon {
+.pricing-toggle .agon-icon {
   width: 14px;
   height: 14px;
 }
 
 /* Spinner, for the checkout button's pending state. */
-.eq-icon.is-spinning {
-  animation: eqIconSpin 0.9s linear infinite;
+.agon-icon.is-spinning {
+  animation: agonIconSpin 0.9s linear infinite;
 }
 
-@keyframes eqIconSpin {
+@keyframes agonIconSpin {
   to { transform: rotate(360deg); }
 }
 
@@ -9263,14 +9263,14 @@ div.founder-contact__link:hover::before {
 }
 
 /* Icons inside the shell inherit link colour and align to the text. */
-.navbar .eq-icon,
-.nav-more-panel .eq-icon,
-.account-menu .eq-icon {
+.navbar .agon-icon,
+.nav-more-panel .agon-icon,
+.account-menu .agon-icon {
   vertical-align: -0.18em;
   margin-right: 0.4rem;
 }
 
-.navbar-toggler .eq-icon {
+.navbar-toggler .agon-icon {
   margin-right: 0;
   color: var(--accent-green);
 }
@@ -9286,35 +9286,35 @@ div.founder-contact__link:hover::before {
   background: rgba(3, 6, 10, 0.78);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: eqOverlayIn 0.22s ease-out;
+  animation: agonOverlayIn 0.22s ease-out;
 }
 
-@keyframes eqOverlayIn {
+@keyframes agonOverlayIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
 .upsell-modal {
   padding: clamp(1.5rem, 4vw, 2.1rem);
-  border-radius: var(--eq-radius-panel);
+  border-radius: var(--agon-radius-panel);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.022) 42%),
     rgba(9, 15, 22, 0.97);
-  border: 1px solid var(--eq-accent-edge);
+  border: 1px solid var(--agon-accent-edge);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.09),
     0 32px 70px -20px rgba(0, 0, 0, 0.95),
     0 0 60px -18px rgba(63, 207, 155, 0.32);
-  animation: eqModalIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: agonModalIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes eqModalIn {
+@keyframes agonModalIn {
   from { opacity: 0; transform: translateY(14px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
 
 .upsell-close {
-  border-color: var(--eq-hairline);
+  border-color: var(--agon-hairline);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-muted);
   transition: color var(--transition-fast), border-color var(--transition-fast),
@@ -9323,8 +9323,8 @@ div.founder-contact__link:hover::before {
 
 .upsell-close:hover {
   color: var(--text-light);
-  border-color: var(--eq-accent-edge);
-  background: var(--eq-accent-wash);
+  border-color: var(--agon-accent-edge);
+  background: var(--agon-accent-wash);
 }
 
 .upsell-eyebrow {
@@ -9343,14 +9343,14 @@ div.founder-contact__link:hover::before {
 }
 
 .upsell-copy {
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   line-height: 1.6;
 }
 
 /* Green check bullets, matching the freebies list — the gold "+" was
    the only gold accent left on this page. */
 .upsell-list {
-  color: var(--eq-body-ink);
+  color: var(--agon-body-ink);
   font-size: 0.93rem;
 }
 
@@ -9380,13 +9380,13 @@ div.founder-contact__link:hover::before {
    BLOG
 
    This replaces two stylesheets, not one. The blog shipped with a full
-   `eq-blog-*` sheet inlined in a `<style>` tag inside blog.rs, and a
+   `agon-blog-*` sheet inlined in a `<style>` tag inside blog.rs, and a
    second, later, token-based sheet here — written under the impression
    that the page had no styles at all. Both defined the same ~48 class
    names. The inline one rendered last and therefore won every conflict,
    so the token-based sheet below it was dead code, and the page ran on
    `--glass-border` (1.20:1 — invisible) while the rest of the product
-   had already moved to `--eq-edge-*`.
+   had already moved to `--agon-edge-*`.
 
    The inline sheet is gone. This is now the blog's only stylesheet, and
    it is built on the eq tokens, so the blog inherits system fixes with
@@ -9403,7 +9403,7 @@ div.founder-contact__link:hover::before {
    old rule put a second max-width on the shell as well, which clamped
    the page twice and left the gradient stopping short of the viewport
    edge on wide screens. */
-.eq-blog-shell {
+.agon-blog-shell {
   position: relative;
   overflow: hidden;
   padding: 6.5rem 0 5rem;
@@ -9412,7 +9412,7 @@ div.founder-contact__link:hover::before {
 /* One quiet wash at the top of the page rather than the two overlapping
    radial blooms and the horizontal hairline sweep the inline sheet drew.
    Ambient decoration earns one gesture, not three. */
-.eq-blog-shell::before {
+.agon-blog-shell::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -9421,14 +9421,14 @@ div.founder-contact__link:hover::before {
   pointer-events: none;
 }
 
-.eq-blog-container {
+.agon-blog-container {
   position: relative;
   z-index: 1;
 }
 
 /* Visually hidden but present for assistive technology. Used by the
    newsletter field's label. */
-.eq-sr-only {
+.agon-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -9444,152 +9444,152 @@ div.founder-contact__link:hover::before {
    Title and standing notes, split by a rule rather than boxed in two
    glass panels. Nothing here is a card, so the lead article below is the
    first object on the page and reads as one. */
-.eq-blog-masthead {
+.agon-blog-masthead {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   gap: clamp(2rem, 4vw, 3.5rem);
   align-items: start;
-  padding-bottom: var(--eq-space-12);
-  margin-bottom: var(--eq-space-12);
-  border-bottom: 1px solid var(--eq-edge-strong);
+  padding-bottom: var(--agon-space-12);
+  margin-bottom: var(--agon-space-12);
+  border-bottom: 1px solid var(--agon-edge-strong);
 }
 
-.eq-blog-title {
-  margin: 0 0 var(--eq-space-5);
+.agon-blog-title {
+  margin: 0 0 var(--agon-space-5);
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-4xl);
+  font-size: var(--agon-text-4xl);
   font-weight: 700;
-  line-height: var(--eq-leading-display);
-  letter-spacing: var(--eq-tracking-display);
+  line-height: var(--agon-leading-display);
+  letter-spacing: var(--agon-tracking-display);
   color: var(--text-light);
   text-wrap: balance;
 }
 
-.eq-blog-copy {
+.agon-blog-copy {
   margin: 0;
   max-width: 46ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-lg);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-lg);
+  line-height: var(--agon-leading-body);
 }
 
 /* Topics: what the archive covers. A list, because that is what it is —
    the bullets are suppressed, the semantics are not. */
-.eq-blog-topics {
+.agon-blog-topics {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--eq-space-2);
-  margin: var(--eq-space-8) 0 0;
+  gap: var(--agon-space-2);
+  margin: var(--agon-space-8) 0 0;
   padding: 0;
   list-style: none;
 }
 
-.eq-blog-topic {
+.agon-blog-topic {
   display: inline-flex;
   align-items: center;
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
   padding: 0.45rem 0.85rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-edge);
-  background: var(--eq-surface-inline);
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-sm);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-edge);
+  background: var(--agon-surface-inline);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-sm);
   font-weight: 600;
-  line-height: var(--eq-leading-ui);
+  line-height: var(--agon-leading-ui);
 }
 
-.eq-blog-topic svg,
-.eq-blog-topic i {
-  color: var(--eq-accent);
+.agon-blog-topic svg,
+.agon-blog-topic i {
+  color: var(--agon-accent);
   flex: none;
 }
 
 /* The desk column. Two standing notes and the archive's counts. */
-.eq-blog-desk {
+.agon-blog-desk {
   display: grid;
-  gap: var(--eq-space-6);
+  gap: var(--agon-space-6);
   padding-left: clamp(1.5rem, 3vw, 2.5rem);
-  border-left: 1px solid var(--eq-edge);
+  border-left: 1px solid var(--agon-edge);
 }
 
-.eq-blog-desk-note + .eq-blog-desk-note {
-  padding-top: var(--eq-space-6);
-  border-top: 1px solid var(--eq-edge);
+.agon-blog-desk-note + .agon-blog-desk-note {
+  padding-top: var(--agon-space-6);
+  border-top: 1px solid var(--agon-edge);
 }
 
-.eq-blog-desk-title {
-  margin: 0 0 var(--eq-space-2);
+.agon-blog-desk-title {
+  margin: 0 0 var(--agon-space-2);
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-base);
+  font-size: var(--agon-text-base);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
 }
 
-.eq-blog-desk-copy {
+.agon-blog-desk-copy {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* Counts read as metadata, not as a scoreboard: the number leads, the
    name of the number sits under it at label size. */
-.eq-blog-counts {
+.agon-blog-counts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--eq-space-4);
+  gap: var(--agon-space-4);
   align-items: start;
   margin: 0;
-  padding-top: var(--eq-space-6);
-  border-top: 1px solid var(--eq-edge);
+  padding-top: var(--agon-space-6);
+  border-top: 1px solid var(--agon-edge);
 }
 
 /* Flex, because `order` on the value only works if the pair is a flex or
    grid container — as a plain block the label rendered first and a label
    that wrapped to two lines pushed its own value out of line with the
    others. */
-.eq-blog-count {
+.agon-blog-count {
   display: flex;
   flex-direction: column;
 }
 
-.eq-blog-count dd {
+.agon-blog-count dd {
   order: -1;
   margin: 0 0 0.1rem;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-xl);
+  font-size: var(--agon-text-xl);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
   font-variant-numeric: tabular-nums;
 }
 
-.eq-blog-count dt {
+.agon-blog-count dt {
   margin: 0;
-  font-size: var(--eq-text-2xs);
+  font-size: var(--agon-text-2xs);
   font-weight: 600;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
 }
 
 /* -- Cover art --------------------------------------------------------
    The well every post gets: a real image where one exists, otherwise the
    motif the post draws for itself (see `mod cover` in blog.rs). The box
    is 16:9 either way, so a mixed grid still lines up row to row. */
-.eq-blog-cover {
+.agon-blog-cover {
   position: relative;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  border-radius: var(--eq-radius-tile);
-  border: 1px solid var(--eq-edge);
+  border-radius: var(--agon-radius-tile);
+  border: 1px solid var(--agon-edge);
   background: linear-gradient(168deg, rgba(63, 207, 155, 0.07), rgba(5, 10, 16, 0.9) 62%);
 }
 
-.eq-blog-cover img,
-.eq-blog-cover svg {
+.agon-blog-cover img,
+.agon-blog-cover svg {
   display: block;
   width: 100%;
   height: 100%;
@@ -9598,7 +9598,7 @@ div.founder-contact__link:hover::before {
 
 /* The drawn covers are line work, so they carry a faint plotting grid
    underneath — the paper the series is drawn on rather than a texture. */
-.eq-blog-cover--drawn::before {
+.agon-blog-cover--drawn::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -9609,11 +9609,11 @@ div.founder-contact__link:hover::before {
   pointer-events: none;
 }
 
-.eq-blog-cover-area { fill: rgba(63, 207, 155, 0.16); }
+.agon-blog-cover-area { fill: rgba(63, 207, 155, 0.16); }
 
-.eq-blog-cover-line {
+.agon-blog-cover-line {
   fill: none;
-  stroke: var(--eq-accent);
+  stroke: var(--agon-accent);
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -9622,27 +9622,27 @@ div.founder-contact__link:hover::before {
   vector-effect: non-scaling-stroke;
 }
 
-.eq-blog-cover-mark {
-  fill: var(--eq-accent-strong);
+.agon-blog-cover-mark {
+  fill: var(--agon-accent-strong);
   stroke: #05131c;
   stroke-width: 1.6;
   vector-effect: non-scaling-stroke;
 }
 
-.eq-blog-cover-bar { fill: var(--eq-accent); }
+.agon-blog-cover-bar { fill: var(--agon-accent); }
 
-.eq-blog-cover-cell { fill: var(--eq-accent); }
+.agon-blog-cover-cell { fill: var(--agon-accent); }
 
-.eq-blog-cover-fit {
+.agon-blog-cover-fit {
   fill: none;
-  stroke: var(--eq-accent-strong);
+  stroke: var(--agon-accent-strong);
   stroke-width: 1.6;
   stroke-dasharray: 4 3;
   opacity: 0.75;
   vector-effect: non-scaling-stroke;
 }
 
-.eq-blog-cover-rule {
+.agon-blog-cover-rule {
   stroke: rgba(211, 223, 236, 0.28);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
@@ -9652,62 +9652,62 @@ div.founder-contact__link:hover::before {
    Twice the cover area and a display-size title, which is what marks it
    as the lead. A "FEATURED" badge over the heading did the same job with
    a word, and the word had to be read before the hierarchy landed. */
-.eq-blog-lead {
+.agon-blog-lead {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   gap: clamp(1.75rem, 4vw, 3rem);
   align-items: center;
-  margin-bottom: var(--eq-space-20);
+  margin-bottom: var(--agon-space-20);
 }
 
 /* Size, not shape, is what separates the lead's cover from a card's: the
    motifs are drawn in a 16:9 box, and stretching that box to another ratio
    turns the end-of-series marker into an ellipse. */
 
-.eq-blog-lead-title {
-  margin: var(--eq-space-4) 0 var(--eq-space-4);
+.agon-blog-lead-title {
+  margin: var(--agon-space-4) 0 var(--agon-space-4);
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-3xl);
+  font-size: var(--agon-text-3xl);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-display);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-display);
   color: var(--text-light);
   text-wrap: balance;
 }
 
-.eq-blog-lead-copy {
-  margin: 0 0 var(--eq-space-4);
+.agon-blog-lead-copy {
+  margin: 0 0 var(--agon-space-4);
   max-width: 54ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-lg);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-lg);
+  line-height: var(--agon-leading-body);
 }
 
-.eq-blog-lead-note {
-  margin: 0 0 var(--eq-space-5);
+.agon-blog-lead-note {
+  margin: 0 0 var(--agon-space-5);
   max-width: 54ch;
-  color: var(--eq-label-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-label-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Titles that stretch over their card ------------------------------
    The whole card is the click target, but only the title is a link. The
    overlay is the anchor's own ::after, so there is exactly one link in
    the accessibility tree and it is named by the post's title. */
-.eq-blog-cover-link {
+.agon-blog-cover-link {
   color: inherit;
   text-decoration: none;
-  background-image: linear-gradient(var(--eq-accent), var(--eq-accent));
+  background-image: linear-gradient(var(--agon-accent), var(--agon-accent));
   background-repeat: no-repeat;
   background-position: 0 100%;
   background-size: 0 1.5px;
-  transition: background-size var(--eq-dur-base) var(--eq-ease-out),
-    color var(--eq-dur-fast) var(--eq-ease-out);
+  transition: background-size var(--agon-dur-base) var(--agon-ease-out),
+    color var(--agon-dur-fast) var(--agon-ease-out);
 }
 
-.eq-blog-cover-link::after {
+.agon-blog-cover-link::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -9715,239 +9715,239 @@ div.founder-contact__link:hover::before {
   z-index: 1;
 }
 
-.eq-blog-cover-link:hover,
-.eq-blog-cover-link:focus-visible {
-  color: var(--eq-accent-strong);
+.agon-blog-cover-link:hover,
+.agon-blog-cover-link:focus-visible {
+  color: var(--agon-accent-strong);
   text-decoration: none;
 }
 
-.eq-blog-cover-link:hover {
+.agon-blog-cover-link:hover {
   background-size: 100% 1.5px;
 }
 
 /* The ring belongs to the card the link covers, not to the title alone —
    otherwise a keyboard user sees a ring around three words while the
    thing that will activate is the whole card. */
-.eq-blog-post-card:focus-within,
-.eq-blog-lead:focus-within {
-  outline: var(--eq-focus-width) solid var(--eq-focus-color);
+.agon-blog-post-card:focus-within,
+.agon-blog-lead:focus-within {
+  outline: var(--agon-focus-width) solid var(--agon-focus-color);
   outline-offset: 4px;
-  border-radius: var(--eq-radius-panel);
+  border-radius: var(--agon-radius-panel);
 }
 
-.eq-blog-cover-link:focus-visible {
+.agon-blog-cover-link:focus-visible {
   outline: none !important;
 }
 
 /* -- Section heading --------------------------------------------------- */
-.eq-blog-section-head {
+.agon-blog-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--eq-space-8);
+  gap: var(--agon-space-8);
   flex-wrap: wrap;
-  padding-bottom: var(--eq-space-4);
-  margin-bottom: var(--eq-space-8);
-  border-bottom: 1px solid var(--eq-edge-strong);
+  padding-bottom: var(--agon-space-4);
+  margin-bottom: var(--agon-space-8);
+  border-bottom: 1px solid var(--agon-edge-strong);
 }
 
-.eq-blog-section-title {
+.agon-blog-section-title {
   margin: 0;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-2xl);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
-  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
+  line-height: var(--agon-leading-heading);
   color: var(--text-light);
 }
 
-.eq-blog-section-copy {
+.agon-blog-section-copy {
   margin: 0;
   max-width: 48ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
 /* -- Post grid ---------------------------------------------------------
    The card is a hairline and a ground, not a glass panel with an inset
    highlight and a 30px shadow. Twelve of those in a grid read as twelve
    objects competing; these read as an index. */
-.eq-blog-post-grid {
+.agon-blog-post-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   gap: clamp(1.25rem, 2.4vw, 1.75rem);
 }
 
-.eq-blog-post-card {
+.agon-blog-post-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--eq-space-4);
-  padding: var(--eq-space-4);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-edge);
-  background: var(--eq-surface-inline);
-  transition: border-color var(--eq-dur-base) var(--eq-ease-out),
-    background-color var(--eq-dur-base) var(--eq-ease-out),
-    transform var(--eq-dur-base) var(--eq-ease-out),
-    box-shadow var(--eq-dur-base) var(--eq-ease-out);
+  gap: var(--agon-space-4);
+  padding: var(--agon-space-4);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-edge);
+  background: var(--agon-surface-inline);
+  transition: border-color var(--agon-dur-base) var(--agon-ease-out),
+    background-color var(--agon-dur-base) var(--agon-ease-out),
+    transform var(--agon-dur-base) var(--agon-ease-out),
+    box-shadow var(--agon-dur-base) var(--agon-ease-out);
 }
 
-.eq-blog-post-card:hover {
+.agon-blog-post-card:hover {
   transform: translateY(-3px);
-  border-color: var(--eq-edge-accent);
+  border-color: var(--agon-edge-accent);
   background: rgba(255, 255, 255, 0.045);
-  box-shadow: var(--eq-elev-2);
+  box-shadow: var(--agon-elev-2);
 }
 
-.eq-blog-post-card:hover .eq-blog-cover {
-  border-color: var(--eq-edge-accent);
+.agon-blog-post-card:hover .agon-blog-cover {
+  border-color: var(--agon-edge-accent);
 }
 
-.eq-blog-post-text {
+.agon-blog-post-text {
   display: flex;
   flex-direction: column;
-  gap: var(--eq-space-3);
+  gap: var(--agon-space-3);
   flex: 1;
 }
 
-.eq-blog-post-title {
+.agon-blog-post-title {
   margin: 0;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-lg);
+  font-size: var(--agon-text-lg);
   font-weight: 700;
-  line-height: var(--eq-leading-heading);
-  letter-spacing: var(--eq-tracking-heading);
+  line-height: var(--agon-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
   color: var(--text-light);
   text-wrap: balance;
 }
 
-.eq-blog-post-copy {
+.agon-blog-post-copy {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
-.eq-blog-post-footer {
-  padding-top: var(--eq-space-3);
-  border-top: 1px solid var(--eq-edge);
+.agon-blog-post-footer {
+  padding-top: var(--agon-space-3);
+  border-top: 1px solid var(--agon-edge);
 }
 
 /* -- Metadata rows ------------------------------------------------------
    Dates, read times and bylines. Monospace here is measurement, not
    costume: these are the values a reader compares between entries. */
-.eq-blog-meta {
+.agon-blog-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--eq-space-4);
+  gap: var(--agon-space-4);
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: var(--eq-text-xs);
+  font-size: var(--agon-text-xs);
   letter-spacing: 0.04em;
-  color: var(--eq-label-ink);
+  color: var(--agon-label-ink);
   font-variant-numeric: tabular-nums;
 }
 
-.eq-blog-meta-item {
+.agon-blog-meta-item {
   display: inline-flex;
   align-items: center;
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
 }
 
 /* A separating dot between items, drawn rather than typed, so the copy
    never has to carry a bullet character that a translator might drop. */
-.eq-blog-meta-item + .eq-blog-meta-item::before {
+.agon-blog-meta-item + .agon-blog-meta-item::before {
   content: "";
   width: 3px;
   height: 3px;
   border-radius: 50%;
   background: currentColor;
   opacity: 0.55;
-  margin-right: var(--eq-space-2);
+  margin-right: var(--agon-space-2);
 }
 
-.eq-blog-meta-item--accent {
-  color: var(--eq-accent);
+.agon-blog-meta-item--accent {
+  color: var(--agon-accent);
 }
 
 /* -- Tags ---------------------------------------------------------------- */
-.eq-blog-tag-row {
+.agon-blog-tag-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--eq-space-2);
+  gap: var(--agon-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.eq-blog-tag {
+.agon-blog-tag {
   padding: 0.2rem 0.55rem;
-  border-radius: var(--eq-radius-chip);
-  border: 1px solid var(--eq-edge-accent);
-  background: var(--eq-accent-wash);
-  font-size: var(--eq-text-2xs);
+  border-radius: var(--agon-radius-chip);
+  border: 1px solid var(--agon-edge-accent);
+  background: var(--agon-accent-wash);
+  font-size: var(--agon-text-2xs);
   font-weight: 600;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
-  color: var(--eq-accent-ink);
+  color: var(--agon-accent-ink);
 }
 
 /* -- Empty and missing states -------------------------------------------- */
-.eq-blog-empty,
-.eq-blog-missing {
-  padding: var(--eq-space-16) 0 var(--eq-space-20);
-  max-width: var(--eq-measure);
+.agon-blog-empty,
+.agon-blog-missing {
+  padding: var(--agon-space-16) 0 var(--agon-space-20);
+  max-width: var(--agon-measure);
 }
 
-.eq-blog-missing .btn {
-  margin-top: var(--eq-space-6);
+.agon-blog-missing .btn {
+  margin-top: var(--agon-space-6);
 }
 
 /* -- Article ------------------------------------------------------------
    A reading surface, not a card. The measure is what does the work: at
    full container width the eye loses the line return, which is the one
    thing a 2,000-word research note cannot afford. */
-.eq-blog-shell--read .eq-blog-container {
+.agon-blog-shell--read .agon-blog-container {
   max-width: 60rem;
 }
 
-.eq-blog-read-head {
-  padding-bottom: var(--eq-space-8);
-  margin-bottom: var(--eq-space-8);
-  border-bottom: 1px solid var(--eq-edge-strong);
+.agon-blog-read-head {
+  padding-bottom: var(--agon-space-8);
+  margin-bottom: var(--agon-space-8);
+  border-bottom: 1px solid var(--agon-edge-strong);
 }
 
-.eq-blog-back {
+.agon-blog-back {
   display: inline-flex;
   align-items: center;
-  gap: var(--eq-space-2);
-  margin-bottom: var(--eq-space-8);
-  color: var(--eq-label-ink);
-  font-size: var(--eq-text-md);
+  gap: var(--agon-space-2);
+  margin-bottom: var(--agon-space-8);
+  color: var(--agon-label-ink);
+  font-size: var(--agon-text-md);
   font-weight: 600;
   text-decoration: none;
-  transition: color var(--eq-dur-fast) var(--eq-ease-out);
+  transition: color var(--agon-dur-fast) var(--agon-ease-out);
 }
 
-.eq-blog-back:hover {
-  color: var(--eq-accent);
+.agon-blog-back:hover {
+  color: var(--agon-accent);
   text-decoration: none;
 }
 
-.eq-blog-read-head .eq-blog-tag-row {
-  margin-bottom: var(--eq-space-5);
+.agon-blog-read-head .agon-blog-tag-row {
+  margin-bottom: var(--agon-space-5);
 }
 
-.eq-blog-read-title {
-  margin: 0 0 var(--eq-space-5);
+.agon-blog-read-title {
+  margin: 0 0 var(--agon-space-5);
   max-width: 22ch;
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-4xl);
+  font-size: var(--agon-text-4xl);
   font-weight: 700;
-  line-height: var(--eq-leading-display);
-  letter-spacing: var(--eq-tracking-display);
+  line-height: var(--agon-leading-display);
+  letter-spacing: var(--agon-tracking-display);
   color: var(--text-light);
   text-wrap: balance;
 }
@@ -9955,291 +9955,291 @@ div.founder-contact__link:hover::before {
 /* The standfirst is the excerpt promoted to a role: it is the sentence
    that decides whether the reader continues, so it is set larger and
    lighter than the body it introduces. */
-.eq-blog-read-standfirst {
-  margin: 0 0 var(--eq-space-6);
+.agon-blog-read-standfirst {
+  margin: 0 0 var(--agon-space-6);
   max-width: 58ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-xl);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-xl);
   line-height: 1.5;
   font-weight: 400;
 }
 
-.eq-blog-read-media {
-  max-width: var(--eq-measure);
-  margin-bottom: var(--eq-space-12);
+.agon-blog-read-media {
+  max-width: var(--agon-measure);
+  margin-bottom: var(--agon-space-12);
 }
 
 
 
-/* Prose. `.blog-content` and `.eq-blog-article` are both on the body
-   element; the measure cap in eq-system.css targets the paragraphs. */
-.eq-blog-article {
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-base);
-  line-height: var(--eq-leading-body);
+/* Prose. `.blog-content` and `.agon-blog-article` are both on the body
+   element; the measure cap in agon-system.css targets the paragraphs. */
+.agon-blog-article {
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-base);
+  line-height: var(--agon-leading-body);
 }
 
-.eq-blog-article > * {
-  max-width: var(--eq-measure);
+.agon-blog-article > * {
+  max-width: var(--agon-measure);
 }
 
-.eq-blog-article h2,
-.eq-blog-article h3 {
+.agon-blog-article h2,
+.agon-blog-article h3 {
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
-  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
+  line-height: var(--agon-leading-heading);
   color: var(--text-light);
   text-wrap: balance;
 }
 
 /* More space above a heading than below it: the gap belongs to the
    section starting, not to the paragraph that follows the heading. */
-.eq-blog-article h2 {
-  font-size: var(--eq-text-2xl);
-  margin: var(--eq-space-12) 0 var(--eq-space-4);
+.agon-blog-article h2 {
+  font-size: var(--agon-text-2xl);
+  margin: var(--agon-space-12) 0 var(--agon-space-4);
 }
 
-.eq-blog-article h3 {
-  font-size: var(--eq-text-xl);
-  margin: var(--eq-space-10) 0 var(--eq-space-3);
+.agon-blog-article h3 {
+  font-size: var(--agon-text-xl);
+  margin: var(--agon-space-10) 0 var(--agon-space-3);
 }
 
-.eq-blog-article h2:first-child,
-.eq-blog-article h3:first-child {
+.agon-blog-article h2:first-child,
+.agon-blog-article h3:first-child {
   margin-top: 0;
 }
 
-.eq-blog-article p {
-  margin: 0 0 var(--eq-space-5);
+.agon-blog-article p {
+  margin: 0 0 var(--agon-space-5);
 }
 
-.eq-blog-article a {
-  color: var(--eq-accent);
+.agon-blog-article a {
+  color: var(--agon-accent);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-decoration-color: rgba(63, 207, 155, 0.4);
-  transition: text-decoration-color var(--eq-dur-fast) var(--eq-ease-out);
+  transition: text-decoration-color var(--agon-dur-fast) var(--agon-ease-out);
 }
 
-.eq-blog-article a:hover {
-  text-decoration-color: var(--eq-accent);
+.agon-blog-article a:hover {
+  text-decoration-color: var(--agon-accent);
 }
 
-.eq-blog-article ul,
-.eq-blog-article ol {
-  margin: 0 0 var(--eq-space-5);
-  padding-left: var(--eq-space-6);
+.agon-blog-article ul,
+.agon-blog-article ol {
+  margin: 0 0 var(--agon-space-5);
+  padding-left: var(--agon-space-6);
 }
 
-.eq-blog-article li {
-  margin-bottom: var(--eq-space-2);
-  padding-left: var(--eq-space-1);
+.agon-blog-article li {
+  margin-bottom: var(--agon-space-2);
+  padding-left: var(--agon-space-1);
 }
 
-.eq-blog-article img {
+.agon-blog-article img {
   max-width: 100%;
   height: auto;
-  border-radius: var(--eq-radius-tile);
-  border: 1px solid var(--eq-edge);
-  margin: var(--eq-space-8) 0;
+  border-radius: var(--agon-radius-tile);
+  border: 1px solid var(--agon-edge);
+  margin: var(--agon-space-8) 0;
 }
 
 /* A pull quote reads as a change of voice, so it changes size and colour
    rather than acquiring a coloured bar and a tinted box. */
-.eq-blog-article blockquote {
-  margin: var(--eq-space-10) 0;
-  padding: 0 0 0 var(--eq-space-6);
-  border-left: 1px solid var(--eq-edge-accent);
+.agon-blog-article blockquote {
+  margin: var(--agon-space-10) 0;
+  padding: 0 0 0 var(--agon-space-6);
+  border-left: 1px solid var(--agon-edge-accent);
   color: var(--text-light);
-  font-size: var(--eq-text-lg);
+  font-size: var(--agon-text-lg);
   line-height: 1.55;
   font-style: normal;
 }
 
-.eq-blog-article blockquote p:last-child {
+.agon-blog-article blockquote p:last-child {
   margin-bottom: 0;
 }
 
-/* Inline code takes the system treatment (eq-system.css section 17); only the
+/* Inline code takes the system treatment (agon-system.css section 17); only the
    face is a blog decision. */
-.eq-blog-article code {
+.agon-blog-article code {
   font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
 }
 
-.eq-blog-article pre {
+.agon-blog-article pre {
   max-width: 100%;
-  margin: 0 0 var(--eq-space-6);
-  padding: var(--eq-space-4) var(--eq-space-5);
-  border-radius: var(--eq-radius-tile);
-  border: 1px solid var(--eq-edge);
+  margin: 0 0 var(--agon-space-6);
+  padding: var(--agon-space-4) var(--agon-space-5);
+  border-radius: var(--agon-radius-tile);
+  border: 1px solid var(--agon-edge);
   background: rgba(0, 0, 0, 0.42);
   overflow-x: auto;
 }
 
-.eq-blog-article table {
+.agon-blog-article table {
   width: 100%;
   max-width: 100%;
-  margin: 0 0 var(--eq-space-6);
+  margin: 0 0 var(--agon-space-6);
   border-collapse: collapse;
-  font-size: var(--eq-text-md);
+  font-size: var(--agon-text-md);
 }
 
-.eq-blog-article th,
-.eq-blog-article td {
-  padding: var(--eq-space-3) var(--eq-space-4);
-  border-bottom: 1px solid var(--eq-edge);
+.agon-blog-article th,
+.agon-blog-article td {
+  padding: var(--agon-space-3) var(--agon-space-4);
+  border-bottom: 1px solid var(--agon-edge);
   text-align: left;
 }
 
-.eq-blog-article th {
+.agon-blog-article th {
   color: var(--text-light);
-  font-size: var(--eq-text-2xs);
+  font-size: var(--agon-text-2xs);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
   text-transform: uppercase;
 }
 
 /* -- Related ------------------------------------------------------------- */
-.eq-blog-related {
-  padding-top: var(--eq-space-16);
-  margin-top: var(--eq-space-16);
-  border-top: 1px solid var(--eq-edge-strong);
+.agon-blog-related {
+  padding-top: var(--agon-space-16);
+  margin-top: var(--agon-space-16);
+  border-top: 1px solid var(--agon-edge-strong);
 }
 
-.eq-blog-related .eq-blog-section-title {
-  margin-bottom: var(--eq-space-8);
+.agon-blog-related .agon-blog-section-title {
+  margin-bottom: var(--agon-space-8);
 }
 
-.eq-blog-related-grid {
+.agon-blog-related-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: var(--eq-space-5);
+  gap: var(--agon-space-5);
 }
 
 /* -- Newsletter -----------------------------------------------------------
    The one accented surface on the page, which is what makes it read as
    the ask. If every block were tinted this would be another card. */
-.eq-blog-newsletter {
+.agon-blog-newsletter {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(min(100%, 22rem), 0.85fr);
   gap: clamp(1.5rem, 3vw, 2.5rem);
   align-items: center;
-  margin-top: var(--eq-space-20);
+  margin-top: var(--agon-space-20);
   padding: clamp(1.75rem, 3.5vw, 2.75rem);
-  border-radius: var(--eq-radius-panel);
-  border: 1px solid var(--eq-edge-accent);
+  border-radius: var(--agon-radius-panel);
+  border: 1px solid var(--agon-edge-accent);
   background:
     linear-gradient(150deg, rgba(63, 207, 155, 0.1), transparent 58%),
     rgba(6, 12, 19, 0.9);
 }
 
-.eq-blog-newsletter-title {
-  margin: 0 0 var(--eq-space-3);
+.agon-blog-newsletter-title {
+  margin: 0 0 var(--agon-space-3);
   font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  font-size: var(--eq-text-2xl);
+  font-size: var(--agon-text-2xl);
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-heading);
-  line-height: var(--eq-leading-heading);
+  letter-spacing: var(--agon-tracking-heading);
+  line-height: var(--agon-leading-heading);
   color: var(--text-light);
 }
 
-.eq-blog-newsletter-copy {
+.agon-blog-newsletter-copy {
   margin: 0;
   max-width: 52ch;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-md);
-  line-height: var(--eq-leading-body);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-md);
+  line-height: var(--agon-leading-body);
 }
 
-.eq-blog-newsletter-form {
+.agon-blog-newsletter-form {
   display: flex;
-  gap: var(--eq-space-3);
+  gap: var(--agon-space-3);
   flex-wrap: wrap;
 }
 
-.eq-blog-input {
+.agon-blog-input {
   flex: 1 1 15rem;
   min-width: 0;
   padding: 0.8rem 1rem;
   border-radius: 12px;
-  border: 1px solid var(--eq-edge-strong);
+  border: 1px solid var(--agon-edge-strong);
   background: rgba(0, 0, 0, 0.35);
   color: var(--text-light);
-  font-size: var(--eq-text-base);
-  transition: border-color var(--eq-dur-fast) var(--eq-ease-out);
+  font-size: var(--agon-text-base);
+  transition: border-color var(--agon-dur-fast) var(--agon-ease-out);
 }
 
-.eq-blog-newsletter-submit {
+.agon-blog-newsletter-submit {
   white-space: nowrap;
 }
 
 /* Reserved, so the arrival of a status message does not shift the button
    out from under the pointer that just clicked it. */
-.eq-blog-newsletter-status {
+.agon-blog-newsletter-status {
   min-height: 1.4rem;
-  margin-top: var(--eq-space-3);
+  margin-top: var(--agon-space-3);
 }
 
-.eq-blog-newsletter-message {
+.agon-blog-newsletter-message {
   margin: 0;
-  color: var(--eq-body-ink);
-  font-size: var(--eq-text-sm);
-  line-height: var(--eq-leading-ui);
+  color: var(--agon-body-ink);
+  font-size: var(--agon-text-sm);
+  line-height: var(--agon-leading-ui);
 }
 
 /* -- Responsive ------------------------------------------------------------ */
 @media (max-width: 1080px) {
-  .eq-blog-masthead {
+  .agon-blog-masthead {
     grid-template-columns: 1fr;
-    gap: var(--eq-space-10);
+    gap: var(--agon-space-10);
   }
 
-  .eq-blog-desk {
+  .agon-blog-desk {
     padding-left: 0;
-    padding-top: var(--eq-space-8);
+    padding-top: var(--agon-space-8);
     border-left: 0;
-    border-top: 1px solid var(--eq-edge);
+    border-top: 1px solid var(--agon-edge);
   }
 
-  .eq-blog-lead {
+  .agon-blog-lead {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 860px) {
-  .eq-blog-newsletter {
+  .agon-blog-newsletter {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 720px) {
-  .eq-blog-shell {
+  .agon-blog-shell {
     padding: 5rem 0 4rem;
   }
 
-  .eq-blog-masthead {
-    padding-bottom: var(--eq-space-8);
-    margin-bottom: var(--eq-space-10);
+  .agon-blog-masthead {
+    padding-bottom: var(--agon-space-8);
+    margin-bottom: var(--agon-space-10);
   }
 
-  .eq-blog-lead {
-    margin-bottom: var(--eq-space-12);
+  .agon-blog-lead {
+    margin-bottom: var(--agon-space-12);
   }
 
   /* The section heading and its note stop competing for one row and
      become a heading with a note under it. */
-  .eq-blog-section-head {
+  .agon-blog-section-head {
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--eq-space-3);
+    gap: var(--agon-space-3);
   }
 }
 
 /* The lift is the only thing worth suppressing here; the underline draw
    and the colour change stay, because they are the hover state. */
 @media (prefers-reduced-motion: reduce) {
-  .eq-blog-post-card:hover {
+  .agon-blog-post-card:hover {
     transform: none;
   }
 }
@@ -10573,7 +10573,7 @@ div.founder-contact__link:hover::before {
 }
 
 /* ================================================================================
-   SEO LANDING PAGES  (.eq-seo-*)
+   SEO LANDING PAGES  (.agon-seo-*)
 
    These rules used to live in a `SEO_CSS` string constant rendered as an inline
    `<style>` by `frontend/src/pages/seo_landing.rs`. They had to move, because
@@ -10582,9 +10582,9 @@ div.founder-contact__link:hover::before {
    including `<style>`, so each prerendered page shipped
 
        <style data-node-hydration="82"><!--node-id83-->
-           .eq-seo-shell { padding: 6.5rem 0 5rem; ... }
+           .agon-seo-shell { padding: 6.5rem 0 5rem; ... }
 
-   and the CSS parser read `node-id83--`, `>` and `.eq-seo-shell` as one selector,
+   and the CSS parser read `node-id83--`, `>` and `.agon-seo-shell` as one selector,
    swallowing the first rule's whole block. The visible cost was that every one of
    the several hundred prerendered /trade and /compare pages lost exactly the
    declarations in that first rule: the shell's top padding, so the eyebrow sat
@@ -10598,22 +10598,22 @@ div.founder-contact__link:hover::before {
    changed is that the page now has structure you can see: the hero is a hero
    rather than the first paragraph, each `<h2>` carries a chapter rule so the
    sections read as sections, and the cards, chips and rows are built on the
-   `--eq-*` tokens from css/eq-system.css instead of on `--glass-border`, which
+   `--agon-*` tokens from css/agon-system.css instead of on `--glass-border`, which
    that file measures at 1.20:1 and therefore invisible.
    ================================================================================ */
 
-.eq-seo-shell {
+.agon-seo-shell {
   position: relative;
   overflow: hidden;
   /* Clears the fixed navbar, and tracks it if an announcement strip opens above
-     it — the same pair of variables the anchor offsets in eq-system.css read. */
+     it — the same pair of variables the anchor offsets in agon-system.css read. */
   padding:
-    calc(var(--eq-header-h, 5.5rem) + var(--eq-banner-h, 0px) + var(--eq-space-10, 2.5rem))
+    calc(var(--agon-header-h, 5.5rem) + var(--agon-banner-h, 0px) + var(--agon-space-10, 2.5rem))
     0
-    var(--eq-space-20, 5rem);
+    var(--agon-space-20, 5rem);
 }
 
-.eq-seo-inner {
+.agon-seo-inner {
   position: relative;
   z-index: 1;
   max-width: 1080px;
@@ -10622,8 +10622,8 @@ div.founder-contact__link:hover::before {
      the full column, and everything you actually read sits in one narrower
      measure. Card-shaped text adds its own padding back so its *text* lines up
      with the bare paragraphs rather than its border doing. */
-  --eq-seo-read: var(--eq-measure, 68ch);
-  --eq-seo-read-card: calc(var(--eq-measure, 68ch) + 2.75rem);
+  --agon-seo-read: var(--agon-measure, 68ch);
+  --agon-seo-read-card: calc(var(--agon-measure, 68ch) + 2.75rem);
 }
 
 /* --- The hero -----------------------------------------------------------------
@@ -10631,45 +10631,45 @@ div.founder-contact__link:hover::before {
    opens with a masthead instead of running straight from the title into the
    first body paragraph. */
 
-.eq-seo-hero {
-  padding-bottom: var(--eq-space-10, 2.5rem);
-  border-bottom: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+.agon-seo-hero {
+  padding-bottom: var(--agon-space-10, 2.5rem);
+  border-bottom: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
 }
 
-.eq-seo-eyebrow {
+.agon-seo-eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  color: var(--eq-accent-strong, #8de3bb);
+  color: var(--agon-accent-strong, #8de3bb);
   background: rgba(63, 207, 155, 0.1);
-  border: 1px solid var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+  border: 1px solid var(--agon-edge-accent, rgba(141, 227, 187, 0.34));
   padding: 0.35rem 0.8rem;
   border-radius: 999px;
   font-weight: 700;
-  letter-spacing: var(--eq-tracking-label, 0.08em);
+  letter-spacing: var(--agon-tracking-label, 0.08em);
   text-transform: uppercase;
-  font-size: var(--eq-text-xs, 0.75rem);
+  font-size: var(--agon-text-xs, 0.75rem);
 }
 
-.eq-seo-h1 {
+.agon-seo-h1 {
   color: var(--text-light);
   font-weight: 800;
   font-size: clamp(2.1rem, 4.4vw, 3.4rem);
-  line-height: var(--eq-leading-display, 1.08);
-  letter-spacing: var(--eq-tracking-display, -0.028em);
+  line-height: var(--agon-leading-display, 1.08);
+  letter-spacing: var(--agon-tracking-display, -0.028em);
   text-wrap: balance;
-  margin: var(--eq-space-5, 1.25rem) 0 var(--eq-space-4, 1rem);
+  margin: var(--agon-space-5, 1.25rem) 0 var(--agon-space-4, 1rem);
   /* Held to a display measure rather than the 1080px column: at 3.4rem a full
      column is a 45-character line, which is too long to scan as a title. 24ch
      keeps the short asset titles to two lines and the longest hub title — "Every
-     market and exchange EpochalQuant automates" — from stacking into four. */
+     market and exchange Agon Trade automates" — from stacking into four. */
   max-width: 24ch;
 }
 
-.eq-seo-lede {
+.agon-seo-lede {
   color: var(--text-muted);
-  font-size: var(--eq-text-lg, 1.125rem);
-  line-height: var(--eq-leading-body, 1.6);
+  font-size: var(--agon-text-lg, 1.125rem);
+  line-height: var(--agon-leading-body, 1.6);
   max-width: 60ch;
   margin: 0;
 }
@@ -10681,19 +10681,19 @@ div.founder-contact__link:hover::before {
    numbered chapter marks, without the numbers: these pages are assembled from a
    variable set of blocks, so a fixed count would be a lie. */
 
-.eq-seo-h2 {
+.agon-seo-h2 {
   position: relative;
   color: var(--text-light);
   font-weight: 700;
   font-size: clamp(1.4rem, 2.2vw, 1.85rem);
-  line-height: var(--eq-leading-heading, 1.2);
-  letter-spacing: var(--eq-tracking-heading, -0.015em);
+  line-height: var(--agon-leading-heading, 1.2);
+  letter-spacing: var(--agon-tracking-heading, -0.015em);
   text-wrap: balance;
-  margin: var(--eq-space-16, 4rem) 0 var(--eq-space-4, 1rem);
-  padding-top: var(--eq-space-5, 1.25rem);
+  margin: var(--agon-space-16, 4rem) 0 var(--agon-space-4, 1rem);
+  padding-top: var(--agon-space-5, 1.25rem);
 }
 
-.eq-seo-h2::before {
+.agon-seo-h2::before {
   content: "";
   position: absolute;
   top: 0;
@@ -10701,42 +10701,42 @@ div.founder-contact__link:hover::before {
   width: 2.5rem;
   height: 2px;
   border-radius: 2px;
-  background: var(--eq-accent, #3fcf9b);
+  background: var(--agon-accent, #3fcf9b);
 }
 
-.eq-seo-p {
+.agon-seo-p {
   color: var(--text-muted);
   line-height: 1.75;
-  max-width: var(--eq-seo-read, 68ch);
+  max-width: var(--agon-seo-read, 68ch);
 }
 
 /* --- Pillars ------------------------------------------------------------------
    Three bare text columns under the hero read as a ragged block rather than as
    three claims. They are cards now, on the same edge as the rest of the page. */
 
-.eq-seo-pillars {
+.agon-seo-pillars {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--eq-space-3, 0.75rem);
-  margin-top: var(--eq-space-10, 2.5rem);
+  gap: var(--agon-space-3, 0.75rem);
+  margin-top: var(--agon-space-10, 2.5rem);
 }
 
-.eq-seo-pillar {
+.agon-seo-pillar {
   background: rgba(255, 255, 255, 0.022);
-  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
   border-radius: var(--radius-md, 14px);
-  padding: var(--eq-space-5, 1.25rem);
+  padding: var(--agon-space-5, 1.25rem);
 }
 
-.eq-seo-pillar h3 {
+.agon-seo-pillar h3 {
   color: var(--text-light);
-  font-size: var(--eq-text-base, 1rem);
+  font-size: var(--agon-text-base, 1rem);
   font-weight: 700;
-  line-height: var(--eq-leading-heading, 1.2);
-  margin: 0 0 var(--eq-space-2, 0.5rem);
+  line-height: var(--agon-leading-heading, 1.2);
+  margin: 0 0 var(--agon-space-2, 0.5rem);
 }
 
-.eq-seo-pillar p {
+.agon-seo-pillar p {
   color: var(--text-muted);
   line-height: 1.65;
   margin: 0;
@@ -10750,44 +10750,44 @@ div.founder-contact__link:hover::before {
    while their neighbours used one. Three fixed columns divide six evenly and
    give each value room to sit on one or two lines. */
 
-.eq-seo-facts {
+.agon-seo-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--eq-space-3, 0.75rem);
-  margin-top: var(--eq-space-6, 1.5rem);
+  gap: var(--agon-space-3, 0.75rem);
+  margin-top: var(--agon-space-6, 1.5rem);
 }
 
-.eq-seo-fact {
+.agon-seo-fact {
   background: rgba(255, 255, 255, 0.028);
-  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
   border-radius: var(--radius-md, 14px);
-  padding: var(--eq-space-4, 1rem) var(--eq-space-5, 1.25rem);
+  padding: var(--agon-space-4, 1rem) var(--agon-space-5, 1.25rem);
 }
 
-.eq-seo-fact dt {
+.agon-seo-fact dt {
   color: rgba(255, 255, 255, 0.58);
-  font-size: var(--eq-text-2xs, 0.6875rem);
+  font-size: var(--agon-text-2xs, 0.6875rem);
   text-transform: uppercase;
-  letter-spacing: var(--eq-tracking-label, 0.08em);
+  letter-spacing: var(--agon-tracking-label, 0.08em);
   font-weight: 600;
   margin: 0;
 }
 
-.eq-seo-fact dd {
+.agon-seo-fact dd {
   color: var(--text-light);
-  margin: var(--eq-space-2, 0.5rem) 0 0;
+  margin: var(--agon-space-2, 0.5rem) 0 0;
   font-weight: 600;
   line-height: 1.45;
   /* Tickers, dates and quote pairs are figures; align them like figures. */
   font-variant-numeric: tabular-nums;
 }
 
-.eq-seo-fact a {
-  color: var(--eq-accent-strong, #8de3bb);
+.agon-seo-fact a {
+  color: var(--agon-accent-strong, #8de3bb);
   text-decoration: none;
 }
 
-.eq-seo-fact a:hover {
+.agon-seo-fact a:hover {
   text-decoration: underline;
 }
 
@@ -10796,36 +10796,36 @@ div.founder-contact__link:hover::before {
    only, which on a dark ground is almost no feedback at all; it now also lifts
    the fill. */
 
-.eq-seo-chips {
+.agon-seo-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--eq-space-2, 0.5rem);
-  margin-top: var(--eq-space-5, 1.25rem);
+  gap: var(--agon-space-2, 0.5rem);
+  margin-top: var(--agon-space-5, 1.25rem);
 }
 
-.eq-seo-chip {
+.agon-seo-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   color: var(--text-light);
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  border: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
   border-radius: 999px;
   padding: 0.45rem 0.9rem;
-  font-size: var(--eq-text-sm, 0.8125rem);
+  font-size: var(--agon-text-sm, 0.8125rem);
   font-weight: 600;
   text-decoration: none;
   transition:
-    background-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease),
-    border-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease),
-    color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease);
+    background-color var(--agon-dur-fast, 160ms) var(--agon-ease-out, ease),
+    border-color var(--agon-dur-fast, 160ms) var(--agon-ease-out, ease),
+    color var(--agon-dur-fast, 160ms) var(--agon-ease-out, ease);
 }
 
-.eq-seo-chip:hover,
-.eq-seo-chip:focus-visible {
-  color: var(--eq-accent-strong, #8de3bb);
+.agon-seo-chip:hover,
+.agon-seo-chip:focus-visible {
+  color: var(--agon-accent-strong, #8de3bb);
   background: rgba(63, 207, 155, 0.1);
-  border-color: var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+  border-color: var(--agon-edge-accent, rgba(141, 227, 187, 0.34));
   text-decoration: none;
 }
 
@@ -10833,29 +10833,29 @@ div.founder-contact__link:hover::before {
    A browser-default decimal list was the only numbered sequence on the site not
    using the mint counters the rest of the product does. */
 
-.eq-seo-steps {
+.agon-seo-steps {
   list-style: none;
-  counter-reset: eq-seo-step;
+  counter-reset: agon-seo-step;
   color: var(--text-muted);
   line-height: 1.75;
   /* The counters hang in a 2.75rem gutter, so the text itself still lands on
      the shared measure. */
-  max-width: calc(var(--eq-seo-read, 68ch) + 2.75rem);
+  max-width: calc(var(--agon-seo-read, 68ch) + 2.75rem);
   padding: 0;
-  margin: var(--eq-space-5, 1.25rem) 0 0;
+  margin: var(--agon-space-5, 1.25rem) 0 0;
   display: grid;
-  gap: var(--eq-space-4, 1rem);
+  gap: var(--agon-space-4, 1rem);
 }
 
-.eq-seo-steps li {
-  counter-increment: eq-seo-step;
+.agon-seo-steps li {
+  counter-increment: agon-seo-step;
   position: relative;
   padding-left: 2.75rem;
   margin: 0;
 }
 
-.eq-seo-steps li::before {
-  content: counter(eq-seo-step);
+.agon-seo-steps li::before {
+  content: counter(agon-seo-step);
   position: absolute;
   left: 0;
   top: 0.1em;
@@ -10865,9 +10865,9 @@ div.founder-contact__link:hover::before {
   height: 1.75rem;
   border-radius: 50%;
   background: rgba(63, 207, 155, 0.12);
-  border: 1px solid var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
-  color: var(--eq-accent-strong, #8de3bb);
-  font-size: var(--eq-text-xs, 0.75rem);
+  border: 1px solid var(--agon-edge-accent, rgba(141, 227, 187, 0.34));
+  color: var(--agon-accent-strong, #8de3bb);
+  font-size: var(--agon-text-xs, 0.75rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -10875,23 +10875,23 @@ div.founder-contact__link:hover::before {
 
 /* --- Research verdicts --------------------------------------------------------- */
 
-.eq-seo-verdicts {
+.agon-seo-verdicts {
   list-style: none;
   padding: 0;
-  margin: var(--eq-space-5, 1.25rem) 0 0;
-  max-width: var(--eq-seo-read-card, 68ch);
+  margin: var(--agon-space-5, 1.25rem) 0 0;
+  max-width: var(--agon-seo-read-card, 68ch);
   display: grid;
-  gap: var(--eq-space-3, 0.75rem);
+  gap: var(--agon-space-3, 0.75rem);
 }
 
-.eq-seo-verdicts li {
+.agon-seo-verdicts li {
   color: var(--text-muted);
   line-height: 1.7;
   background: rgba(255, 255, 255, 0.025);
-  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
-  border-left: 3px solid var(--eq-accent, #3fcf9b);
+  border: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
+  border-left: 3px solid var(--agon-accent, #3fcf9b);
   border-radius: var(--radius-sm, 8px);
-  padding: var(--eq-space-4, 1rem) var(--eq-space-5, 1.25rem);
+  padding: var(--agon-space-4, 1rem) var(--agon-space-5, 1.25rem);
 }
 
 /* --- FAQ ----------------------------------------------------------------------
@@ -10900,84 +10900,84 @@ div.founder-contact__link:hover::before {
    turns with the state, and the row now reacts to the pointer so it reads as
    something you can open. */
 
-.eq-seo-faq {
-  max-width: var(--eq-seo-read-card, 68ch);
-  border: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+.agon-seo-faq {
+  max-width: var(--agon-seo-read-card, 68ch);
+  border: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
   border-radius: var(--radius-md, 14px);
   background: rgba(255, 255, 255, 0.022);
-  margin-bottom: var(--eq-space-2, 0.5rem);
+  margin-bottom: var(--agon-space-2, 0.5rem);
   transition:
-    border-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease),
-    background-color var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease);
+    border-color var(--agon-dur-fast, 160ms) var(--agon-ease-out, ease),
+    background-color var(--agon-dur-fast, 160ms) var(--agon-ease-out, ease);
 }
 
-.eq-seo-faq:hover {
-  border-color: var(--eq-edge-strong, rgba(211, 223, 236, 0.26));
+.agon-seo-faq:hover {
+  border-color: var(--agon-edge-strong, rgba(211, 223, 236, 0.26));
   background: rgba(255, 255, 255, 0.035);
 }
 
-.eq-seo-faq[open] {
-  border-color: var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+.agon-seo-faq[open] {
+  border-color: var(--agon-edge-accent, rgba(141, 227, 187, 0.34));
   background: rgba(63, 207, 155, 0.04);
 }
 
-.eq-seo-faq summary {
+.agon-seo-faq summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--eq-space-4, 1rem);
+  gap: var(--agon-space-4, 1rem);
   color: var(--text-light);
   font-weight: 700;
   cursor: pointer;
-  padding: var(--eq-space-4, 1rem) var(--eq-space-5, 1.25rem);
+  padding: var(--agon-space-4, 1rem) var(--agon-space-5, 1.25rem);
   list-style: none;
 }
 
-.eq-seo-faq summary::-webkit-details-marker {
+.agon-seo-faq summary::-webkit-details-marker {
   display: none;
 }
 
-.eq-seo-faq summary::after {
+.agon-seo-faq summary::after {
   content: "";
   flex: none;
   width: 0.5rem;
   height: 0.5rem;
   margin-right: 0.2rem;
-  border-right: 2px solid var(--eq-accent, #3fcf9b);
-  border-bottom: 2px solid var(--eq-accent, #3fcf9b);
+  border-right: 2px solid var(--agon-accent, #3fcf9b);
+  border-bottom: 2px solid var(--agon-accent, #3fcf9b);
   transform: rotate(45deg) translate(-2px, -2px);
-  transition: transform var(--eq-dur-fast, 160ms) var(--eq-ease-out, ease);
+  transition: transform var(--agon-dur-fast, 160ms) var(--agon-ease-out, ease);
 }
 
-.eq-seo-faq[open] summary::after {
+.agon-seo-faq[open] summary::after {
   transform: rotate(-135deg) translate(-2px, -2px);
 }
 
-.eq-seo-faq p {
+.agon-seo-faq p {
   color: var(--text-muted);
   line-height: 1.7;
   margin: 0;
-  padding: 0 var(--eq-space-5, 1.25rem) var(--eq-space-5, 1.25rem);
+  padding: 0 var(--agon-space-5, 1.25rem) var(--agon-space-5, 1.25rem);
 }
 
 /* --- Closing actions ----------------------------------------------------------- */
 
-.eq-seo-cta {
+.agon-seo-cta {
   display: flex;
-  gap: var(--eq-space-3, 0.75rem);
+  gap: var(--agon-space-3, 0.75rem);
   flex-wrap: wrap;
   align-items: center;
-  margin: var(--eq-space-12, 3rem) 0 0;
-  padding-top: var(--eq-space-8, 2rem);
-  border-top: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  margin: var(--agon-space-12, 3rem) 0 0;
+  padding-top: var(--agon-space-8, 2rem);
+  border-top: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
 }
 
-.eq-seo-note {
+.agon-seo-note {
   color: rgba(255, 255, 255, 0.55);
   font-size: 0.86rem;
   line-height: 1.65;
-  margin-top: var(--eq-space-8, 2rem);
-  max-width: var(--eq-seo-read, 68ch);
+  margin-top: var(--agon-space-8, 2rem);
+  max-width: var(--agon-seo-read, 68ch);
 }
 
 /* --- Comparison table -----------------------------------------------------------
@@ -10987,8 +10987,8 @@ div.founder-contact__link:hover::before {
    middle column is ours: a quiet mint wash marks which side of the comparison
    the reader is on, and does the job the bold-face alone was not doing. */
 
-.eq-seo-table-wrap {
-  margin-top: var(--eq-space-6, 1.5rem);
+.agon-seo-table-wrap {
+  margin-top: var(--agon-space-6, 1.5rem);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   /* A sideways swipe on the table should not walk the browser back a page. */
@@ -11001,9 +11001,9 @@ div.founder-contact__link:hover::before {
      edge only darkens while there is actually something past it — and on a desk
      screen, where the table fits, neither ever shows. */
   background:
-    linear-gradient(to right, var(--eq-ground-rise-1, #090f18) 28%, rgba(9, 15, 24, 0))
+    linear-gradient(to right, var(--agon-ground-rise-1, #090f18) 28%, rgba(9, 15, 24, 0))
       left center / 34px 100% no-repeat local,
-    linear-gradient(to left, var(--eq-ground-rise-1, #090f18) 28%, rgba(9, 15, 24, 0))
+    linear-gradient(to left, var(--agon-ground-rise-1, #090f18) 28%, rgba(9, 15, 24, 0))
       right center / 34px 100% no-repeat local,
     radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0))
       left center / 16px 100% no-repeat scroll,
@@ -11011,95 +11011,95 @@ div.founder-contact__link:hover::before {
       right center / 16px 100% no-repeat scroll;
 }
 
-.eq-seo-table {
+.agon-seo-table {
   width: 100%;
   min-width: 640px;
   border-collapse: collapse;
   table-layout: fixed;
 }
 
-.eq-seo-table th,
-.eq-seo-table td {
+.agon-seo-table th,
+.agon-seo-table td {
   text-align: left;
-  padding: var(--eq-space-4, 1rem) var(--eq-space-4, 1rem);
-  border-bottom: 1px solid var(--eq-edge, rgba(211, 223, 236, 0.16));
+  padding: var(--agon-space-4, 1rem) var(--agon-space-4, 1rem);
+  border-bottom: 1px solid var(--agon-edge, rgba(211, 223, 236, 0.16));
   vertical-align: top;
   line-height: 1.6;
 }
 
-.eq-seo-table th {
+.agon-seo-table th {
   color: var(--text-light);
   font-weight: 700;
-  font-size: var(--eq-text-2xs, 0.6875rem);
+  font-size: var(--agon-text-2xs, 0.6875rem);
   text-transform: uppercase;
-  letter-spacing: var(--eq-tracking-label, 0.08em);
-  border-bottom-color: var(--eq-edge-strong, rgba(211, 223, 236, 0.26));
+  letter-spacing: var(--agon-tracking-label, 0.08em);
+  border-bottom-color: var(--agon-edge-strong, rgba(211, 223, 236, 0.26));
   white-space: nowrap;
 }
 
-.eq-seo-table td {
+.agon-seo-table td {
   color: var(--text-muted);
   font-size: 0.93rem;
 }
 
-.eq-seo-table th:first-child,
-.eq-seo-table td:first-child {
+.agon-seo-table th:first-child,
+.agon-seo-table td:first-child {
   width: 26%;
   color: var(--text-light);
   font-weight: 600;
 }
 
-/* Column two is EpochalQuant on every comparison page. */
-.eq-seo-table th:nth-child(2),
-.eq-seo-table td:nth-child(2) {
+/* Column two is Agon Trade on every comparison page. */
+.agon-seo-table th:nth-child(2),
+.agon-seo-table td:nth-child(2) {
   width: 37%;
   background: rgba(63, 207, 155, 0.05);
   box-shadow:
-    inset 1px 0 0 var(--eq-edge-accent, rgba(141, 227, 187, 0.34)),
-    inset -1px 0 0 var(--eq-edge-accent, rgba(141, 227, 187, 0.34));
+    inset 1px 0 0 var(--agon-edge-accent, rgba(141, 227, 187, 0.34)),
+    inset -1px 0 0 var(--agon-edge-accent, rgba(141, 227, 187, 0.34));
 }
 
-.eq-seo-table th:nth-child(2) {
-  color: var(--eq-accent-strong, #8de3bb);
+.agon-seo-table th:nth-child(2) {
+  color: var(--agon-accent-strong, #8de3bb);
 }
 
-.eq-seo-table th:nth-child(3),
-.eq-seo-table td:nth-child(3) {
+.agon-seo-table th:nth-child(3),
+.agon-seo-table td:nth-child(3) {
   width: 37%;
 }
 
-.eq-seo-table tbody tr:hover td {
+.agon-seo-table tbody tr:hover td {
   background: rgba(255, 255, 255, 0.022);
 }
 
-.eq-seo-table tbody tr:hover td:nth-child(2) {
+.agon-seo-table tbody tr:hover td:nth-child(2) {
   background: rgba(63, 207, 155, 0.08);
 }
 
 /* --- Narrow viewports ----------------------------------------------------------- */
 
 @media (max-width: 720px) {
-  .eq-seo-shell {
-    padding-bottom: var(--eq-space-12, 3rem);
+  .agon-seo-shell {
+    padding-bottom: var(--agon-space-12, 3rem);
   }
 
-  .eq-seo-facts {
+  .agon-seo-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .eq-seo-h2 {
-    margin-top: var(--eq-space-12, 3rem);
+  .agon-seo-h2 {
+    margin-top: var(--agon-space-12, 3rem);
   }
 
   /* Both buttons full width beats two ragged half-rows of pill. */
-  .eq-seo-cta .btn {
+  .agon-seo-cta .btn {
     flex: 1 1 100%;
     justify-content: center;
   }
 }
 
 @media (max-width: 460px) {
-  .eq-seo-facts {
+  .agon-seo-facts {
     grid-template-columns: minmax(0, 1fr);
   }
 }

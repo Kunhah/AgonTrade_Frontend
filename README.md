@@ -1,12 +1,12 @@
-## EpochalQuant frontend
+## Agon Trade frontend
 
 ### Mobile build
 
-The frontend crate already supports a mobile feature flag and Android target builds. Run the check from the `EpochalQuant_Frontend` workspace root so Cargo picks up the Android toolchain config in `.cargo/config.toml`:
+The frontend crate already supports a mobile feature flag and Android target builds. Run the check from the `AgonTrade_Frontend` workspace root so Cargo picks up the Android toolchain config in `.cargo/config.toml`:
 
 ```bash
-cd EpochalQuant_Frontend
-cargo check -p epochalquant_frontend --target aarch64-linux-android --no-default-features --features mobile
+cd AgonTrade_Frontend
+cargo check -p agontrade_frontend --target aarch64-linux-android --no-default-features --features mobile
 ```
 
 Requirements:

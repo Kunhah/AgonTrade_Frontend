@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 
 use crate::i18n::{t, Language};
 
-const RISK_ACK_STORAGE_KEY: &str = "eq_risk_ack_v1";
+const RISK_ACK_STORAGE_KEY: &str = "agon_risk_ack_v1";
 
 /// Whether this browser has already acknowledged the trading-risk disclosure.
 /// On non-web targets there is no bot launch path that places real orders, so

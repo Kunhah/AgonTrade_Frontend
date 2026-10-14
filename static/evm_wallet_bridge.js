@@ -1,4 +1,4 @@
-// EpochalQuant EVM wallet bridge.
+// Agon Trade EVM wallet bridge.
 //
 // Sibling to solana_wallet_bridge.js but for EIP-1193 wallets
 // (MetaMask, Rabby, Coinbase Wallet, Brave Wallet, Frame, ...).
@@ -7,12 +7,12 @@
 // provider that the wallet extension already injected on `window`.
 //
 // Exposed surface:
-//   epochalEvm.isAvailable()                 → bool
-//   epochalEvm.connect()                     → { address, chain_id_hex, chain_id }
-//   epochalEvm.getChainId()                  → { chain_id_hex, chain_id }
-//   epochalEvm.switchChain(chain_id_dec)     → { chain_id_hex, chain_id }
-//   epochalEvm.signAndSend(txParams)         → { tx_hash }
-//   epochalEvm.personalSign(message)         → { signature }
+//   agonEvm.isAvailable()                 → bool
+//   agonEvm.connect()                     → { address, chain_id_hex, chain_id }
+//   agonEvm.getChainId()                  → { chain_id_hex, chain_id }
+//   agonEvm.switchChain(chain_id_dec)     → { chain_id_hex, chain_id }
+//   agonEvm.signAndSend(txParams)         → { tx_hash }
+//   agonEvm.personalSign(message)         → { signature }
 //
 // txParams: { to, data, value?, gas?, chainId } — strings; value/gas
 // are hex-prefixed wei/gas. The wallet adds `from` from the connected
@@ -81,7 +81,7 @@
   // Ask the wallet to switch the active chain. If the chain isn't
   // known to the wallet, MetaMask returns error code 4902 and the
   // caller is expected to add it via `wallet_addEthereumChain` — we
-  // don't auto-add here because every supported chain in EpochalQuant
+  // don't auto-add here because every supported chain in Agon Trade
   // is a mainstream network the wallet already knows about. Re-throwing
   // the error gives the Rust side enough info to show a helpful message.
   async function switchChain(chainIdDec) {
@@ -148,7 +148,7 @@
     return { signature: signature };
   }
 
-  window.epochalEvm = {
+  window.agonEvm = {
     isAvailable: isAvailable,
     connect: connect,
     getChainId: getChainId,

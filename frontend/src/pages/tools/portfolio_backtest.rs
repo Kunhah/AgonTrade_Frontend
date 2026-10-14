@@ -501,7 +501,7 @@ pub fn PortfolioBacktestToolPage(lang: Language) -> Element {
         div { class: "tools-page gradient-bg",
             section { class: "tool-hero",
                 div { class: "container",
-                    p { class: "eq-kicker", { tools_text(lang, "shell.private") } }
+                    p { class: "agon-kicker", { tools_text(lang, "shell.private") } }
                     h1 { class: "tools-title", { portfolio_text(lang, "title") } }
                     p { class: "tools-subtitle", { portfolio_text(lang, "subtitle") } }
                     QuotaBadge { lang, quota: quota.read().clone() }
@@ -511,7 +511,7 @@ pub fn PortfolioBacktestToolPage(lang: Language) -> Element {
                 if is_walled {
                     AccountWall { lang }
                 } else {
-                    div { class: "tool-form eq-panel",
+                    div { class: "tool-form agon-panel",
                         label { class: "form-label", { portfolio_text(lang, "assets") } }
                         for (index, (symbol, weight)) in rows.iter().enumerate() {
                             div { class: "tool-holding-row", key: "{index}",
@@ -630,7 +630,7 @@ pub fn PortfolioBacktestToolPage(lang: Language) -> Element {
                     }
 
                     if let Some(report) = report {
-                        div { class: "tool-results eq-panel",
+                        div { class: "tool-results agon-panel",
                             PortfolioRow { label: portfolio_text(lang, "out.final"), value: number(report.final_value), emphasis: true }
                             PortfolioRow { label: portfolio_text(lang, "out.return"), value: percent(report.total_return_percent), emphasis: true }
                             PortfolioRow { label: portfolio_text(lang, "out.cagr"), value: percent(report.cagr_percent), emphasis: false }

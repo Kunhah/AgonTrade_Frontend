@@ -13,7 +13,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html')
         self.end_headers()
-        self.wfile.write(b'<h1>EpochalQuant building...</h1><p>Backend is compiling, please wait a few minutes.</p>')
+        self.wfile.write(b'<h1>Agon Trade building...</h1><p>Backend is compiling, please wait a few minutes.</p>')
     def log_message(self, *args): pass
 
 httpd = socketserver.TCPServer(('', 5000), Handler)
@@ -32,11 +32,11 @@ echo "Placeholder PID: $PLACEHOLDER_PID"
 sleep 2
 
 echo "=== Building backend binary ==="
-cargo build --bin epochalquant_backend 2>&1
+cargo build --bin agontrade_backend 2>&1
 
 echo "=== Build complete! Stopping placeholder and starting real server ==="
 kill $PLACEHOLDER_PID 2>/dev/null || true
 wait $PLACEHOLDER_PID 2>/dev/null || true
 sleep 1
 
-exec ./target/debug/epochalquant_backend
+exec ./target/debug/agontrade_backend

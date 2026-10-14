@@ -8,8 +8,8 @@
 //! the secret key to confirm the token is genuine.
 //!
 //! ## Configuration
-//! Set `EQ_TURNSTILE_SECRET_KEY` to the Turnstile **secret** key — NOT the public
-//! `EQ_TURNSTILE_SITE_KEY` that is baked into the frontend HTML. The two are a
+//! Set `AGON_TURNSTILE_SECRET_KEY` to the Turnstile **secret** key — NOT the public
+//! `AGON_TURNSTILE_SITE_KEY` that is baked into the frontend HTML. The two are a
 //! pair: enabling the secret here without the site key in the frontend build (or
 //! vice-versa) will block legitimate users, so set both together.
 //!
@@ -33,7 +33,7 @@ fn secret_key() -> Option<&'static str> {
     static SECRET: OnceLock<Option<String>> = OnceLock::new();
     SECRET
         .get_or_init(|| {
-            std::env::var("EQ_TURNSTILE_SECRET_KEY")
+            std::env::var("AGON_TURNSTILE_SECRET_KEY")
                 .ok()
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())

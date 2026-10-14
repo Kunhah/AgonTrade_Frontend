@@ -1,7 +1,7 @@
 //! Featured leaders dashboard service.
 //!
 //! Reads the `featured_leader_metrics` Cassandra table populated by
-//! EpochalQuant_Bot's `featured_leaders_recompute` worker, with a Valkey
+//! AgonTrade_Bot's `featured_leaders_recompute` worker, with a Valkey
 //! cache layer (default 1h TTL) so the dashboard endpoint doesn't hit
 //! Cassandra on every request.
 //!
@@ -389,7 +389,7 @@ async fn build_session(
     // endpoint needs to work even if the bot worker hasn't started yet
     // (it'll just return an empty leaders array until the worker writes
     // the first snapshot). Schema mirrors the canonical definition in
-    // EpochalQuant_Bot::database::cassandra. CREATE IF NOT EXISTS so
+    // AgonTrade_Bot::database::cassandra. CREATE IF NOT EXISTS so
     // the bot's identical statement is a no-op when both run.
     let _ = session
         .query_unpaged(
@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn snapshot_key_matches_bot_worker_constant() {
-        // EpochalQuant_Bot::workers::featured_leaders_recompute::SNAPSHOT_KEY
+        // AgonTrade_Bot::workers::featured_leaders_recompute::SNAPSHOT_KEY
         // must equal this value. Test pins both sides; if either drifts,
         // recompute writes one partition while the endpoint reads another.
         assert_eq!(SNAPSHOT_KEY, "v1");

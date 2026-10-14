@@ -150,11 +150,11 @@ pub fn StageViz(stage: Stage) -> Element {
             "focusable": "false",
 
             defs {
-                linearGradient { id: "eqStageArea", x1: "0", y1: "0", x2: "0", y2: "1",
+                linearGradient { id: "agonStageArea", x1: "0", y1: "0", x2: "0", y2: "1",
                     stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.26" }
                     stop { offset: "100%", stop_color: "#3fcf9b", stop_opacity: "0" }
                 }
-                linearGradient { id: "eqStageFan", x1: "0", y1: "0", x2: "1", y2: "0",
+                linearGradient { id: "agonStageFan", x1: "0", y1: "0", x2: "1", y2: "0",
                     stop { offset: "0%", stop_color: "#8de3bb", stop_opacity: "0.5" }
                     stop { offset: "100%", stop_color: "#8de3bb", stop_opacity: "0.08" }
                 }
@@ -172,7 +172,7 @@ pub fn StageViz(stage: Stage) -> Element {
 
             match stage {
                 Stage::Backtest => rsx! {
-                    path { class: "stage-viz__area", d: backtest_path(true), fill: "url(#eqStageArea)" }
+                    path { class: "stage-viz__area", d: backtest_path(true), fill: "url(#agonStageArea)" }
                     path { class: "stage-viz__line", d: backtest_path(false) }
                 },
 
@@ -181,7 +181,7 @@ pub fn StageViz(stage: Stage) -> Element {
                         path {
                             class: if i == MC_MEDIAN { "stage-viz__mc stage-viz__mc--median" } else { "stage-viz__mc" },
                             d: mc_path(*end),
-                            stroke: if i == MC_MEDIAN { "#8de3bb" } else { "url(#eqStageFan)" },
+                            stroke: if i == MC_MEDIAN { "#8de3bb" } else { "url(#agonStageFan)" },
                             style: "animation-delay: {i as f32 * 0.06}s;",
                         }
                     }
@@ -400,11 +400,11 @@ pub fn RiskCurve() -> Element {
             "focusable": "false",
 
             defs {
-                linearGradient { id: "eqRiskLoss", x1: "0", y1: "0", x2: "1", y2: "0",
+                linearGradient { id: "agonRiskLoss", x1: "0", y1: "0", x2: "1", y2: "0",
                     stop { offset: "0%", stop_color: "#ff7a7a", stop_opacity: "0.85" }
                     stop { offset: "100%", stop_color: "#ff7a7a", stop_opacity: "0.35" }
                 }
-                linearGradient { id: "eqRiskSafe", x1: "0", y1: "0", x2: "1", y2: "0",
+                linearGradient { id: "agonRiskSafe", x1: "0", y1: "0", x2: "1", y2: "0",
                     stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.55" }
                     stop { offset: "100%", stop_color: "#8de3bb", stop_opacity: "1" }
                 }
@@ -456,13 +456,13 @@ pub fn SecurityCrest() -> Element {
             "focusable": "false",
 
             defs {
-                radialGradient { id: "eqCrestGlow",
+                radialGradient { id: "agonCrestGlow",
                     stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.34" }
                     stop { offset: "100%", stop_color: "#3fcf9b", stop_opacity: "0" }
                 }
             }
 
-            circle { cx: "100", cy: "108", r: "92", fill: "url(#eqCrestGlow)" }
+            circle { cx: "100", cy: "108", r: "92", fill: "url(#agonCrestGlow)" }
 
             // Three nested shield outlines, each a scaled copy of the same
             // silhouette, fading outward.

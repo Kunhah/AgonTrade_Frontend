@@ -96,7 +96,7 @@ a:focus {
 }
 
 /* Template default. Scoped to pointer activation so it cannot strip the
-   keyboard focus ring authored in css/eq-system.css § 3. */
+   keyboard focus ring authored in css/agon-system.css § 3. */
 .btn,
 .btn:focus:not(:focus-visible) {
   outline: none;

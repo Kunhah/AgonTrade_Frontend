@@ -1228,9 +1228,9 @@ pub fn HomePage(lang: Language) -> Element {
             // reader is looking at. It is the most persuasive thing on the
             // page, so it gets the fold; the coin scene that used to open the
             // page is now the pairs-and-exchanges section below.
-            section { class: "eq-live-hero reveal-on-scroll", id: "live-desk",
-                div { class: "container eq-live-hero__inner",
-                    div { class: "eq-live-hero__copy reveal-item",
+            section { class: "agon-live-hero reveal-on-scroll", id: "live-desk",
+                div { class: "container agon-live-hero__inner",
+                    div { class: "agon-live-hero__copy reveal-item",
                         p { class: "hero-subtitle", { t(language, "home.live_hero.eyebrow") } }
                         h1 { class: "hero-title",
                             { t(language, "home.live_hero.title") }
@@ -1243,7 +1243,7 @@ pub fn HomePage(lang: Language) -> Element {
                             a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
                         }
                         p { class: "hero-cta-note", { t(language, "home.cta.note") } }
-                        p { class: "eq-live-hero__rotate",
+                        p { class: "agon-live-hero__rotate",
                             span { class: "hero-terminal__led" }
                             { t(language, "home.live_hero.rotate") }
                         }
@@ -1264,7 +1264,7 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                     }
-                    div { class: "eq-live-hero__stage reveal-item",
+                    div { class: "agon-live-hero__stage reveal-item",
                         // Instrument bezel. The live desk used to float as a bare
                         // rounded card; giving it window chrome and an inset screen
                         // frames it as a piece of equipment you are looking *into*,
@@ -1388,46 +1388,46 @@ pub fn HomePage(lang: Language) -> Element {
 
             // PAIRS AND EXCHANGES — the orbit.
             //
-            // `eq-fx.js` builds an orbital system inside the empty mount
+            // `agon-fx.js` builds an orbital system inside the empty mount
             // below: the four exchanges on an inner ring and the pairs on an
-            // outer one, circling the EQ chip. It is decorative and
+            // outer one, circling the Agon chip. It is decorative and
             // aria-hidden; the exchange list in the copy says the same thing
             // in text, so nothing is lost with no JavaScript.
-            section { class: "eq-venues reveal-on-scroll", id: "venues",
-                div { class: "container eq-venues__inner",
-                    div { class: "eq-venues__copy reveal-item",
+            section { class: "agon-venues reveal-on-scroll", id: "venues",
+                div { class: "container agon-venues__inner",
+                    div { class: "agon-venues__copy reveal-item",
                         p { class: "hero-subtitle", { t(language, "home.venues.eyebrow") } }
                         h2 { class: "hero-title", { t(language, "home.venues.title") } }
                         p { class: "hero-description", { t(language, "home.venues.subtitle") } }
-                        ul { class: "eq-venues__list",
+                        ul { class: "agon-venues__list",
                             for name in ["Binance", "Coinbase", "Kraken", "Bybit"] {
-                                li { class: "eq-venues__venue",
+                                li { class: "agon-venues__venue",
                                     span { class: "hero-terminal__led" }
                                     "{name}"
                                 }
                             }
                         }
-                        p { class: "eq-venues__note", { t(language, "home.venues.note") } }
+                        p { class: "agon-venues__note", { t(language, "home.venues.note") } }
                     }
-                    div { class: "eq-venues__stage",
-                        div { class: "eq-scene-mount", aria_hidden: "true", "data-eq-scene": "orbit" }
+                    div { class: "agon-venues__stage",
+                        div { class: "agon-scene-mount", aria_hidden: "true", "data-agon-scene": "orbit" }
                     }
                 }
             }
 
             // The Validation Engine — the page's signature idea, placed directly
             // under the hero because it is the argument everything else supports.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--engine",
+            section { class: "agon-section reveal-on-scroll agon-band agon-band--engine",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "01" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "01" }
                         span { { t(language, "home.engine.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.engine.title") } }
-                        p { class: "eq-lede", { t(language, "home.engine.subtitle") } }
+                    div { class: "agon-section__header reveal-item",
+                        h2 { class: "agon-display agon-display--xl", { t(language, "home.engine.title") } }
+                        p { class: "agon-lede", { t(language, "home.engine.subtitle") } }
                     }
                     div { class: "engine-stage reveal-item",
                         ValidationEngine { lang: language }
@@ -1456,7 +1456,7 @@ pub fn HomePage(lang: Language) -> Element {
                     // panel of its own with the three real outcomes shown as chips.
                     div { class: "engine-verdict reveal-item",
                         div { class: "engine-verdict__copy",
-                            h3 { class: "eq-display eq-display--md", { t(language, "home.engine.verdict.title") } }
+                            h3 { class: "agon-display agon-display--md", { t(language, "home.engine.verdict.title") } }
                             p { class: "engine-verdict__body", { t(language, "home.engine.verdict.body") } }
                         }
                         div { class: "engine-verdict__chips",
@@ -1481,17 +1481,17 @@ pub fn HomePage(lang: Language) -> Element {
             // this one shows the machinery, one stage at a time, with the shape of
             // each stage's output drawn next to it. Numbered as a track rather than
             // laid out as a card grid because the order is load-bearing.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--rail", id: "pipeline",
+            section { class: "agon-section reveal-on-scroll agon-band agon-band--rail", id: "pipeline",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "02" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "02" }
                         span { { t(language, "home.pipeline.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.pipeline.title") } }
-                        p { class: "eq-lede", { t(language, "home.pipeline.subtitle") } }
+                    div { class: "agon-section__header reveal-item",
+                        h2 { class: "agon-display agon-display--xl", { t(language, "home.pipeline.title") } }
+                        p { class: "agon-lede", { t(language, "home.pipeline.subtitle") } }
                     }
                     ol { class: "pipeline-track",
                         for (position, (stage, name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
@@ -1516,7 +1516,7 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                     }
-                    p { class: "eq-figure-note",
+                    p { class: "agon-figure-note",
                         Icon { name: "info" }
                         { t(language, "home.pipeline.caption") }
                     }
@@ -1526,18 +1526,18 @@ pub fn HomePage(lang: Language) -> Element {
             // The product itself. Everything above is an argument about method;
             // this is the surface that method is carried out on, so it gets the
             // full container width rather than being squeezed beside the copy.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "research",
+            section { class: "agon-section reveal-on-scroll agon-band agon-band--mesh", id: "research",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "03" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "03" }
                         span { { t(language, "home.research.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
                     div { class: "research-head",
                         div { class: "research-head__copy reveal-item",
-                            h2 { class: "eq-display eq-display--xl", { t(language, "home.research.title") } }
-                            p { class: "eq-lede eq-lede--left", { t(language, "home.research.subtitle") } }
+                            h2 { class: "agon-display agon-display--xl", { t(language, "home.research.title") } }
+                            p { class: "agon-lede agon-lede--left", { t(language, "home.research.subtitle") } }
                         }
                         ul { class: "research-checklist reveal-item",
                             for point_key in [
@@ -1558,7 +1558,7 @@ pub fn HomePage(lang: Language) -> Element {
                     div { class: "research-console-slot reveal-item",
                         ResearchConsole { lang: language }
                     }
-                    p { class: "eq-figure-note",
+                    p { class: "agon-figure-note",
                         Icon { name: "info" }
                         { t(language, "home.research.caption") }
                     }
@@ -1566,17 +1566,17 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Market pulse /// TODO: Re implement fetching from other places, and add to the copywriting that this is just a small part that the user can trade on
-            section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--tape",
+            section { class: "agon-section agon-section--tight reveal-on-scroll agon-band agon-band--tape",
                 div { class: "container market-pulse-section",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "04" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "04" }
                         span { { t(language, "home.marketpulse.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--lg", { t(language, "home.marketpulse.title") } }
-                        p { class: "eq-lede", { t(language, "home.marketpulse.subtitle") } }
+                    div { class: "agon-section__header reveal-item",
+                        h2 { class: "agon-display agon-display--lg", { t(language, "home.marketpulse.title") } }
+                        p { class: "agon-lede", { t(language, "home.marketpulse.subtitle") } }
                     }
                     // One console frame instead of a floating caption strip above a
                     // bare grid — the legend bar and the tiles belong to the same
@@ -1584,15 +1584,15 @@ pub fn HomePage(lang: Language) -> Element {
                     div { class: "market-console reveal-item",
                         div { class: "market-console__bar",
                             p { class: "market-console__caption", { t(language, "home.marketpulse.caption") } }
-                            span { class: "eq-pill eq-pill--accent eq-live",
+                            span { class: "agon-pill agon-pill--accent agon-live",
                                 { t(language, "home.marketpulse.live") }
                             }
                         }
                         div { class: "market-console__body",
                     if market_movers.read().is_empty() {
                         div { class: "market-console__empty",
-                            p { class: "eq-kicker eq-kicker--center", { t(language, "home.marketpulse.connecting") } }
-                            p { class: "eq-lede", style: "margin-top: 0.25rem;", { t(language, "home.marketpulse.connecting_detail") } }
+                            p { class: "agon-kicker agon-kicker--center", { t(language, "home.marketpulse.connecting") } }
+                            p { class: "agon-lede", style: "margin-top: 0.25rem;", { t(language, "home.marketpulse.connecting_detail") } }
                         }
                     } else {
                         div { class: "market-pulse-grid",
@@ -1643,17 +1643,17 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Features
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "features",
+            section { class: "agon-section reveal-on-scroll agon-band agon-band--mesh", id: "features",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "05" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "05" }
                         span { { t(language, "home.cap.section_badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.cap.section_title") } }
-                        p { class: "eq-lede", { t(language, "home.cap.section_subtitle") } }
+                    div { class: "agon-section__header reveal-item",
+                        h2 { class: "agon-display agon-display--xl", { t(language, "home.cap.section_title") } }
+                        p { class: "agon-lede", { t(language, "home.cap.section_subtitle") } }
                     }
                     // How the pieces connect, before the list of what they are.
                     // The grid below reads as four unrelated capabilities without
@@ -1673,22 +1673,22 @@ pub fn HomePage(lang: Language) -> Element {
                         hub_detail: t(language, "home.arch.hub_detail").to_string(),
                         footnote: t(language, "home.arch.foot").to_string(),
                     }
-                    div { class: "eq-grid eq-grid--capabilities",
+                    div { class: "agon-grid agon-grid--capabilities",
                         for (position, capability) in platform_selling_points.into_iter().enumerate() {
                             // The validation card leads and spans two columns: it is
                             // the capability the competing platforms lack, and it
                             // makes five cards resolve to a clean 2+1 / 1+1+1 grid
                             // instead of stranding the fifth on its own row.
                             div {
-                                class: if position == 0 { "eq-feature eq-feature--lead reveal-item" } else { "eq-feature reveal-item" },
-                                div { class: "eq-feature__icon",
+                                class: if position == 0 { "agon-feature agon-feature--lead reveal-item" } else { "agon-feature reveal-item" },
+                                div { class: "agon-feature__icon",
                                     i { class: capability.icon }
                                 }
                                 div {
-                                    h3 { class: "eq-feature__title", "{capability.title}" }
-                                    p { class: "eq-feature__body", "{capability.body}" }
+                                    h3 { class: "agon-feature__title", "{capability.title}" }
+                                    p { class: "agon-feature__body", "{capability.body}" }
                                     if !capability.points.is_empty() {
-                                        ul { class: "eq-feature__list",
+                                        ul { class: "agon-feature__list",
                                             for point in capability.points {
                                                 li { "{point}" }
                                             }
@@ -1698,7 +1698,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 // Watermark index. Numbering the capabilities gives the
                                 // grid a reading order instead of four interchangeable
                                 // boxes; kept decorative so screen readers skip it.
-                                span { class: "eq-feature__index", aria_hidden: "true", "{position + 1:02}" }
+                                span { class: "agon-feature__index", aria_hidden: "true", "{position + 1:02}" }
                             }
                         }
                     }
@@ -1726,23 +1726,23 @@ pub fn HomePage(lang: Language) -> Element {
             // answer the same question — "what stops this from hurting me" — from
             // opposite ends: the keys nobody can move, and the exposure something
             // else cuts before you have to.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--vault", id: "safety",
+            section { class: "agon-section reveal-on-scroll agon-band agon-band--vault", id: "safety",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "06" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "06" }
                         span { { t(language, "home.safety.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.safety.title") } }
-                        p { class: "eq-lede", { t(language, "home.safety.subtitle") } }
+                    div { class: "agon-section__header reveal-item",
+                        h2 { class: "agon-display agon-display--xl", { t(language, "home.safety.title") } }
+                        p { class: "agon-lede", { t(language, "home.safety.subtitle") } }
                     }
                     div { class: "safety-split",
 
                         // ---- Custody -------------------------------------------
-                        div { class: "eq-panel safety-panel reveal-item",
-                            h3 { class: "eq-display eq-display--md", { t(language, "home.safety.keys.title") } }
+                        div { class: "agon-panel safety-panel reveal-item",
+                            h3 { class: "agon-display agon-display--md", { t(language, "home.safety.keys.title") } }
                             p { class: "safety-panel__lede", { t(language, "home.safety.keys.body") } }
                             div { class: "safety-keys",
                                 div { class: "safety-venues",
@@ -1769,8 +1769,8 @@ pub fn HomePage(lang: Language) -> Element {
                         }
 
                         // ---- Risk ----------------------------------------------
-                        div { class: "eq-panel safety-panel reveal-item",
-                            h3 { class: "eq-display eq-display--md", { t(language, "home.safety.risk.title") } }
+                        div { class: "agon-panel safety-panel reveal-item",
+                            h3 { class: "agon-display agon-display--md", { t(language, "home.safety.risk.title") } }
                             p { class: "safety-panel__lede", { t(language, "home.safety.risk.body") } }
                             div { class: "risk-phases",
                                 for (modifier, key) in [
@@ -1795,7 +1795,7 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 }
                             }
-                            p { class: "eq-figure-note eq-figure-note--flush",
+                            p { class: "agon-figure-note agon-figure-note--flush",
                                 Icon { name: "info" }
                                 { t(language, "home.safety.risk.caption") }
                             }
@@ -1805,23 +1805,23 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Pricing
-            section { class: "pricing-section eq-section reveal-on-scroll eq-band eq-band--plate", id: "pricing",
+            section { class: "pricing-section agon-section reveal-on-scroll agon-band agon-band--plate", id: "pricing",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "07" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "07" }
                         span { { t(language, "home_extra.pricing") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.pricing.title") } }
-                        p { class: "eq-lede", { t(language, "home.pricing.subtitle") } }
+                    div { class: "agon-section__header reveal-item",
+                        h2 { class: "agon-display agon-display--xl", { t(language, "home.pricing.title") } }
+                        p { class: "agon-lede", { t(language, "home.pricing.subtitle") } }
                     }
                     if let Some(offer) = reseller_offer.read().clone() {
-                        div { class: "eq-panel eq-panel--accent eq-panel--tight reveal-item",
+                        div { class: "agon-panel agon-panel--accent agon-panel--tight reveal-item",
                             style: "margin-top: 1rem;",
-                            p { class: "eq-kicker", { t(language, "home.checkout.reseller_detected") } }
-                            p { style: "margin: 0; color: var(--eq-body-ink);",
+                            p { class: "agon-kicker", { t(language, "home.checkout.reseller_detected") } }
+                            p { style: "margin: 0; color: var(--agon-body-ink);",
                                 "Tier "
                                 strong { style: "color: var(--text-light);", "{offer.tier.to_uppercase()}" }
                                 "  •  Billing "
@@ -1838,7 +1838,7 @@ pub fn HomePage(lang: Language) -> Element {
                         class: "d-flex justify-content-center",
                         style: "margin-top: 1.5rem;",
                         div {
-                            class: "eq-panel eq-panel--tight eq-panel--no-crosshair reveal-item pricing-cycle-shell",
+                            class: "agon-panel agon-panel--tight agon-panel--no-crosshair reveal-item pricing-cycle-shell",
                             style: "width: 100%; max-width: 520px;",
                             BillingCycleSelector {
                                 lang: language,
@@ -1891,12 +1891,12 @@ pub fn HomePage(lang: Language) -> Element {
                     // flat plans above. Pay a % of volume instead of a monthly subscription;
                     // the rate drops and the capabilities rise as monthly volume grows.
                     div {
-                        class: "eq-panel reveal-item pricing-volume-plan",
+                        class: "agon-panel reveal-item pricing-volume-plan",
                         style: "margin-top: 2rem;",
                         div { class: "pricing-volume-head",
                             div {
-                                span { class: "eq-pill eq-pill--accent pricing-volume-pill", { t(language, "home.volume_plan.badge") } }
-                                h3 { class: "eq-display eq-display--md pricing-volume-title",
+                                span { class: "agon-pill agon-pill--accent pricing-volume-pill", { t(language, "home.volume_plan.badge") } }
+                                h3 { class: "agon-display agon-display--md pricing-volume-title",
                                     { t(language, "home.volume_plan.title") }
                                 }
                                 p { class: "pricing-volume-blurb",
@@ -1952,37 +1952,37 @@ pub fn HomePage(lang: Language) -> Element {
                     }
                     if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
                         div {
-                            class: "eq-panel eq-panel--accent mt-4 reveal-item pricing-selection-shell",
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.selected_plan") } }
+                            class: "agon-panel agon-panel--accent mt-4 reveal-item pricing-selection-shell",
+                            p { class: "agon-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.selected_plan") } }
                             div { class: "d-flex flex-wrap align-items-baseline justify-content-between pricing-selection-header",
                                 style: "gap: 1rem; margin-bottom: 0.6rem;",
-                                h3 { class: "eq-display eq-display--md", "{selection.tier}" }
-                                h3 { class: "eq-display eq-display--md",
+                                h3 { class: "agon-display agon-display--md", "{selection.tier}" }
+                                h3 { class: "agon-display agon-display--md",
                                     "{selected_amount}"
                                     span { style: "font-size: 1rem; color: var(--text-muted); margin-left: 0.3rem; font-weight: 500;", "{selected_suffix}" }
                                 }
                             }
-                            p { style: "color: var(--eq-body-ink); margin: 0 0 1rem;", "{detail_text}" }
+                            p { style: "color: var(--agon-body-ink); margin: 0 0 1rem;", "{detail_text}" }
                             if let Some(offer) = reseller_offer.read().clone() {
-                                div { class: "eq-pill eq-pill--accent", style: "margin-bottom: 1rem;",
+                                div { class: "agon-pill agon-pill--accent", style: "margin-bottom: 1rem;",
                                     { t(language, "home.checkout.reseller_price") }
                                     strong { {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
                                 }
                             }
-                            hr { class: "eq-hairline", style: "margin: 1rem 0;" }
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.coupon_code") } }
+                            hr { class: "agon-hairline", style: "margin: 1rem 0;" }
+                            p { class: "agon-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.coupon_code") } }
                             div { class: "d-flex pricing-coupon-row", style: "gap: 0.5rem; align-items: center; margin-bottom: 1rem;",
                                 input {
                                     class: "form-control pricing-coupon-input",
                                     r#type: "text",
-                                    placeholder: "EPOCHALQUANT10",
+                                    placeholder: "AGONTRADE10",
                                     value: "{coupon_code.read()}",
                                     oninput: move |evt| coupon_code.set(evt.value()),
                                     style: "max-width: 260px;",
                                 }
                                 span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.checkout.optional") } }
                             }
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.payment_method") } }
+                            p { class: "agon-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.payment_method") } }
                             div { class: "payment-method-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
                                 for method in payment_methods.clone() {
                                     button {
@@ -2059,12 +2059,12 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // CTA
-            section { class: "eq-section cta-section reveal-on-scroll eq-band eq-band--glow",
+            section { class: "agon-section cta-section reveal-on-scroll agon-band agon-band--glow",
                 div { class: "container",
-                    div { class: "eq-cta reveal-item",
-                        p { class: "eq-kicker eq-kicker--center", { t(language, "home.cta.kicker") } }
-                        h2 { class: "eq-display eq-display--xl", style: "margin-bottom: 1rem;", { t(language, "home.cta.title") } }
-                        p { class: "eq-lede", style: "margin: 0 auto 2rem;", { t(language, "home.cta.subtitle") } }
+                    div { class: "agon-cta reveal-item",
+                        p { class: "agon-kicker agon-kicker--center", { t(language, "home.cta.kicker") } }
+                        h2 { class: "agon-display agon-display--xl", style: "margin-bottom: 1rem;", { t(language, "home.cta.title") } }
+                        p { class: "agon-lede", style: "margin: 0 auto 2rem;", { t(language, "home.cta.subtitle") } }
                         div { class: "d-flex justify-content-center flex-wrap cta-actions",
                             a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.trial") } }
                             a { class: "btn btn-outline-custom btn-lg mb-2", href: format!("/{}/pricing", lang_path), { t(language, "home.cta.view_pricing") } }
@@ -2075,14 +2075,14 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Talk to the founder
-            section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--quiet",
+            section { class: "agon-section agon-section--tight reveal-on-scroll agon-band agon-band--quiet",
                 div { class: "container",
                     div { class: "founder-contact reveal-item",
-                        p { class: "eq-kicker eq-kicker--center", { t(language, "home.founder.kicker") } }
-                        h2 { class: "eq-display eq-display--lg", style: "margin-bottom: 0.75rem;",
+                        p { class: "agon-kicker agon-kicker--center", { t(language, "home.founder.kicker") } }
+                        h2 { class: "agon-display agon-display--lg", style: "margin-bottom: 0.75rem;",
                             { t(language, "home.founder.title") }
                         }
-                        p { class: "eq-lede", style: "margin: 0 auto 2rem;",
+                        p { class: "agon-lede", style: "margin: 0 auto 2rem;",
                             { t(language, "home.founder.subtitle") }
                         }
                         div { class: "founder-contact__links",
@@ -2241,9 +2241,9 @@ struct PricingPlan {
 // capabilities as the flat tier it maps to — so a heavy trader on the volume plan gets
 // Pro/Advanced/VIP-equivalent features without a flat subscription.
 //
-// Rates mirror `EpochalQuant_Bot/src/api/billing_tiers.rs` (tier -> bps) and the volume
+// Rates mirror `AgonTrade_Bot/src/api/billing_tiers.rs` (tier -> bps) and the volume
 // thresholds mirror `trading.rs::default_monthly_trade_volume_cap_for_tier`. Both are also
-// what the Solana `epochal_swap` program and the EVM `ArbitrageExecutor` enforce on-chain.
+// what the Solana `agon_swap` program and the EVM `ArbitrageExecutor` enforce on-chain.
 // KEEP IN SYNC with those. Duplicated here (not fetched) because the pricing section is
 // pre-rendered by the SSG with no backend available at build time.
 
@@ -2451,7 +2451,7 @@ fn pricing_card(
 fn footer_col(title: &'static str, links: Vec<(String, &'static str)>) -> Element {
     rsx! {
         div { class: "col-lg-2 col-md-6 mb-4",
-            p { class: "eq-kicker", style: "margin-bottom: 0.9rem;", "{title}" }
+            p { class: "agon-kicker", style: "margin-bottom: 0.9rem;", "{title}" }
             ul { class: "footer-links",
                 for (href, label) in links {
                     li { a { href: "{href}", "{label}" } }
@@ -2784,7 +2784,7 @@ async fn pick_next_landing_bot(avoid_id: Option<&str>) -> LandingBotContext {
 
 #[cfg(target_arch = "wasm32")]
 fn build_landing_bot_context(
-    bot: &grpc::epochalquant_bot::BotSummary,
+    bot: &grpc::agontrade_bot::BotSummary,
     auto_started: bool,
 ) -> LandingBotContext {
     let mode_label = if bot.simulation_mode {
@@ -2824,7 +2824,7 @@ fn build_landing_bot_context(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn landing_bot_rank(bot: &grpc::epochalquant_bot::BotSummary) -> (u8, u8, i32, i64) {
+fn landing_bot_rank(bot: &grpc::agontrade_bot::BotSummary) -> (u8, u8, i32, i64) {
     (
         prefers_copy_trading_bot(&bot.name) as u8,
         (!bot.simulation_mode) as u8,

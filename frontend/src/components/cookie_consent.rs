@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 use crate::i18n::{t, Language};
 
-const CONSENT_STORAGE_KEY: &str = "eq_cookie_consent_v1";
+const CONSENT_STORAGE_KEY: &str = "agon_cookie_consent_v1";
 const CONSENT_PROMPT_DELAY_MS: u32 = 2400;
 
 #[component]
@@ -72,8 +72,8 @@ pub fn CookieConsentBanner(lang: Language) -> Element {
     rsx! {
         if (consent.read().is_none() && *show_banner.read()) || *show_preferences.read() {
             div {
-                id: "eq-cookie-banner",
-                class: "eq-cookie-ready",
+                id: "agon-cookie-banner",
+                class: "agon-cookie-ready",
                 style: "position: fixed; left: max(0.85rem, env(safe-area-inset-left)); right: max(0.85rem, env(safe-area-inset-right)); bottom: max(0.85rem, env(safe-area-inset-bottom)); z-index: 1200; display: flex; justify-content: center; align-items: flex-end; pointer-events: none;",
                 div {
                     style: "pointer-events: auto; width: min(760px, 100%); max-height: min(calc(100vh - 1.7rem), 34rem); overflow: auto; padding: clamp(0.7rem, 2.6vw, 0.9rem); border-radius: clamp(18px, 5vw, 24px); border: 1px solid rgba(148, 163, 184, 0.18); background: radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 32%), radial-gradient(circle at bottom right, rgba(96, 165, 250, 0.12), transparent 28%), linear-gradient(165deg, rgba(6, 14, 24, 0.98), rgba(10, 20, 28, 0.96)); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.36); backdrop-filter: blur(18px);",
@@ -121,14 +121,14 @@ pub fn CookieConsentBanner(lang: Language) -> Element {
                             div { style: "color: var(--text-light); font-weight: 700; font-size: clamp(0.92rem, 2.8vw, 0.98rem);", { t(lang, "cookie.choice.title") } }
                             p { style: "margin: 0; color: var(--text-muted); font-size: clamp(0.82rem, 2.5vw, 0.88rem); line-height: 1.52;", { t(lang, "cookie.choice.body") } }
                             button {
-                                id: "eq-cookie-accept",
+                                id: "agon-cookie-accept",
                                 class: "btn btn-primary-custom",
                                 r#type: "button",
                                 onclick: accept_all,
                                 { t(lang, "cookie.action.accept") }
                             }
                             button {
-                                id: "eq-cookie-reject",
+                                id: "agon-cookie-reject",
                                 class: "btn btn-outline-custom",
                                 r#type: "button",
                                 onclick: reject_optional,

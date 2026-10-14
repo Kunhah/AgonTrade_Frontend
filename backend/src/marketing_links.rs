@@ -11,7 +11,7 @@
 //!      parameters (User-Agent, Referer, Accept-Language, client IP, device
 //!      class) together with any inbound `utm_*` query params — then 302s to
 //!      the campaign target.
-//!   2. An `eq_ref={code}` cookie is dropped so a later *signup* is attributed
+//!   2. An `agon_ref={code}` cookie is dropped so a later *signup* is attributed
 //!      to the link (`attribute_signup`, called from the register handler).
 //!   3. The destination carries `?eqref={code}`, and the SPA posts a *landing*
 //!      beacon (`track_landing`) once it has actually rendered. A click is only
@@ -45,11 +45,11 @@ use uuid::Uuid;
 
 use crate::shared::postgres;
 
-const REF_COOKIE: &str = "eq_ref";
+const REF_COOKIE: &str = "agon_ref";
 /// A first-party origin tag set by the registration page for campaigns that
 /// arrive directly with `?origin=partner_name` or the standard `utm_source`.
-/// Tracked-link (`eq_ref`) attribution remains the more specific source.
-pub const ORIGIN_COOKIE: &str = "eq_origin";
+/// Tracked-link (`agon_ref`) attribution remains the more specific source.
+pub const ORIGIN_COOKIE: &str = "agon_origin";
 /// 90 days — how long a click stays attributable to a later signup.
 const REF_COOKIE_MAX_AGE_SECS: i64 = 60 * 60 * 24 * 90;
 
@@ -1296,7 +1296,7 @@ pub async fn redirect_and_track(
 
 /// `POST /api/public/marketing-links/landing` — record that a visitor's browser
 /// actually rendered the campaign target. Posted by the SPA on first mount when
-/// it sees `?eqref={code}` or the `eq_ref` cookie.
+/// it sees `?eqref={code}` or the `agon_ref` cookie.
 ///
 /// A click is a redirect we served; a landing is a page a human saw. Bots,
 /// link prefetchers and loads abandoned mid-flight inflate the former and
@@ -1379,7 +1379,7 @@ pub async fn track_landing(
     StatusCode::NO_CONTENT
 }
 
-/// Attribute a freshly-registered user to a marketing link via the `eq_ref`
+/// Attribute a freshly-registered user to a marketing link via the `agon_ref`
 /// cookie. Best-effort and idempotent (one attribution per user); failures are
 /// swallowed so they never break registration.
 pub async fn attribute_signup(pool: &PgPool, headers: &HeaderMap, user_id: Uuid, email: &str) {
@@ -1540,7 +1540,7 @@ fn public_base_url(headers: &HeaderMap) -> String {
             return format!("{scheme}://{host}");
         }
     }
-    "https://epochalquant.trading".to_string()
+    "https://agontrade.io".to_string()
 }
 
 /// Classify the visitor's device from the User-Agent for a quick channel split.
@@ -1607,12 +1607,12 @@ fn urlencode(value: &str) -> String {
         .collect()
 }
 
-fn redirect_response(location: &str, eq_ref: Option<&str>) -> Response {
+fn redirect_response(location: &str, agon_ref: Option<&str>) -> Response {
     let mut headers = HeaderMap::new();
     if let Ok(value) = location.parse() {
         headers.insert(header::LOCATION, value);
     }
-    if let Some(code) = eq_ref {
+    if let Some(code) = agon_ref {
         let cookie =
             format!("{REF_COOKIE}={code}; Path=/; Max-Age={REF_COOKIE_MAX_AGE_SECS}; SameSite=Lax");
         if let Ok(value) = cookie.parse() {

@@ -192,7 +192,7 @@ pub fn OrgApiKeysPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 1rem;",
             div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;",
                 h3 { style: "margin: 0;", { t(language, "api_keys.title") } }
@@ -203,7 +203,7 @@ pub fn OrgApiKeysPanel(lang: Language, org_id: String) -> Element {
                     { t(language, "api_keys.reload") }
                 }
             }
-            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
+            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
                 { t(language, "api_keys.help") }
             }
 
@@ -248,12 +248,12 @@ pub fn OrgApiKeysPanel(lang: Language, org_id: String) -> Element {
                 }
             }
             if let Some(err) = create_error.read().clone() {
-                div { class: "eq-form-error", style: "font-size: 0.85rem;", "{err}" }
+                div { class: "agon-form-error", style: "font-size: 0.85rem;", "{err}" }
             }
 
             // -- One-time plaintext disclosure
             if let Some(created) = created_plaintext.read().clone() {
-                div { class: "eq-panel eq-panel--accent eq-panel--tight",
+                div { class: "agon-panel agon-panel--accent agon-panel--tight",
                     style: "padding: 0.85rem 1rem;",
                     div { style: "display: flex; justify-content: space-between; gap: 1rem; align-items: baseline;",
                         strong { { t(language, "api_keys.created_title") } }
@@ -271,7 +271,7 @@ pub fn OrgApiKeysPanel(lang: Language, org_id: String) -> Element {
                         style: "margin: 0; padding: 0.6rem 0.8rem; background: rgba(0,0,0,0.25); border-radius: 6px; overflow-x: auto; font-size: 0.85rem;",
                         "{created.api_key}"
                     }
-                    p { style: "margin: 0.4rem 0 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0.4rem 0 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { format!("{}: {} · {}: {}",
                             t(language, "api_keys.label_field"),
                             created.label.unwrap_or_else(|| "—".into()),
@@ -283,21 +283,21 @@ pub fn OrgApiKeysPanel(lang: Language, org_id: String) -> Element {
             }
 
             if let Some(err) = revoke_error.read().clone() {
-                div { class: "eq-form-error", style: "font-size: 0.85rem;", "{err}" }
+                div { class: "agon-form-error", style: "font-size: 0.85rem;", "{err}" }
             }
 
             // -- Listing
             match keys.read().clone() {
                 LoadState::Idle | LoadState::Loading => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "api_keys.loading") }
                     }
                 },
                 LoadState::Error(message) => rsx! {
-                    div { class: "eq-form-error", "{message}" }
+                    div { class: "agon-form-error", "{message}" }
                 },
                 LoadState::Loaded(list) if list.is_empty() => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "api_keys.empty") }
                     }
                 },
@@ -343,7 +343,7 @@ pub fn OrgApiKeysPanel(lang: Language, org_id: String) -> Element {
                                                 .unwrap_or_else(|| "—".into());
                                             let revoke = revoke.clone();
                                             rsx! {
-                                                tr { key: "{key_id}", style: "border-top: 1px solid var(--eq-line, rgba(255,255,255,0.08));",
+                                                tr { key: "{key_id}", style: "border-top: 1px solid var(--agon-line, rgba(255,255,255,0.08));",
                                                     td { style: "padding: 0.45rem 0.5rem;", "{label_cell}" }
                                                     td { style: "padding: 0.45rem 0.5rem; font-family: monospace;", "{prefix_cell}" }
                                                     td { style: "padding: 0.45rem 0.5rem;", "{created_cell}" }

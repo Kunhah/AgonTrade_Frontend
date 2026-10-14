@@ -20,7 +20,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "hero.eyebrow" => "Free offline tool + guides · no card",
             "hero.title" => "Size the risk before",
             "hero.title_emphasis" => "you place the trade.",
-            "hero.subtitle1" => "Download the EpochalQuant Trade Risk Card: a small offline calculator that turns your account size, entry, stop, and risk limit into a position size, maximum loss, and target price.",
+            "hero.subtitle1" => "Download the Agon Trade Risk Card: a small offline calculator that turns your account size, entry, stop, and risk limit into a position size, maximum loss, and target price.",
             "hero.subtitle2" => "It is a separate free tool alongside Vision, not a trial of the platform. Keep the file, use it offline, and use the guides below when you are ready to test an idea properly.",
             "pill.1" => "Free offline download",
             "pill.2" => "No account or API key",
@@ -35,7 +35,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "card.body" => "Get the offline Trade Risk Card, the Vision download, and three practical guides in one email. Or download either tool immediately below.",
             "form.name" => "Name",
             "form.email" => "Email",
-            "form.account" => "Also create my free EpochalQuant account (3 bots, 10 backtests a day, paper trading).",
+            "form.account" => "Also create my free Agon Trade account (3 bots, 10 backtests a day, paper trading).",
             "form.newsletter" => "Email me new strategy research, including the ideas that failed.",
             "form.error" => "Add your email so we know where to send them.",
             "form.hint" => "Both boxes are optional. Unsubscribe anytime.",
@@ -124,7 +124,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "hero.eyebrow" => "Ferramenta offline + guias · sem cartão",
             "hero.title" => "Defina o risco antes de",
             "hero.title_emphasis" => "entrar na operação.",
-            "hero.subtitle1" => "Baixe o Cartão de Risco EpochalQuant: uma pequena calculadora offline que transforma saldo, entrada, stop e limite de risco em tamanho de posição, perda máxima e preço-alvo.",
+            "hero.subtitle1" => "Baixe o Cartão de Risco Agon Trade: uma pequena calculadora offline que transforma saldo, entrada, stop e limite de risco em tamanho de posição, perda máxima e preço-alvo.",
             "hero.subtitle2" => "É uma ferramenta separada e gratuita ao lado do Vision, não um teste da plataforma. Guarde o arquivo e use offline quando precisar.",
             "pill.1" => "Download offline grátis",
             "pill.2" => "Sem conta ou chave de API",
@@ -139,7 +139,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "card.body" => "Receba o Cartão de Risco offline, o Vision e os três guias práticos em um único e-mail. Ou baixe as ferramentas agora logo abaixo.",
             "form.name" => "Nome",
             "form.email" => "E-mail",
-            "form.account" => "Tambem quero minha conta gratuita na EpochalQuant (3 bots, 10 backtests por dia, paper trading).",
+            "form.account" => "Tambem quero minha conta gratuita na Agon Trade (3 bots, 10 backtests por dia, paper trading).",
             "form.newsletter" => "Quero receber novas pesquisas de estrategia, inclusive as ideias que falharam.",
             "form.error" => "Adicione seu e-mail para sabermos onde enviar.",
             "form.hint" => "As duas caixas sao opcionais. Cancele quando quiser.",
@@ -228,7 +228,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "hero.eyebrow" => "Herramienta offline + guías · sin tarjeta",
             "hero.title" => "Define el riesgo antes de",
             "hero.title_emphasis" => "abrir la operación.",
-            "hero.subtitle1" => "Descarga la Tarjeta de Riesgo EpochalQuant: una pequeña calculadora offline que convierte saldo, entrada, stop y límite de riesgo en tamaño de posición, pérdida máxima y precio objetivo.",
+            "hero.subtitle1" => "Descarga la Tarjeta de Riesgo Agon Trade: una pequeña calculadora offline que convierte saldo, entrada, stop y límite de riesgo en tamaño de posición, pérdida máxima y precio objetivo.",
             "hero.subtitle2" => "Es una herramienta gratis separada junto a Vision, no una prueba de la plataforma. Guarda el archivo y úsalo sin conexión cuando lo necesites.",
             "pill.1" => "Descarga offline gratis",
             "pill.2" => "Sin cuenta ni clave API",
@@ -243,7 +243,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "card.body" => "Recibe la Tarjeta de Riesgo offline, Vision y las tres guías prácticas en un correo. O descarga las herramientas al instante más abajo.",
             "form.name" => "Nombre",
             "form.email" => "Correo",
-            "form.account" => "Tambien quiero mi cuenta gratuita de EpochalQuant (3 bots, 10 backtests al dia, paper trading).",
+            "form.account" => "Tambien quiero mi cuenta gratuita de Agon Trade (3 bots, 10 backtests al dia, paper trading).",
             "form.newsletter" => "Quiero recibir nuevas investigaciones de estrategia, incluidas las ideas que fallaron.",
             "form.error" => "Agrega tu correo para saber a donde enviarlas.",
             "form.hint" => "Ambas casillas son opcionales. Puedes darte de baja cuando quieras.",
@@ -464,7 +464,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
             section { class: "freebies-hero reveal-on-scroll",
                 div { class: "container freebies-hero-grid",
                     div { class: "freebies-hero-copy fade-in-up reveal-item",
-                        p { class: "eq-kicker freebies-eyebrow", { freebies_text(language, "hero.eyebrow") } }
+                        p { class: "agon-kicker freebies-eyebrow", { freebies_text(language, "hero.eyebrow") } }
                         h1 { class: "freebies-title",
                             { freebies_text(language, "hero.title") }
                             " "
@@ -499,7 +499,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                     }
                     // No `float-card` here any more: the card is sticky now, and a
                     // form that bobs up and down while you type in it is hostile.
-                    div { class: "freebies-hero-card eq-panel reveal-item",
+                    div { class: "freebies-hero-card agon-panel reveal-item",
                         div { class: "freebies-card-header",
                             h3 { { freebies_text(language, "card.title") } }
                             p { { freebies_text(language, "card.body") } }
@@ -585,13 +585,13 @@ pub fn FreebiesPage(lang: Language) -> Element {
             // the online versions are offered before the zips, not after them.
             section { class: "freebies-section reveal-on-scroll",
                 div { class: "container freebies-online",
-                    div { class: "eq-index",
-                        span { class: "eq-index__rule" }
+                    div { class: "agon-index",
+                        span { class: "agon-index__rule" }
                         span { { freebies_text(language, "online.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
-                    h2 { class: "eq-display eq-display--lg", { freebies_text(language, "online.title") } }
-                    p { class: "eq-lede", { freebies_text(language, "online.body") } }
+                    h2 { class: "agon-display agon-display--lg", { freebies_text(language, "online.title") } }
+                    p { class: "agon-lede", { freebies_text(language, "online.body") } }
                     Link {
                         class: "btn btn-primary-custom",
                         to: Route::ToolsHubRoute { lang: language },
@@ -603,29 +603,29 @@ pub fn FreebiesPage(lang: Language) -> Element {
             // The Risk Card is the new freebie: a deliberately narrow, local
             // tool that is useful before a visitor is ready for the platform.
             // It is a direct download rather than an email gate.
-            section { class: "freebies-section freebies-vision reveal-on-scroll eq-band eq-band--glow",
+            section { class: "freebies-section freebies-vision reveal-on-scroll agon-band agon-band--glow",
                 div { class: "container freebies-vision-grid",
                     div { class: "freebies-vision-copy reveal-item",
-                        div { class: "eq-index",
-                            span { class: "eq-index__rule" }
-                            span { class: "eq-index__num", "01" }
+                        div { class: "agon-index",
+                            span { class: "agon-index__rule" }
+                            span { class: "agon-index__num", "01" }
                             span { { freebies_text(language, "risk.badge") } }
-                            span { class: "eq-index__rule" }
+                            span { class: "agon-index__rule" }
                         }
-                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "risk.title") } }
-                        p { class: "eq-lede", { freebies_text(language, "risk.body") } }
+                        h2 { class: "agon-display agon-display--lg", { freebies_text(language, "risk.title") } }
+                        p { class: "agon-lede", { freebies_text(language, "risk.body") } }
                         div { class: "freebies-vision-actions",
                             a {
                                 class: "btn btn-primary-custom",
-                                href: "/static/downloads/epochalquant-trade-risk-card.zip",
-                                download: "epochalquant-trade-risk-card.zip",
+                                href: "/static/downloads/agontrade-trade-risk-card.zip",
+                                download: "agontrade-trade-risk-card.zip",
                                 Icon { name: "arrow-right" }
                                 { freebies_text(language, "risk.cta") }
                             }
                         }
                         p { class: "freebies-vision-note", { freebies_text(language, "risk.note") } }
                     }
-                    div { class: "freebies-vision-flow eq-panel reveal-item",
+                    div { class: "freebies-vision-flow agon-panel reveal-item",
                         { vision_step(language, "shield", "01", "risk.point1.title", "risk.point1.body") }
                         { vision_step(language, "sliders", "02", "risk.point2.title", "risk.point2.body") }
                         { vision_step(language, "check", "03", "risk.point3.title", "risk.point3.body") }
@@ -633,29 +633,29 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "freebies-section freebies-vision reveal-on-scroll eq-band eq-band--mesh",
+            section { class: "freebies-section freebies-vision reveal-on-scroll agon-band agon-band--mesh",
                 div { class: "container freebies-vision-grid",
                     div { class: "freebies-vision-copy reveal-item",
-                        div { class: "eq-index",
-                            span { class: "eq-index__rule" }
-                            span { class: "eq-index__num", "02" }
+                        div { class: "agon-index",
+                            span { class: "agon-index__rule" }
+                            span { class: "agon-index__num", "02" }
                             span { { freebies_text(language, "journal.badge") } }
-                            span { class: "eq-index__rule" }
+                            span { class: "agon-index__rule" }
                         }
-                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "journal.title") } }
-                        p { class: "eq-lede", { freebies_text(language, "journal.body") } }
+                        h2 { class: "agon-display agon-display--lg", { freebies_text(language, "journal.title") } }
+                        p { class: "agon-lede", { freebies_text(language, "journal.body") } }
                         div { class: "freebies-vision-actions",
                             a {
                                 class: "btn btn-primary-custom",
-                                href: "/static/downloads/epochalquant-trade-journal-analyzer.zip",
-                                download: "epochalquant-trade-journal-analyzer.zip",
+                                href: "/static/downloads/agontrade-trade-journal-analyzer.zip",
+                                download: "agontrade-trade-journal-analyzer.zip",
                                 Icon { name: "arrow-right" }
                                 { freebies_text(language, "journal.cta") }
                             }
                         }
                         p { class: "freebies-vision-note", { freebies_text(language, "journal.note") } }
                     }
-                    div { class: "freebies-vision-flow eq-panel reveal-item",
+                    div { class: "freebies-vision-flow agon-panel reveal-item",
                         { vision_step(language, "upload", "01", "journal.point1.title", "journal.point1.body") }
                         { vision_step(language, "activity", "02", "journal.point2.title", "journal.point2.body") }
                         { vision_step(language, "lock", "03", "journal.point3.title", "journal.point3.body") }
@@ -666,22 +666,22 @@ pub fn FreebiesPage(lang: Language) -> Element {
             // Vision remains an independently useful free app, so it follows
             // the new offline tool as a companion offer rather than masquerading
             // as the new freebie.
-            section { class: "freebies-section freebies-vision reveal-on-scroll eq-band eq-band--glow",
+            section { class: "freebies-section freebies-vision reveal-on-scroll agon-band agon-band--glow",
                 div { class: "container freebies-vision-grid",
                     div { class: "freebies-vision-copy reveal-item",
-                        div { class: "eq-index",
-                            span { class: "eq-index__rule" }
-                            span { class: "eq-index__num", "03" }
+                        div { class: "agon-index",
+                            span { class: "agon-index__rule" }
+                            span { class: "agon-index__num", "03" }
                             span { { freebies_text(language, "vision.badge") } }
-                            span { class: "eq-index__rule" }
+                            span { class: "agon-index__rule" }
                         }
-                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "vision.title") } }
-                        p { class: "eq-lede", { freebies_text(language, "vision.body") } }
+                        h2 { class: "agon-display agon-display--lg", { freebies_text(language, "vision.title") } }
+                        p { class: "agon-lede", { freebies_text(language, "vision.body") } }
                         div { class: "freebies-vision-actions",
                             a {
                                 class: "btn btn-primary-custom",
-                                href: "/static/downloads/epochalquant-vision-android-arm64.apk",
-                                download: "epochalquant-vision-android-arm64.apk",
+                                href: "/static/downloads/agontrade-vision-android-arm64.apk",
+                                download: "agontrade-vision-android-arm64.apk",
                                 Icon { name: "arrow-right" }
                                 { freebies_text(language, "vision.cta") }
                             }
@@ -693,7 +693,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                         }
                         p { class: "freebies-vision-note", { freebies_text(language, "vision.note") } }
                     }
-                    div { class: "freebies-vision-flow eq-panel reveal-item",
+                    div { class: "freebies-vision-flow agon-panel reveal-item",
                         { vision_step(language, "camera", "01", "vision.point1.title", "vision.point1.body") }
                         { vision_step(language, "search", "02", "vision.point2.title", "vision.point2.body") }
                         { vision_step(language, "download", "03", "vision.point3.title", "vision.point3.body") }
@@ -703,17 +703,17 @@ pub fn FreebiesPage(lang: Language) -> Element {
 
             // The guides are real pages in this app rather than PDFs. Each card
             // opens directly, so the page delivers value without an email gate.
-            section { class: "freebies-section reveal-on-scroll eq-band eq-band--mesh",
+            section { class: "freebies-section reveal-on-scroll agon-band agon-band--mesh",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "04" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "04" }
                         span { { freebies_text(language, "library.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
                     div { class: "freebies-section-title reveal-item",
-                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "library.title") } }
-                        p { class: "eq-lede", { freebies_text(language, "library.body") } }
+                        h2 { class: "agon-display agon-display--lg", { freebies_text(language, "library.title") } }
+                        p { class: "agon-lede", { freebies_text(language, "library.body") } }
                     }
                     div { class: "freebies-grid",
                         { guide_card(
@@ -760,17 +760,17 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "freebies-section reveal-on-scroll eq-band eq-band--tape",
+            section { class: "freebies-section reveal-on-scroll agon-band agon-band--tape",
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "05" }
+                    div { class: "agon-index reveal-item",
+                        span { class: "agon-index__rule" }
+                        span { class: "agon-index__num", "05" }
                         span { { freebies_text(language, "steps.badge") } }
-                        span { class: "eq-index__rule" }
+                        span { class: "agon-index__rule" }
                     }
                     div { class: "freebies-section-title reveal-item",
-                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "steps.title") } }
-                        p { class: "eq-lede", { freebies_text(language, "steps.body") } }
+                        h2 { class: "agon-display agon-display--lg", { freebies_text(language, "steps.title") } }
+                        p { class: "agon-lede", { freebies_text(language, "steps.body") } }
                     }
                     // A connected track rather than three loose cards: these steps
                     // are strictly ordered (you cannot paper trade something you
@@ -783,10 +783,10 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "freebies-section freebies-bonus reveal-on-scroll eq-band eq-band--glow",
+            section { class: "freebies-section freebies-bonus reveal-on-scroll agon-band agon-band--glow",
                 div { class: "container freebies-bonus-grid",
                     div { class: "freebies-bonus-copy reveal-item",
-                        h2 { class: "eq-display eq-display--lg", { freebies_text(language, "bonus.title") } }
+                        h2 { class: "agon-display agon-display--lg", { freebies_text(language, "bonus.title") } }
                         p { { freebies_text(language, "bonus.body") } }
                         ul { class: "freebies-bonus-list",
                             li { { freebies_text(language, "bonus.list1") } }
@@ -794,8 +794,8 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             li { { freebies_text(language, "bonus.list3") } }
                         }
                     }
-                    div { class: "freebies-bonus-card eq-panel eq-panel--accent reveal-item",
-                        h3 { class: "eq-display eq-display--md", { freebies_text(language, "bonus.how") } }
+                    div { class: "freebies-bonus-card agon-panel agon-panel--accent reveal-item",
+                        h3 { class: "agon-display agon-display--md", { freebies_text(language, "bonus.how") } }
                         div { class: "freebies-steps",
                             div { class: "freebies-step",
                                 span { class: "freebies-step-number", "01" }

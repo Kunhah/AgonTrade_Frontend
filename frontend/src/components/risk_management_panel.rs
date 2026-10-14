@@ -642,7 +642,7 @@ pub fn RiskManagementPanel(lang: Language) -> Element {
                     }
                 },
                 RiskState::Error(msg) => rsx! {
-                    div { class: "eq-form-error", style: "margin-top: 0.8rem;", "{msg}" }
+                    div { class: "agon-form-error", style: "margin-top: 0.8rem;", "{msg}" }
                 },
                 RiskState::Loaded { hard_halted } => {
                     rsx! {

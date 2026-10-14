@@ -18,7 +18,7 @@ use crate::i18n::Language;
 
 /// Public site origin, used only by the mobile variant to build an absolute URL
 /// out to a route the app itself does not contain.
-const SITE_ORIGIN: &str = "https://epochalquant.trading";
+const SITE_ORIGIN: &str = "https://agontrade.io";
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]

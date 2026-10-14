@@ -1,9 +1,9 @@
-pub mod epochalquant_bot {
-    tonic::include_proto!("epochalquant.bot");
+pub mod agontrade_bot {
+    tonic::include_proto!("agontrade.bot");
 }
 
-pub mod epochalquant_frontend {
-    tonic::include_proto!("epochalquant.frontend");
+pub mod agontrade_frontend {
+    tonic::include_proto!("agontrade.frontend");
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -15,17 +15,17 @@ use wasm_bindgen_futures::JsFuture;
 
 #[cfg(target_arch = "wasm32")]
 fn grpc_base_url() -> Result<String, String> {
-    // Same-origin gRPC: Traefik routes /epochalquant.bot.* on the frontend
+    // Same-origin gRPC: Traefik routes /agontrade.bot.* on the frontend
     // apex to the backend container's port 5001 (see dokploy/backend.compose.yml).
     // No port suffix → no separate listener required, no CORS preflight, and
     // cookies are sent automatically. In dev (port 8080) the browser call
     // goes to localhost:8080 which proxies to the bot via the same scheme.
     //
-    // Local dev override: set window.EPOCHALQUANT_GRPC_BASE on the page to
+    // Local dev override: set window.AGONTRADE_GRPC_BASE on the page to
     // point at e.g. "http://localhost:5001" if you want to bypass the proxy.
     let window = web_sys::window().ok_or("No window")?;
     if let Ok(value) =
-        js_sys::Reflect::get(&window, &JsValue::from_str("EPOCHALQUANT_GRPC_BASE"))
+        js_sys::Reflect::get(&window, &JsValue::from_str("AGONTRADE_GRPC_BASE"))
     {
         if let Some(base) = value.as_string() {
             if !base.is_empty() {
@@ -46,7 +46,7 @@ fn frontend_grpc_base_url() -> Result<String, String> {
     // (currently `frontend_grpc_client` is dead code).
     let window = web_sys::window().ok_or("No window")?;
     if let Ok(value) =
-        js_sys::Reflect::get(&window, &JsValue::from_str("EPOCHALQUANT_FRONTEND_GRPC_BASE"))
+        js_sys::Reflect::get(&window, &JsValue::from_str("AGONTRADE_FRONTEND_GRPC_BASE"))
     {
         if let Some(base) = value.as_string() {
             if !base.is_empty() {
@@ -62,11 +62,11 @@ fn frontend_grpc_base_url() -> Result<String, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn grpc_client(
-) -> Result<epochalquant_bot::bot_service_client::BotServiceClient<tonic_web_wasm_client::Client>, String> {
+) -> Result<agontrade_bot::bot_service_client::BotServiceClient<tonic_web_wasm_client::Client>, String> {
     let url = grpc_base_url()?;
     let options = tonic_web_wasm_client::options::FetchOptions::new()
         .credentials(tonic_web_wasm_client::options::Credentials::Include);
-    Ok(epochalquant_bot::bot_service_client::BotServiceClient::new(
+    Ok(agontrade_bot::bot_service_client::BotServiceClient::new(
         tonic_web_wasm_client::Client::new_with_options(url, options),
     ))
 }
@@ -74,7 +74,7 @@ async fn grpc_client(
 #[cfg(target_arch = "wasm32")]
 async fn frontend_grpc_client(
 ) -> Result<
-    epochalquant_frontend::frontend_service_client::FrontendServiceClient<
+    agontrade_frontend::frontend_service_client::FrontendServiceClient<
         tonic_web_wasm_client::Client,
     >,
     String,
@@ -83,16 +83,16 @@ async fn frontend_grpc_client(
     let options = tonic_web_wasm_client::options::FetchOptions::new()
         .credentials(tonic_web_wasm_client::options::Credentials::Include);
     Ok(
-        epochalquant_frontend::frontend_service_client::FrontendServiceClient::new(
+        agontrade_frontend::frontend_service_client::FrontendServiceClient::new(
             tonic_web_wasm_client::Client::new_with_options(url, options),
         ),
     )
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn list_bots() -> Result<Vec<epochalquant_bot::BotSummary>, String> {
+pub async fn list_bots() -> Result<Vec<agontrade_bot::BotSummary>, String> {
     let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(epochalquant_bot::ListBotsRequest {
+    let mut request = tonic::Request::new(agontrade_bot::ListBotsRequest {
         user_id: String::new(),
         symbol: String::new(),
         active_only: false,
@@ -105,9 +105,9 @@ pub async fn list_bots() -> Result<Vec<epochalquant_bot::BotSummary>, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn list_brokers() -> Result<Vec<epochalquant_bot::BrokerInfo>, String> {
+pub async fn list_brokers() -> Result<Vec<agontrade_bot::BrokerInfo>, String> {
     let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(epochalquant_bot::ListBrokersRequest {});
+    let mut request = tonic::Request::new(agontrade_bot::ListBrokersRequest {});
     let response = client
         .list_brokers(request)
         .await
@@ -118,10 +118,10 @@ pub async fn list_brokers() -> Result<Vec<epochalquant_bot::BrokerInfo>, String>
 #[cfg(target_arch = "wasm32")]
 pub async fn start_bot(bot_id: &str) -> Result<(), String> {
     // gRPC first; fall back to REST when the gRPC port is firewalled off
-    // (production behind Traefik returns 403 on /epochalquant.bot.BotService/*).
+    // (production behind Traefik returns 403 on /agontrade.bot.BotService/*).
     let grpc_err = match grpc_client().await {
         Ok(mut client) => {
-            let request = tonic::Request::new(epochalquant_bot::BotActionRequest {
+            let request = tonic::Request::new(agontrade_bot::BotActionRequest {
                 bot_id: bot_id.to_string(),
             });
             match client.start_bot(request).await {
@@ -158,7 +158,7 @@ async fn start_bot_rest(bot_id: &str) -> Result<(), String> {
 pub async fn stop_bot(bot_id: &str) -> Result<(), String> {
     let grpc_err = match grpc_client().await {
         Ok(mut client) => {
-            let request = tonic::Request::new(epochalquant_bot::BotActionRequest {
+            let request = tonic::Request::new(agontrade_bot::BotActionRequest {
                 bot_id: bot_id.to_string(),
             });
             match client.stop_bot(request).await {
@@ -206,9 +206,9 @@ pub async fn delete_bot(bot_id: &str) -> Result<(), String> {
 #[cfg(target_arch = "wasm32")]
 pub async fn stream_bot_events(
     bot_id: &str,
-) -> Result<tonic::codec::Streaming<epochalquant_bot::BotStreamEvent>, String> {
+) -> Result<tonic::codec::Streaming<agontrade_bot::BotStreamEvent>, String> {
     let mut client = grpc_client().await?;
-    let request = tonic::Request::new(epochalquant_bot::BotStreamRequest {
+    let request = tonic::Request::new(agontrade_bot::BotStreamRequest {
         bot_id: bot_id.to_string(),
         include_welcome: true,
     });
@@ -221,9 +221,9 @@ pub async fn stream_bot_events(
 
 #[cfg(target_arch = "wasm32")]
 pub async fn get_dashboard_snapshot(
-) -> Result<epochalquant_bot::DashboardSnapshotResponse, String> {
+) -> Result<agontrade_bot::DashboardSnapshotResponse, String> {
     let mut client = grpc_client().await?;
-    let request = tonic::Request::new(epochalquant_bot::DashboardSnapshotRequest {});
+    let request = tonic::Request::new(agontrade_bot::DashboardSnapshotRequest {});
     let response = client
         .get_dashboard_snapshot(request)
         .await
@@ -237,7 +237,7 @@ pub async fn proxy_request(
     path: &str,
     body: Option<Vec<u8>>,
     headers: Vec<(String, String)>,
-) -> Result<epochalquant_frontend::ProxyResponse, String> {
+) -> Result<agontrade_frontend::ProxyResponse, String> {
     let window = web_sys::window().ok_or("No window")?;
     let mut last_error = String::new();
     let urls = candidate_proxy_urls(path);
@@ -310,7 +310,7 @@ pub async fn proxy_request(
             continue;
         }
 
-        return Ok(epochalquant_frontend::ProxyResponse {
+        return Ok(agontrade_frontend::ProxyResponse {
             status: status.into(),
             body: bytes,
             content_type,
@@ -334,7 +334,7 @@ fn candidate_proxy_urls(path: &str) -> Vec<String> {
     let mut urls = vec![normalized.clone()];
 
     if let Some(window) = web_sys::window() {
-        if let Ok(value) = js_sys::Reflect::get(&window, &JsValue::from_str("EPOCHALQUANT_API_BASE"))
+        if let Ok(value) = js_sys::Reflect::get(&window, &JsValue::from_str("AGONTRADE_API_BASE"))
         {
             if let Some(base) = value.as_string() {
                 let candidate = format!("{}{}", base.trim_end_matches('/'), normalized);

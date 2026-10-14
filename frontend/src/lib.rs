@@ -11,7 +11,7 @@ pub mod utils;
 pub use app::{App, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS};
 
 // The single canonical web boot: load the active language's translations, then launch the
-// Dioxus app into `#eq-client-root`. Shared by BOTH build shapes so neither can skip the
+// Dioxus app into `#agon-client-root`. Shared by BOTH build shapes so neither can skip the
 // language load:
 //   - wasm-pack monolith: driven by the `#[wasm_bindgen(start)]` shim below (the cdylib has no
 //     `fn main`).
@@ -29,7 +29,7 @@ pub async fn boot_web_app() {
     load_active_language_from_path().await;
     let cfg = dioxus_web::Config::new()
         .history(std::rc::Rc::new(dioxus_web::WebHistory::default()))
-        .rootname("eq-client-root");
+        .rootname("agon-client-root");
     mark_wasm_booted();
     dioxus_web::launch::launch_cfg(App, cfg);
 }
@@ -58,7 +58,7 @@ fn mark_wasm_booted() {
 
 // wasm-pack builds the cdylib from this crate; the binary `main` in `main.rs` is not included in
 // that output. Without an exported start function the browser instantiates the module but never
-// launches the Dioxus app, so `#eq-client-root` stays empty and every button in the SSR tree
+// launches the Dioxus app, so `#agon-client-root` stays empty and every button in the SSR tree
 // appears dead. This start shim is the real web entry point for the monolith build.
 //
 // Gated `not(feature = "wasm-split")`: the dx split build compiles the binary `main()` (which
@@ -101,11 +101,11 @@ pub async fn load_language_if_needed(lang: i18n::Language) {
     }
 }
 
-/// Reads the `eq-asset-version` meta tag the SSG bakes into every page (it changes each deploy).
+/// Reads the `agon-asset-version` meta tag the SSG bakes into every page (it changes each deploy).
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 fn asset_version() -> Option<String> {
     let doc = web_sys::window()?.document()?;
-    let el = doc.query_selector("meta[name=\"eq-asset-version\"]").ok()??;
+    let el = doc.query_selector("meta[name=\"agon-asset-version\"]").ok()??;
     el.get_attribute("content").filter(|s| !s.is_empty())
 }
 

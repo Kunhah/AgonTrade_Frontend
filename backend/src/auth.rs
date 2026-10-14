@@ -233,7 +233,7 @@ enum TokenUse {
 }
 
 /// Subscription tiers, numbered to match the canonical scheme in the bot
-/// backend (`EpochalQuant_Bot/src/security/auth.rs::UserTier`) and the tier
+/// backend (`AgonTrade_Bot/src/security/auth.rs::UserTier`) and the tier
 /// integers the payment writers persist to `users.tier`
 /// (`stripe_payment::get_tier_price`, `crypto_payment::tier_number_from_key`).
 ///
@@ -3567,7 +3567,7 @@ fn generate_totp_secret() -> String {
 }
 
 fn build_totp_otpauth_url(email: &str, username: &str, secret: &str) -> String {
-    let issuer = "EpochalQuant";
+    let issuer = "Agon Trade";
     let account = if email.trim().is_empty() {
         username.trim()
     } else {
@@ -3861,7 +3861,7 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
     // `blofin_uid` is UNIQUE — the dedupe key is the BloFin ACCOUNT, not our
     // user. Keying only on user_id would let one BloFin key mint a free month
     // from every throwaway signup. `user_id` is the PK, so one redemption per
-    // EpochalQuant account too.
+    // Agon Trade account too.
     //
     // `applied_at` NULL = the month is BANKED, not yet granted: the user already
     // had an entitlement we can't extend (card autopay owns its own renewal, or

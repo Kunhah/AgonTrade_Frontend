@@ -112,7 +112,7 @@ impl AsaasService {
             "value": value,
             "cycle": cycle,
             "nextDueDate": next_due_date,
-            "description": format!("EpochalQuant — {tier_name} ({billing_period})"),
+            "description": format!("Agon Trade — {tier_name} ({billing_period})"),
             "externalReference": external_reference,
         });
 

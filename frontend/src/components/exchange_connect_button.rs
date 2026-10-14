@@ -114,7 +114,7 @@ pub fn ExchangeConnectButton(language: Language, broker_slug: String) -> Element
             }
         },
         LoadState::Error(err) => rsx! {
-            div { class: "eq-form-error", style: "margin-top: 0.6rem; font-size: 0.85rem;",
+            div { class: "agon-form-error", style: "margin-top: 0.6rem; font-size: 0.85rem;",
                 { format!("{} {err}", t(language, "dashboard.brokers.connect.error")) }
             }
         },
@@ -199,7 +199,7 @@ fn render_checklist(language: Language, guide: &ConnectionGuide) -> Element {
     let notes = guide.notes.clone();
 
     rsx! {
-        div { class: "eq-panel eq-panel--tight",
+        div { class: "agon-panel agon-panel--tight",
             style: "padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.83rem;",
             div {
                 strong { { t(language, "dashboard.brokers.connect.suggested_label") } ": " }

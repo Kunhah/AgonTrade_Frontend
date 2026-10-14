@@ -6,7 +6,7 @@
 //! selectable, deployments default to paper (simulation) mode, and the copy is
 //! explicit that this is risk-managed tooling, not a returns promise.
 //!
-//! Backend: /api/funds/* (see EpochalQuant_Bot/src/api/funds.rs).
+//! Backend: /api/funds/* (see AgonTrade_Bot/src/api/funds.rs).
 
 #![allow(non_snake_case)]
 
@@ -210,7 +210,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
     }
 
     // ── Access gate (Fund tier 5 + Enterprise tier 6+ only) ────────────────
-    // Mirrors the backend require_fund_tier guard in EpochalQuant_Bot. We render
+    // Mirrors the backend require_fund_tier guard in AgonTrade_Bot. We render
     // the gate (not the console) until the tier check resolves so the management
     // tooling never flashes for ineligible users.
     let tier = me.read().as_ref().map(|u| u.tier);

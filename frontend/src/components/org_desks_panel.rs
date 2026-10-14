@@ -603,7 +603,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 1rem;",
             div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;",
                 h3 { style: "margin: 0;", { t(language, "desks.title") } }
@@ -624,7 +624,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                     }
                 }
             }
-            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
+            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
                 { t(language, "desks.help") }
             }
 
@@ -670,27 +670,27 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                 }
             }
             if let Some(err) = create_error.read().clone() {
-                div { class: "eq-form-error", style: "font-size: 0.85rem;", "{err}" }
+                div { class: "agon-form-error", style: "font-size: 0.85rem;", "{err}" }
             }
             if let Some(msg) = action_message.read().clone() {
-                div { style: "font-size: 0.85rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                div { style: "font-size: 0.85rem; color: var(--agon-mint, #9ef8c7);", "{msg}" }
             }
             if let Some(err) = action_error.read().clone() {
-                div { class: "eq-form-error", "{err}" }
+                div { class: "agon-form-error", "{err}" }
             }
 
             // -- Listing
             match desks.read().clone() {
                 LoadState::Idle | LoadState::Loading => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "desks.loading") }
                     }
                 },
                 LoadState::Error(message) => rsx! {
-                    div { class: "eq-form-error", "{message}" }
+                    div { class: "agon-form-error", "{message}" }
                 },
                 LoadState::Loaded(list) if list.is_empty() => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "desks.empty") }
                     }
                 },
@@ -732,12 +732,12 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                 let risk_save = save_risk.clone();
                                 rsx! {
                                     div { key: "{desk_id}",
-                                        style: "padding: 0.7rem 0.9rem; border: 1px solid var(--eq-line, rgba(255,255,255,0.08)); border-radius: 8px; display: flex; flex-direction: column; gap: 0.4rem;",
+                                        style: "padding: 0.7rem 0.9rem; border: 1px solid var(--agon-line, rgba(255,255,255,0.08)); border-radius: 8px; display: flex; flex-direction: column; gap: 0.4rem;",
                                         div { style: "display: flex; justify-content: space-between; gap: 0.6rem; align-items: baseline;",
                                             div { style: "display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;",
                                                 strong { "{desk.name}" }
                                                 if let Some(desc) = description_label.clone() {
-                                                    span { style: "font-size: 0.82rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                                                    span { style: "font-size: 0.82rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                                                         "{desc}"
                                                     }
                                                 }
@@ -789,12 +789,12 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                         if let Some(state) = bots_for_desk {
                                             match state {
                                                 BotsState::Loading => rsx! {
-                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                                         { t(language, "desks.bots_loading") }
                                                     }
                                                 },
                                                 BotsState::Error(message) => rsx! {
-                                                    div { class: "eq-form-error", style: "font-size: 0.78rem;", "{message}" }
+                                                    div { class: "agon-form-error", style: "font-size: 0.78rem;", "{message}" }
                                                 },
                                                 BotsState::Loaded(bots) => {
                                                     let id_for_inputs = id_for_toggle.clone();
@@ -804,7 +804,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                     rsx! {
                                                         div { style: "display: flex; flex-direction: column; gap: 0.35rem; padding-top: 0.3rem;",
                                                             if bots.is_empty() {
-                                                                span { style: "font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                                                span { style: "font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                                                     { t(language, "desks.bots_empty") }
                                                                 }
                                                             } else {
@@ -819,7 +819,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                                             div { key: "{bkey}",
                                                                                 style: "display: flex; justify-content: space-between; gap: 0.6rem; align-items: center; font-size: 0.82rem;",
                                                                                 code { style: "font-family: monospace; word-break: break-all;", "{b.bot_id}" }
-                                                                                span { style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55)); white-space: nowrap;",
+                                                                                span { style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55)); white-space: nowrap;",
                                                                                     "{assigned_at}"
                                                                                 }
                                                                                 button {
@@ -900,7 +900,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                                 }
                                                             }
                                                             if let Some(err) = bot_input.error.clone() {
-                                                                div { class: "eq-form-error", style: "font-size: 0.78rem;", "{err}" }
+                                                                div { class: "agon-form-error", style: "font-size: 0.78rem;", "{err}" }
                                                             }
                                                         }
                                                     }
@@ -912,12 +912,12 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                         if let Some(rstate) = risk_for_desk {
                                             match rstate {
                                                 RiskState::Loading => rsx! {
-                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                                    p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                                         { t(language, "desks.risk_loading") }
                                                     }
                                                 },
                                                 RiskState::Error(message) => rsx! {
-                                                    div { class: "eq-form-error", style: "font-size: 0.78rem;", "{message}" }
+                                                    div { class: "agon-form-error", style: "font-size: 0.78rem;", "{message}" }
                                                 },
                                                 RiskState::Loaded { fields, message, error } => {
                                                     let f = fields.clone();
@@ -1052,7 +1052,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                                     });
                                                                 },
                                                             }
-                                                            span { style: "font-size: 0.72rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                                            span { style: "font-size: 0.72rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                                                 { t(language, "desks.risk.allowed_margin_types_help") }
                                                             }
                                                         }
@@ -1093,11 +1093,11 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                                 { t(language, "desks.risk.save") }
                                                             }
                                                             if let Some(msg) = message.clone() {
-                                                                span { style: "font-size: 0.78rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                                                                span { style: "font-size: 0.78rem; color: var(--agon-mint, #9ef8c7);", "{msg}" }
                                                             }
                                                         }
                                                         if let Some(err) = error.clone() {
-                                                            div { class: "eq-form-error", style: "font-size: 0.78rem;", "{err}" }
+                                                            div { class: "agon-form-error", style: "font-size: 0.78rem;", "{err}" }
                                                         }
                                                     }
                                                 }

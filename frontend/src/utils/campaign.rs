@@ -15,10 +15,10 @@
 
 /// `localStorage` key holding this browser's opaque visitor id.
 #[cfg(target_arch = "wasm32")]
-const VISITOR_KEY: &str = "eq_vid";
+const VISITOR_KEY: &str = "agon_vid";
 /// `sessionStorage` key prefix marking a landing already reported this session.
 #[cfg(target_arch = "wasm32")]
-const REPORTED_PREFIX: &str = "eq_landed:";
+const REPORTED_PREFIX: &str = "agon_landed:";
 
 /// Report a campaign landing for the current page, if this page view belongs to
 /// a tracked link. Safe to call on every mount: it resolves the code, drops out
@@ -63,12 +63,12 @@ pub fn report_landing() {}
 
 /// The tracked-link code for this page view. The `eqref` query parameter is the
 /// authority — it is attached by the redirect itself, so it identifies *this*
-/// arrival. The `eq_ref` cookie is the fallback for in-app navigation after the
+/// arrival. The `agon_ref` cookie is the fallback for in-app navigation after the
 /// first hop, where the parameter has been dropped from the URL but the visitor
 /// is still on the campaign we attributed them to.
 #[cfg(target_arch = "wasm32")]
 fn campaign_code() -> Option<String> {
-    let raw = query_param("eqref").or_else(|| crate::utils::http::get_cookie("eq_ref"))?;
+    let raw = query_param("eqref").or_else(|| crate::utils::http::get_cookie("agon_ref"))?;
     let code: String = raw
         .chars()
         .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))

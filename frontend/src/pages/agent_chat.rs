@@ -15,7 +15,7 @@ fn agent_chat_text(lang: Language, key: &'static str) -> &'static str {
     match lang {
         Language::EnUs => match key {
             "hero.eyebrow" => "AI assistant",
-            "hero.title" => "Epochal Agent",
+            "hero.title" => "Agon Agent",
             "hero.copy" => "Ask platform questions, troubleshoot bot setup, and get educational strategy guidance without leaving the workspace.",
             "badge.support" => "Platform support",
             "badge.education" => "Strategy education",
@@ -25,11 +25,11 @@ fn agent_chat_text(lang: Language, key: &'static str) -> &'static str {
             "chat.you" => "You",
             "chat.try" => "Try asking",
             "chat.example" => "How should I combine RSI and MACD in a bot?",
-            "chat.thinking" => "Epochal is thinking...",
+            "chat.thinking" => "Agon is thinking...",
             "chat.placeholder" => "Type your message...",
             "chat.sending" => "Sending",
             "chat.send" => "Send",
-            "chat.unreachable" => "I could not reach the EpochalQuant agent. Try again in a moment.",
+            "chat.unreachable" => "I could not reach the Agon Trade agent. Try again in a moment.",
             "chat.web_only" => "Agent chat is available in the web build.",
             "prompts.title" => "Good prompts",
             "prompts.setup_label" => "Setup",
@@ -42,7 +42,7 @@ fn agent_chat_text(lang: Language, key: &'static str) -> &'static str {
         },
         Language::PtBr => match key {
             "hero.eyebrow" => "Assistente de IA",
-            "hero.title" => "Epochal Agent",
+            "hero.title" => "Agon Agent",
             "hero.copy" => "Tire duvidas sobre a plataforma, resolva a configuracao do bot e receba orientacao educativa de estrategia sem sair do espaco de trabalho.",
             "badge.support" => "Suporte da plataforma",
             "badge.education" => "Educacao em estrategia",
@@ -52,11 +52,11 @@ fn agent_chat_text(lang: Language, key: &'static str) -> &'static str {
             "chat.you" => "Voce",
             "chat.try" => "Experimente perguntar",
             "chat.example" => "Como devo combinar RSI e MACD em um bot?",
-            "chat.thinking" => "O Epochal esta pensando...",
+            "chat.thinking" => "O Agon esta pensando...",
             "chat.placeholder" => "Digite sua mensagem...",
             "chat.sending" => "Enviando",
             "chat.send" => "Enviar",
-            "chat.unreachable" => "Nao consegui acessar o agente da EpochalQuant. Tente novamente em instantes.",
+            "chat.unreachable" => "Nao consegui acessar o agente da Agon Trade. Tente novamente em instantes.",
             "chat.web_only" => "O chat do agente esta disponivel na versao web.",
             "prompts.title" => "Bons prompts",
             "prompts.setup_label" => "Configuracao",
@@ -69,7 +69,7 @@ fn agent_chat_text(lang: Language, key: &'static str) -> &'static str {
         },
         Language::Es => match key {
             "hero.eyebrow" => "Asistente de IA",
-            "hero.title" => "Epochal Agent",
+            "hero.title" => "Agon Agent",
             "hero.copy" => "Haz preguntas sobre la plataforma, resuelve la configuracion del bot y recibe orientacion educativa de estrategia sin salir del espacio de trabajo.",
             "badge.support" => "Soporte de la plataforma",
             "badge.education" => "Educacion en estrategia",
@@ -79,11 +79,11 @@ fn agent_chat_text(lang: Language, key: &'static str) -> &'static str {
             "chat.you" => "Tu",
             "chat.try" => "Prueba preguntar",
             "chat.example" => "Como deberia combinar RSI y MACD en un bot?",
-            "chat.thinking" => "Epochal esta pensando...",
+            "chat.thinking" => "Agon esta pensando...",
             "chat.placeholder" => "Escribe tu mensaje...",
             "chat.sending" => "Enviando",
             "chat.send" => "Enviar",
-            "chat.unreachable" => "No pude conectar con el agente de EpochalQuant. Intentalo de nuevo en un momento.",
+            "chat.unreachable" => "No pude conectar con el agente de Agon Trade. Intentalo de nuevo en un momento.",
             "chat.web_only" => "El chat del agente esta disponible en la version web.",
             "prompts.title" => "Buenos prompts",
             "prompts.setup_label" => "Configuracion",
@@ -223,7 +223,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                         }
                                         div {
                                             style: "justify-self: start; max-width: 88%; padding: 0.85rem 1rem; border-radius: 8px; background: rgba(148, 163, 184, 0.10); color: var(--text-light); border: 1px solid rgba(148, 163, 184, 0.16); white-space: pre-wrap;",
-                                            strong { style: "display: block; color: var(--text-muted); font-size: 0.78rem; margin-bottom: 0.25rem;", "Epochal" }
+                                            strong { style: "display: block; color: var(--text-muted); font-size: 0.78rem; margin-bottom: 0.25rem;", "Agon" }
                                             span { "{turn.ai}" }
                                         }
                                     }

@@ -83,7 +83,7 @@ pub fn OrgCapsPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 0.85rem;",
             div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;",
                 h3 { style: "margin: 0;", { t(language, "caps.title") } }
@@ -94,27 +94,27 @@ pub fn OrgCapsPanel(lang: Language, org_id: String) -> Element {
                     { t(language, "caps.reload") }
                 }
             }
-            p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
+            p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65)); font-size: 0.9rem;",
                 { t(language, "caps.help") }
             }
             match state.read().clone() {
                 LoadState::Idle | LoadState::Loading => rsx! {
-                    p { style: "margin: 0; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                    p { style: "margin: 0; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                         { t(language, "caps.loading") }
                     }
                 },
                 LoadState::Error(message) => rsx! {
-                    div { class: "eq-form-error", "{message}" }
+                    div { class: "agon-form-error", "{message}" }
                 },
                 LoadState::Loaded(status) => {
                     let (in_use, cap_display, pct, near_limit) = format_cap(&status, language);
                     rsx! {
                         div { style: "display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.7rem; font-size: 0.9rem;",
-                            span { style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                            span { style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                                 { t(language, "caps.in_use") }
                             }
                             strong { "{in_use}" }
-                            span { style: "color: var(--eq-muted-ink, rgba(244, 241, 234, 0.65));",
+                            span { style: "color: var(--agon-muted-ink, rgba(244, 241, 234, 0.65));",
                                 { t(language, "caps.ceiling") }
                             }
                             strong { "{cap_display}" }
@@ -134,12 +134,12 @@ pub fn OrgCapsPanel(lang: Language, org_id: String) -> Element {
                                         ),
                                     }
                                 }
-                                span { style: "font-size: 0.8rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                                span { style: "font-size: 0.8rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                                     "{p}%"
                                 }
                             }
                         }
-                        p { style: "margin: 0; font-size: 0.78rem; color: var(--eq-muted-ink, rgba(244, 241, 234, 0.55));",
+                        p { style: "margin: 0; font-size: 0.78rem; color: var(--agon-muted-ink, rgba(244, 241, 234, 0.55));",
                             { t(language, "caps.write_note") }
                         }
                     }

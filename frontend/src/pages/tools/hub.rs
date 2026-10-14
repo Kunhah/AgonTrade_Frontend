@@ -34,14 +34,14 @@ pub fn ToolsHubPage(lang: Language) -> Element {
         div { class: "tools-page gradient-bg",
             section { class: "tools-hero",
                 div { class: "container",
-                    p { class: "eq-kicker", { tools_text(lang, "hub.eyebrow") } }
+                    p { class: "agon-kicker", { tools_text(lang, "hub.eyebrow") } }
                     h1 { class: "tools-title", { tools_text(lang, "hub.title") } }
                     p { class: "tools-subtitle", { tools_text(lang, "hub.subtitle") } }
                 }
             }
             section { class: "container tools-grid",
                 for card in TOOL_CARDS.iter() {
-                    Link { class: "tool-card eq-panel", to: route_for(card.id, lang),
+                    Link { class: "tool-card agon-panel", to: route_for(card.id, lang),
                         div { class: "tool-card-head",
                             i { class: "fas {card.icon} tool-card-icon" }
                             QuotaBadge { lang, quota: quota_for(card.id) }

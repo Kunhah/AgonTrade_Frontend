@@ -162,7 +162,7 @@ impl NowPaymentsService {
             "price_amount": price_amount,
             "price_currency": price_currency,
             "order_id": order_id,
-            "order_description": format!("EpochalQuant — {tier_name} ({billing_period})"),
+            "order_description": format!("Agon Trade — {tier_name} ({billing_period})"),
             "ipn_callback_url": format!("{}/api/payment/webhook/nowpayments", self.app_base_url),
             "success_url": format!("{}/payment/success", self.app_base_url),
             "cancel_url": format!("{}/payment/cancel", self.app_base_url),

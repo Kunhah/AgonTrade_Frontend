@@ -15,19 +15,19 @@
 
 -- 1. A dedicated least-privilege role the API connects as.
 --    (If you already have a non-owner app role, skip CREATE and reuse it.)
--- CREATE ROLE eq_app LOGIN PASSWORD 'CHANGE_ME_USE_SECRET_STORE';
+-- CREATE ROLE agon_app LOGIN PASSWORD 'CHANGE_ME_USE_SECRET_STORE';
 
 -- 2. Normal read/write everywhere the app needs it. Adjust to your grant model;
 --    the point is: do NOT grant UPDATE/DELETE on audit_log below.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO eq_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO eq_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO agon_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO agon_app;
 
 -- 3. Lock down audit_log specifically: append + read only. No UPDATE, no DELETE,
 --    no TRUNCATE. This is the enforcement the in-app trigger can only approximate
 --    when the app runs as owner.
-REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM eq_app;
-GRANT SELECT, INSERT ON audit_log TO eq_app;
-GRANT USAGE, SELECT ON SEQUENCE audit_log_id_seq TO eq_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM agon_app;
+GRANT SELECT, INSERT ON audit_log TO agon_app;
+GRANT USAGE, SELECT ON SEQUENCE audit_log_id_seq TO agon_app;
 
 -- 4. Retention pruning (when a legally-ratified retention period exists) must be
 --    done by a SEPARATE privileged, audited maintenance job — NOT the app role.

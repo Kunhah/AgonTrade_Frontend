@@ -437,7 +437,7 @@ pub fn JournalAnalyzerToolPage(lang: Language) -> Element {
         div { class: "tools-page gradient-bg",
             section { class: "tool-hero",
                 div { class: "container",
-                    p { class: "eq-kicker", { tools_text(lang, "shell.private") } }
+                    p { class: "agon-kicker", { tools_text(lang, "shell.private") } }
                     h1 { class: "tools-title", { journal_text(lang, "title") } }
                     p { class: "tools-subtitle", { journal_text(lang, "subtitle") } }
                     QuotaBadge { lang, quota: quota.read().clone() }
@@ -447,7 +447,7 @@ pub fn JournalAnalyzerToolPage(lang: Language) -> Element {
                 if is_walled {
                     AccountWall { lang }
                 } else {
-                    div { class: "tool-form eq-panel",
+                    div { class: "tool-form agon-panel",
                         label { class: "form-label", { journal_text(lang, "pick") } }
                         input {
                             class: "form-input",
@@ -465,7 +465,7 @@ pub fn JournalAnalyzerToolPage(lang: Language) -> Element {
                     }
 
                     if let Some(report) = report {
-                        div { class: "tool-results eq-panel",
+                        div { class: "tool-results agon-panel",
                             StatRow { label: journal_text(lang, "out.trades"), value: report.trades.to_string(), emphasis: false }
                             StatRow { label: journal_text(lang, "out.net"), value: number(report.net), emphasis: true }
                             StatRow { label: journal_text(lang, "out.win_rate"), value: format!("{}%", number(report.win_rate)), emphasis: false }

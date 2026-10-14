@@ -6,12 +6,12 @@ use reqwest::Client;
 use tonic::metadata::MetadataValue;
 use tonic::{Request, Response, Status};
 
-pub mod epochalquant_frontend {
-    tonic::include_proto!("epochalquant.frontend");
+pub mod agontrade_frontend {
+    tonic::include_proto!("agontrade.frontend");
 }
 
-use epochalquant_frontend::frontend_service_server::{FrontendService, FrontendServiceServer};
-use epochalquant_frontend::{ProxyRequest, ProxyResponse};
+use agontrade_frontend::frontend_service_server::{FrontendService, FrontendServiceServer};
+use agontrade_frontend::{ProxyRequest, ProxyResponse};
 
 #[derive(Clone)]
 pub struct FrontendGrpcService {

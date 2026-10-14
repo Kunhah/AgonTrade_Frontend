@@ -474,7 +474,7 @@ fn map_fastspring_event(event_type: &str, data: &Value) -> BillingEvent {
                 email,
                 tier_number,
                 tier_name: tag(data, "tier_name")
-                    .unwrap_or_else(|| "EpochalQuant Plan".to_string()),
+                    .unwrap_or_else(|| "Agon Trade Plan".to_string()),
                 tier_label: tag(data, "tier_name").unwrap_or_else(|| "Unknown".to_string()),
                 billing_period,
                 amount_total_cents: stored_amount_cents,

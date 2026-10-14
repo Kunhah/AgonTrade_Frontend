@@ -1,7 +1,7 @@
 //! EVM dashboard page.
 //!
 //! Sibling to `solana_dashboard.rs`. Surfaces the EVM side of
-//! EpochalQuant in one screen:
+//! Agon Trade in one screen:
 //!   * Supported chains and their IDs.
 //!   * User analytics (total swaps, volume, fees) when signed in.
 //!   * Quote form: pick chain, paste token addresses, get a route +
@@ -338,7 +338,7 @@ fn allowance_covers(have: &str, need: &str) -> bool {
     }
 }
 
-/// EpochalQuant frontend stores the latest quote + connected wallet in
+/// Agon Trade frontend stores the latest quote + connected wallet in
 /// page-local state that the QuotePanel and ActionPanel both read. We
 /// expose a tiny shared struct rather than spreading state across many
 /// `Signal<Option<_>>` fields so callers can match on "ready / missing".

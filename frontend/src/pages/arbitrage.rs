@@ -1,14 +1,14 @@
 //! Arbitrage panel.
 //!
-//! Front door to the `EpochalQuant_Arbitrage` service — a standalone Rust
+//! Front door to the `AgonTrade_Arbitrage` service — a standalone Rust
 //! container that runs cross-venue spot arbitrage, maker-rebate arbitrage, and
 //! the fused **cash-and-carry** (spot-perp funding) strategy. The browser calls
 //! `/api/arbitrage/...` same-origin; the frontend server reverse-proxies those
-//! to the container with the caller's EpochalQuant session token (see
+//! to the container with the caller's Agon Trade session token (see
 //! `backend/src/arbitrage_proxy.rs`). All data here is read live from that
 //! service's Axum API (`/api/v1/...`).
 //!
-//! Branding follows EpochalQuant's accent system (`--accent-green` and friends)
+//! Branding follows Agon Trade's accent system (`--accent-green` and friends)
 //! so white-label tenants re-skin it for free, while the layout draws on the
 //! mint/teal arbitrage design language the feature shipped with.
 
@@ -32,7 +32,7 @@ const PAGE_CSS: &str = r#"
        Recreates the standalone Arbitrage dashboard's console aesthetic — mono
        "kicker" labels, square-edged surfaces, left-accent panels, colour-coded
        status chips, a console hero with an accent rule + radial glow — on
-       EpochalQuant's green/gold branding. Green is primary (matches the source's
+       Agon Trade's green/gold branding. Green is primary (matches the source's
        green), gold is the secondary accent (our twist). Everything keys off
        --accent-green & friends so white-label tenants re-skin it for free. */
     .arb-shell {
@@ -1535,7 +1535,7 @@ fn PredictionTab(lang: Language) -> Element {
 }
 
 /// Arbitrage-tradeable centralized venues offered in the Accounts "add exchange"
-/// picker. `slug` is the snake_case broker id stored in the shared EpochalQuant
+/// picker. `slug` is the snake_case broker id stored in the shared Agon Trade
 /// Vault — it works for the trading bot AND, via the arbitrage service's
 /// `canonical_exchange_type` normalization, for the arbitrage engine. The bool
 /// flags venues that require an API passphrase (Coinbase, OKX, KuCoin, Bitget,
@@ -1610,7 +1610,7 @@ fn AccountsTab(lang: Language) -> Element {
 /// "Add an exchange" console for the Accounts tab. Connects ANY supported venue:
 ///
 ///  - **Centralized exchanges** (Binance, OKX, Bybit, …) — the user pastes API
-///    key / secret / passphrase, which we store in the shared EpochalQuant Vault
+///    key / secret / passphrase, which we store in the shared Agon Trade Vault
 ///    via `POST /api/credentials` (the same vault the trading bot uses). The
 ///    arbitrage service reads those credentials read-only and normalizes the
 ///    broker slug onto its `ExchangeType`, so the new account is immediately
@@ -1769,7 +1769,7 @@ fn AddArbitrageAccount(lang: Language, on_added: EventHandler<()>) -> Element {
     }
 }
 
-/// POST a new exchange credential to the shared EpochalQuant Vault (same-origin
+/// POST a new exchange credential to the shared Agon Trade Vault (same-origin
 /// `/api/credentials`, proxied to the bot service which encrypts + stores it).
 /// Uses the text transport (like the brokers form) so an empty 2xx body counts
 /// as success. Browser-only; on native/SSR builds this is never reached.
@@ -4689,7 +4689,7 @@ fn bps_or_dash(v: Option<f64>) -> String {
 // === Backtest tab (stub) ===
 //
 // In the standalone site the Backtest tab spawns the bot binary in replay mode
-// against recorded order-book captures. The `EpochalQuant_Arbitrage` container
+// against recorded order-book captures. The `AgonTrade_Arbitrage` container
 // exposes backtest only as a CLI run-mode (`ARB_RUN_MODE=backtest`), with no
 // HTTP endpoint yet — so this surfaces the tab and how to run a replay today,
 // rather than pretending an in-dashboard run exists.

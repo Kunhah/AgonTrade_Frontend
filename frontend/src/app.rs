@@ -194,7 +194,7 @@ body {
   color: #edf7f4;
 }
 
-#eq-cookie-banner:not(.eq-cookie-ready) {
+#agon-cookie-banner:not(.agon-cookie-ready) {
   display: none !important;
 }
 
@@ -202,10 +202,10 @@ body {
    once the client root has children. Suppress animations and transitions
    inside it so the SSR shows the final state without animating — otherwise
    the same animations would replay when the client tree mounts. */
-[data-eq-ssr-root],
-[data-eq-ssr-root] *,
-[data-eq-ssr-root] *::before,
-[data-eq-ssr-root] *::after {
+[data-agon-ssr-root],
+[data-agon-ssr-root] *,
+[data-agon-ssr-root] *::before,
+[data-agon-ssr-root] *::after {
   animation: none !important;
   transition: none !important;
 }
@@ -217,13 +217,13 @@ body {
    page twice — including two `position: fixed` navbars stacked on top of each
    other, which reads as the nav text overlapping the logo.
 
-   The `:not([data-eq-boot-failed])` guard matters: a client tree that gains a
+   The `:not([data-agon-boot-failed])` guard matters: a client tree that gains a
    child but then fails to render anything usable would otherwise hide the SSR
    shell and leave a blank page with no way back. bootstrap.js sets that
-   attribute on its failure path (and also empties #eq-client-root), so either
+   attribute on its failure path (and also empties #agon-client-root), so either
    condition alone restores the fallback. The anti-double-paint protection is
    fully retained for the healthy case. */
-body:not([data-eq-boot-failed]):has(#eq-client-root > *) [data-eq-ssr-root] {
+body:not([data-agon-boot-failed]):has(#agon-client-root > *) [data-agon-ssr-root] {
   display: none !important;
 }
 
@@ -234,11 +234,11 @@ body:not([data-eq-boot-failed]):has(#eq-client-root > *) [data-eq-ssr-root] {
    stylesheets load. Kept in sync with the inline block in frontend/index.html. */
 #mainNav {
   position: fixed;
-  /* `--eq-banner-h` is injected by the site banner while a strip is on screen.
+  /* `--agon-banner-h` is injected by the site banner while a strip is on screen.
      This MUST read the variable rather than hardcode 0: an `#id` selector beats
      the `.navbar.fixed-top` rule the banner ships, so a hardcoded `top: 0` here
      pinned the navbar over the strip and the banner was never visible. */
-  top: var(--eq-banner-h, 0px);
+  top: var(--agon-banner-h, 0px);
   right: 0;
   left: 0;
   z-index: 1030;
@@ -353,20 +353,20 @@ iframe {
   max-width: 100%;
 }
 
-#eq-cookie-banner {
+#agon-cookie-banner {
   opacity: 0;
   transform: translate3d(0, 1rem, 0);
   transition: opacity 360ms ease, transform 360ms ease;
   will-change: opacity, transform;
 }
 
-#eq-cookie-banner.eq-cookie-ready {
+#agon-cookie-banner.agon-cookie-ready {
   opacity: 1;
   transform: translate3d(0, 0, 0);
-  animation: eq-cookie-enter 360ms ease both;
+  animation: agon-cookie-enter 360ms ease both;
 }
 
-@keyframes eq-cookie-enter {
+@keyframes agon-cookie-enter {
   from {
     opacity: 0;
     transform: translate3d(0, 1rem, 0);
@@ -1493,7 +1493,7 @@ fn AppShell() -> Element {
                     }
                 }));
                 let _ = window.add_event_listener_with_callback(
-                    "eq-auth-changed",
+                    "agon-auth-changed",
                     auth_listener.as_ref().unchecked_ref(),
                 );
                 auth_listener.forget();
@@ -1531,10 +1531,10 @@ fn AppShell() -> Element {
             // every route renders 8-15 nav links plus the account menu ahead of
             // the routed content, so without this a keyboard or switch user
             // re-traverses the whole header on every single navigation.
-            // Visually off-screen until focused; styled in css/eq-system.css § 4.
+            // Visually off-screen until focused; styled in css/agon-system.css § 4.
             a {
-                class: "eq-skip-link",
-                href: "#eq-main",
+                class: "agon-skip-link",
+                href: "#agon-main",
                 { t(language, "a11y.skip_to_content") }
             }
             // White-label CSS variable patch. Rendered only when a
@@ -1564,7 +1564,7 @@ fn AppShell() -> Element {
                             }
                         } else {
                             img {
-                                src: "/images/EpochalQuantLogoV3(nobg).svg",
+                                src: "/images/agon-icon.png",
                                 alt: t(language, "brand.name"),
                                 style: "height: 1.5rem; width: auto; flex: 0 0 auto; display: inline-block; vertical-align: middle;",
                             }
@@ -1772,11 +1772,11 @@ fn AppShell() -> Element {
             // so the skip actually moves focus rather than only scrolling —
             // without it the browser jumps the viewport but leaves the caret
             // back in the header, and the next Tab returns there.
-            main { id: "eq-main", tabindex: "-1",
+            main { id: "agon-main", tabindex: "-1",
                 SuspenseBoundary {
                     fallback: |_| rsx! {
                         div {
-                            class: "eq-route-loading",
+                            class: "agon-route-loading",
                             // `role`/`aria-live` so a screen reader announces the
                             // route chunk loading instead of reading silence.
                             role: "status",

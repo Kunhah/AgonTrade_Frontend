@@ -252,6 +252,6 @@ mod tests {
         assert!(redirect_target_path("/sitemap.xml", "en-us").is_none());
         assert!(redirect_target_path("/robots.txt", "en-us").is_none());
         assert!(redirect_target_path("/favicon.ico", "en-us").is_none());
-        assert!(redirect_target_path("/epochalquant_frontend.js", "en-us").is_none());
+        assert!(redirect_target_path("/agontrade_frontend.js", "en-us").is_none());
     }
 }

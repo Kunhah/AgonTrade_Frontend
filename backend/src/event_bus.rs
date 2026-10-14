@@ -9,7 +9,7 @@ use tokio::time;
 use uuid::Uuid;
 
 pub const DEFAULT_BOT_EVENTS_STREAM: &str = "eq:events:bot";
-const DEFAULT_BOT_EVENTS_GROUP: &str = "epochalquant-notifications";
+const DEFAULT_BOT_EVENTS_GROUP: &str = "agontrade-notifications";
 
 #[derive(Debug, Error)]
 pub enum EventBusError {

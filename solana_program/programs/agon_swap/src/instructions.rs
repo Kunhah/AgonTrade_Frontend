@@ -1,4 +1,4 @@
-//! Instruction handlers for the EpochalQuant swap program.
+//! Instruction handlers for the Agon Trade swap program.
 //!
 //! The program is asset-agnostic: a deployer registers a
 //! `settlement_mint` (and optionally a Pyth USD feed for that mint) at
@@ -28,7 +28,7 @@ use anchor_lang::solana_program::{
 use anchor_spl::token::{self, Mint, Token, TokenAccount, Transfer};
 use pyth_solana_receiver_sdk::price_update::{get_feed_id_from_hex, PriceUpdateV2};
 
-use crate::error::EpochalSwapError;
+use crate::error::AgonSwapError;
 use crate::state::{presets, seeds, ProtocolConfig, RiskConfig, UserVault, RISK_ALLOWLIST_MAX};
 
 /// Hard cap on the per-settle volume fee, expressed in basis points. A volume
@@ -203,14 +203,14 @@ pub struct UpdateRiskConfig<'info> {
     #[account(
         seeds = [seeds::USER_VAULT, user.key().as_ref()],
         bump = vault.bump,
-        constraint = vault.owner == user.key() @ EpochalSwapError::UserMismatch,
+        constraint = vault.owner == user.key() @ AgonSwapError::UserMismatch,
     )]
     pub vault: Account<'info, UserVault>,
     #[account(
         mut,
         seeds = [seeds::RISK_CONFIG, vault.key().as_ref()],
         bump = risk_config.bump,
-        constraint = risk_config.vault == vault.key() @ EpochalSwapError::RiskConfigMismatch,
+        constraint = risk_config.vault == vault.key() @ AgonSwapError::RiskConfigMismatch,
     )]
     pub risk_config: Account<'info, RiskConfig>,
 }
@@ -223,7 +223,7 @@ pub fn update_risk_config(
 ) -> Result<()> {
     require!(
         allowed_mints.len() <= RISK_ALLOWLIST_MAX,
-        EpochalSwapError::AllowlistTooLarge
+        AgonSwapError::AllowlistTooLarge
     );
     let rc = &mut ctx.accounts.risk_config;
     rc.max_position_per_settle = max_position_per_settle;
@@ -250,7 +250,7 @@ pub struct Deposit<'info> {
         mut,
         seeds = [seeds::USER_VAULT, user.key().as_ref()],
         bump = vault.bump,
-        constraint = vault.owner == user.key() @ EpochalSwapError::UserMismatch,
+        constraint = vault.owner == user.key() @ AgonSwapError::UserMismatch,
     )]
     pub vault: Account<'info, UserVault>,
     pub mint: Account<'info, Mint>,
@@ -299,7 +299,7 @@ pub struct Withdraw<'info> {
         mut,
         seeds = [seeds::USER_VAULT, user.key().as_ref()],
         bump = vault.bump,
-        constraint = vault.owner == user.key() @ EpochalSwapError::UserMismatch,
+        constraint = vault.owner == user.key() @ AgonSwapError::UserMismatch,
     )]
     pub vault: Account<'info, UserVault>,
     pub mint: Account<'info, Mint>,
@@ -326,7 +326,7 @@ pub struct Withdraw<'info> {
 
 pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
     if ctx.accounts.vault_token_account.amount < amount {
-        return err!(EpochalSwapError::InsufficientVaultBalance);
+        return err!(AgonSwapError::InsufficientVaultBalance);
     }
     let vault_key = ctx.accounts.vault.key();
     let bump = ctx.bumps.vault_authority;
@@ -360,7 +360,7 @@ pub struct SwapViaJupiter<'info> {
     #[account(
         seeds = [seeds::PROTOCOL_CONFIG],
         bump = config.bump,
-        constraint = config.authority == authority.key() @ EpochalSwapError::Unauthorized,
+        constraint = config.authority == authority.key() @ AgonSwapError::Unauthorized,
     )]
     pub config: Account<'info, ProtocolConfig>,
     pub authority: Signer<'info>,
@@ -377,7 +377,7 @@ pub struct SwapViaJupiter<'info> {
     #[account(
         seeds = [seeds::RISK_CONFIG, vault.key().as_ref()],
         bump = risk_config.bump,
-        constraint = risk_config.vault == vault.key() @ EpochalSwapError::RiskConfigMismatch,
+        constraint = risk_config.vault == vault.key() @ AgonSwapError::RiskConfigMismatch,
     )]
     pub risk_config: Account<'info, RiskConfig>,
 
@@ -422,24 +422,24 @@ pub fn swap_via_jupiter(
 ) -> Result<()> {
     require!(
         ctx.accounts.jupiter_program.key() == ctx.accounts.config.jupiter_program,
-        EpochalSwapError::JupiterProgramMismatch
+        AgonSwapError::JupiterProgramMismatch
     );
     require!(
         ctx.accounts.vault_token_in.amount >= amount_in,
-        EpochalSwapError::InsufficientVaultBalance
+        AgonSwapError::InsufficientVaultBalance
     );
     let settlement_mint = ctx.accounts.config.settlement_mint;
     require!(
         ctx.accounts
             .risk_config
             .permits_mint(&ctx.accounts.mint_in.key(), &settlement_mint),
-        EpochalSwapError::MintNotAllowed
+        AgonSwapError::MintNotAllowed
     );
     require!(
         ctx.accounts
             .risk_config
             .permits_mint(&ctx.accounts.mint_out.key(), &settlement_mint),
-        EpochalSwapError::MintNotAllowed
+        AgonSwapError::MintNotAllowed
     );
 
     let balance_before = ctx.accounts.vault_token_out.amount;
@@ -457,8 +457,8 @@ pub fn swap_via_jupiter(
 
     let amount_out = balance_after
         .checked_sub(balance_before)
-        .ok_or(error!(EpochalSwapError::OutputBelowMinimum))?;
-    require!(amount_out >= min_amount_out, EpochalSwapError::OutputBelowMinimum);
+        .ok_or(error!(AgonSwapError::OutputBelowMinimum))?;
+    require!(amount_out >= min_amount_out, AgonSwapError::OutputBelowMinimum);
 
     emit!(SwapExecuted {
         vault: ctx.accounts.vault.key(),
@@ -531,11 +531,11 @@ pub fn relay_swap(
 ) -> Result<()> {
     require!(
         ctx.accounts.jupiter_program.key() == ctx.accounts.config.jupiter_program,
-        EpochalSwapError::JupiterProgramMismatch
+        AgonSwapError::JupiterProgramMismatch
     );
     require!(
         ctx.accounts.user_token_in.amount >= amount_in,
-        EpochalSwapError::InsufficientVaultBalance
+        AgonSwapError::InsufficientVaultBalance
     );
 
     let balance_before = ctx.accounts.user_token_out.amount;
@@ -563,8 +563,8 @@ pub fn relay_swap(
     let balance_after = ctx.accounts.user_token_out.amount;
     let amount_out = balance_after
         .checked_sub(balance_before)
-        .ok_or(error!(EpochalSwapError::OutputBelowMinimum))?;
-    require!(amount_out >= min_amount_out, EpochalSwapError::OutputBelowMinimum);
+        .ok_or(error!(AgonSwapError::OutputBelowMinimum))?;
+    require!(amount_out >= min_amount_out, AgonSwapError::OutputBelowMinimum);
 
     emit!(RelaySwapExecuted {
         user: ctx.accounts.user.key(),
@@ -597,7 +597,7 @@ pub struct Settle<'info> {
     #[account(
         seeds = [seeds::PROTOCOL_CONFIG],
         bump = config.bump,
-        constraint = config.authority == authority.key() @ EpochalSwapError::Unauthorized,
+        constraint = config.authority == authority.key() @ AgonSwapError::Unauthorized,
     )]
     pub config: Account<'info, ProtocolConfig>,
     pub authority: Signer<'info>,
@@ -614,7 +614,7 @@ pub struct Settle<'info> {
         mut,
         seeds = [seeds::RISK_CONFIG, vault.key().as_ref()],
         bump = risk_config.bump,
-        constraint = risk_config.vault == vault.key() @ EpochalSwapError::RiskConfigMismatch,
+        constraint = risk_config.vault == vault.key() @ AgonSwapError::RiskConfigMismatch,
     )]
     pub risk_config: Account<'info, RiskConfig>,
 
@@ -626,7 +626,7 @@ pub struct Settle<'info> {
     /// Settlement mint as configured at protocol init. Must equal
     /// `config.settlement_mint`.
     #[account(
-        constraint = settlement_mint.key() == config.settlement_mint @ EpochalSwapError::SettlementMintMismatch,
+        constraint = settlement_mint.key() == config.settlement_mint @ AgonSwapError::SettlementMintMismatch,
     )]
     pub settlement_mint: Account<'info, Mint>,
 
@@ -678,21 +678,21 @@ pub fn settle(
     fee_bps: u16,
     jupiter_swap_data: Vec<u8>,
 ) -> Result<()> {
-    require!(fee_bps <= MAX_FEE_BPS, EpochalSwapError::FeeBpsAboveCap);
+    require!(fee_bps <= MAX_FEE_BPS, AgonSwapError::FeeBpsAboveCap);
     require!(
         ctx.accounts.jupiter_program.key() == ctx.accounts.config.jupiter_program,
-        EpochalSwapError::JupiterProgramMismatch
+        AgonSwapError::JupiterProgramMismatch
     );
     require!(
         ctx.accounts.vault_token_in.amount >= amount_in,
-        EpochalSwapError::InsufficientVaultBalance
+        AgonSwapError::InsufficientVaultBalance
     );
     let settlement_mint_pk = ctx.accounts.config.settlement_mint;
     require!(
         ctx.accounts
             .risk_config
             .permits_mint(&ctx.accounts.mint_in.key(), &settlement_mint_pk),
-        EpochalSwapError::MintNotAllowed
+        AgonSwapError::MintNotAllowed
     );
 
     // Pyth read — only when the deployment configured a feed. USD-pegged
@@ -705,14 +705,14 @@ pub fn settle(
             (0, 0)
         } else {
             let feed_id = get_feed_id_from_hex(&hex_lower(&feed_id_bytes))
-                .map_err(|_| error!(EpochalSwapError::PythFeedMismatch))?;
+                .map_err(|_| error!(AgonSwapError::PythFeedMismatch))?;
             let staleness = ctx.accounts.config.settlement_pyth_max_staleness_secs as u64;
             let price = ctx
                 .accounts
                 .settlement_price_update
                 .get_price_no_older_than(&clock, staleness, &feed_id)
-                .map_err(|_| error!(EpochalSwapError::PythPriceStale))?;
-            require!(price.price > 0, EpochalSwapError::PythPriceUnavailable);
+                .map_err(|_| error!(AgonSwapError::PythPriceStale))?;
+            require!(price.price > 0, AgonSwapError::PythPriceUnavailable);
             (price.price, price.exponent)
         }
     };
@@ -732,16 +732,16 @@ pub fn settle(
 
     let settlement_received = settlement_after_swap
         .checked_sub(settlement_before)
-        .ok_or(error!(EpochalSwapError::OutputBelowMinimum))?;
+        .ok_or(error!(AgonSwapError::OutputBelowMinimum))?;
     require!(
         settlement_received >= min_amount_out_settlement,
-        EpochalSwapError::OutputBelowMinimum
+        AgonSwapError::OutputBelowMinimum
     );
 
     let max_pos = ctx.accounts.risk_config.max_position_per_settle;
     require!(
         max_pos == 0 || settlement_received <= max_pos,
-        EpochalSwapError::PositionExceedsLimit
+        AgonSwapError::PositionExceedsLimit
     );
 
     let prior_hwm = ctx.accounts.vault.high_water_mark;
@@ -760,7 +760,7 @@ pub fn settle(
             let new_consumed = rc.daily_loss_consumed.saturating_add(loss);
             require!(
                 new_consumed <= daily_cap,
-                EpochalSwapError::DailyLossLimitExceeded
+                AgonSwapError::DailyLossLimitExceeded
             );
             rc.daily_loss_consumed = new_consumed;
         }
@@ -774,7 +774,7 @@ pub fn settle(
     // lifetime accounting; it no longer gates the fee.
     let fee: u64 = (settlement_received as u128)
         .checked_mul(fee_bps as u128)
-        .ok_or(error!(EpochalSwapError::MathOverflow))?
+        .ok_or(error!(AgonSwapError::MathOverflow))?
         .checked_div(10_000u128)
         .unwrap_or(0) as u64;
 
@@ -882,7 +882,7 @@ pub struct UpdateJupiterProgram<'info> {
         mut,
         seeds = [seeds::PROTOCOL_CONFIG],
         bump = config.bump,
-        constraint = config.authority == authority.key() @ EpochalSwapError::Unauthorized,
+        constraint = config.authority == authority.key() @ AgonSwapError::Unauthorized,
     )]
     pub config: Account<'info, ProtocolConfig>,
 }

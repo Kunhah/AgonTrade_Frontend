@@ -1,5 +1,5 @@
 [application]
-name = "EpochalQuant"
+name = "AgonTrade"
 asset_dir = "../static"
 out_dir = "dist"
 # Min Android API level. 24 = Android 7.0. Matches ANDROID_API_LEVEL the
@@ -7,16 +7,16 @@ out_dir = "dist"
 android_min_sdk_version = 24
 
 [web.app]
-title = "EpochalQuant"
+title = "Agon Trade"
 
 [web.watcher]
 watch_path = ["src"]
 
 [bundle]
-identifier = "io.epochalquant.app"
-publisher = "EpochalQuant"
-short_description = "EpochalQuant client"
+identifier = "io.agontrade.app"
+publisher = "Agon Trade"
+short_description = "Agon Trade client"
 long_description = """
-EpochalQuant Dioxus client.
+Agon Trade Dioxus client.
 """
 category = "Finance"

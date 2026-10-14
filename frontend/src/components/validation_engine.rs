@@ -1,6 +1,6 @@
 //! # The Validation Engine
 //!
-//! EpochalQuant's signature visual: strategies entering as a noisy bundle of
+//! Agon Trade's signature visual: strategies entering as a noisy bundle of
 //! candidate ideas, passing through the validation gates the platform actually
 //! enforces, losing branches at each one, and leaving as a single clean signal
 //! that is allowed to trade.
@@ -123,18 +123,18 @@ pub fn ValidationEngine(lang: Language, #[props(default = false)] compact: bool)
                 defs {
                     // Survivor gradient: the one path that clears every gate
                     // brightens as it moves right, so "earned" reads visually.
-                    linearGradient { id: "eqSurvivor", x1: "0", y1: "0", x2: "1", y2: "0",
+                    linearGradient { id: "agonSurvivor", x1: "0", y1: "0", x2: "1", y2: "0",
                         stop { offset: "0%", stop_color: "#5f7d72", stop_opacity: "0.55" }
                         stop { offset: "45%", stop_color: "#3fcf9b", stop_opacity: "0.9" }
                         stop { offset: "100%", stop_color: "#8de3bb", stop_opacity: "1" }
                     }
                     // Rejected branches fade toward a muted red as they die off.
-                    linearGradient { id: "eqRejected", x1: "0", y1: "0", x2: "1", y2: "0",
+                    linearGradient { id: "agonRejected", x1: "0", y1: "0", x2: "1", y2: "0",
                         stop { offset: "0%", stop_color: "#7d8894", stop_opacity: "0.5" }
                         stop { offset: "100%", stop_color: "#ff7a7a", stop_opacity: "0.16" }
                     }
                     // Soft halo behind the live node.
-                    radialGradient { id: "eqLiveGlow",
+                    radialGradient { id: "agonLiveGlow",
                         stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.5" }
                         stop { offset: "100%", stop_color: "#3fcf9b", stop_opacity: "0" }
                     }
@@ -231,7 +231,7 @@ pub fn ValidationEngine(lang: Language, #[props(default = false)] compact: bool)
 
                     // -- LIVE: the outcome, not a gate. Haloed and brighter.
                     g { class: "validation-engine__live",
-                        circle { cx: "{STAGE_X[5]}", cy: "{MID_Y}", r: "34", fill: "url(#eqLiveGlow)" }
+                        circle { cx: "{STAGE_X[5]}", cy: "{MID_Y}", r: "34", fill: "url(#agonLiveGlow)" }
                         circle {
                             class: "validation-engine__live-ring",
                             cx: "{STAGE_X[5]}", cy: "{MID_Y}", r: "12",

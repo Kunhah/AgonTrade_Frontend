@@ -6,10 +6,10 @@ use crate::seo::{apply_seo, download_seo};
 
 /// Two separate apps, two separate APKs, two separate package IDs — installing
 /// one does not touch the other.
-const PLATFORM_APK_URL: &str = "/static/downloads/epochalquant-android-arm64.apk";
-const PLATFORM_APK_NAME: &str = "epochalquant-android-arm64.apk";
-const VISION_APK_URL: &str = "/static/downloads/epochalquant-vision-android-arm64.apk";
-const VISION_APK_NAME: &str = "epochalquant-vision-android-arm64.apk";
+const PLATFORM_APK_URL: &str = "/static/downloads/agontrade-android-arm64.apk";
+const PLATFORM_APK_NAME: &str = "agontrade-android-arm64.apk";
+const VISION_APK_URL: &str = "/static/downloads/agontrade-vision-android-arm64.apk";
+const VISION_APK_NAME: &str = "agontrade-vision-android-arm64.apk";
 
 #[component]
 pub fn DownloadPage(lang: Language) -> Element {

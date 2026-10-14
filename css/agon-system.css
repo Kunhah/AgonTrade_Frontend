@@ -1,5 +1,5 @@
 /* ================================================================================
-   EQ SYSTEM — foundation and correction layer.
+   Agon SYSTEM — foundation and correction layer.
 
    Loads LAST, after bootstrap / style / responsive / landing. That ordering is
    deliberate: this file is the only place allowed to correct the layers beneath
@@ -39,8 +39,8 @@
    1  TOKEN FOUNDATION
    --------------------------------------------------------------------------------
    Three token namespaces shipped independently before this file: the landing
-   palette (--primary-dark / --accent-green), the eq-panel set (--eq-surface-*),
-   and the pre-hydration boot palette in index.html (--eq-bg / --eq-accent). They
+   palette (--primary-dark / --accent-green), the agon-panel set (--agon-surface-*),
+   and the pre-hydration boot palette in index.html (--agon-bg / --agon-accent). They
    disagreed on the accent: #3fcf9b, #00c896 and #00b685 all claimed the same
    role, so the mint visibly shifted the moment the WASM tree replaced the boot
    shell. The aliases below make one green canonical without restyling anything.
@@ -54,85 +54,85 @@
   /* --- Type scale. 11 / 12 / 13 / 14 / 16 / 18 / 22 / 28 / 36 then fluid.
          Fine-grained at the small end because the terminal surfaces are dense;
          the ratio opens up above body size where headings need real separation. */
-  --eq-text-2xs:  0.6875rem;  /* 11px — uppercase micro-labels, the legibility floor */
-  --eq-text-xs:   0.75rem;    /* 12px — table meta, chip text */
-  --eq-text-sm:   0.8125rem;  /* 13px — secondary UI text */
-  --eq-text-md:   0.875rem;   /* 14px — dense UI body, the app default */
-  --eq-text-base: 1rem;       /* 16px — prose body */
-  --eq-text-lg:   1.125rem;   /* 18px — lead paragraphs, card titles */
-  --eq-text-xl:   1.375rem;   /* 22px — subsection headings */
-  --eq-text-2xl:  1.75rem;    /* 28px — section headings */
-  --eq-text-3xl:  2.25rem;    /* 36px — page titles */
-  --eq-text-4xl:  clamp(2.5rem, 1.6rem + 3.4vw, 3.5rem);
-  --eq-text-5xl:  clamp(3rem, 1.4rem + 6vw, 5rem);
+  --agon-text-2xs:  0.6875rem;  /* 11px — uppercase micro-labels, the legibility floor */
+  --agon-text-xs:   0.75rem;    /* 12px — table meta, chip text */
+  --agon-text-sm:   0.8125rem;  /* 13px — secondary UI text */
+  --agon-text-md:   0.875rem;   /* 14px — dense UI body, the app default */
+  --agon-text-base: 1rem;       /* 16px — prose body */
+  --agon-text-lg:   1.125rem;   /* 18px — lead paragraphs, card titles */
+  --agon-text-xl:   1.375rem;   /* 22px — subsection headings */
+  --agon-text-2xl:  1.75rem;    /* 28px — section headings */
+  --agon-text-3xl:  2.25rem;    /* 36px — page titles */
+  --agon-text-4xl:  clamp(2.5rem, 1.6rem + 3.4vw, 3.5rem);
+  --agon-text-5xl:  clamp(3rem, 1.4rem + 6vw, 5rem);
 
   /* Line heights travel with the size: display type tightens, body opens up. */
-  --eq-leading-display: 1.08;
-  --eq-leading-heading: 1.2;
-  --eq-leading-body: 1.6;
-  --eq-leading-ui: 1.4;
+  --agon-leading-display: 1.08;
+  --agon-leading-heading: 1.2;
+  --agon-leading-body: 1.6;
+  --agon-leading-ui: 1.4;
 
   /* Tracking. Negative on display so large type does not read loose; positive on
      the uppercase micro-labels, which are unreadable without it. */
-  --eq-tracking-display: -0.028em;
-  --eq-tracking-heading: -0.015em;
-  --eq-tracking-body: 0;
-  --eq-tracking-label: 0.08em;
+  --agon-tracking-display: -0.028em;
+  --agon-tracking-heading: -0.015em;
+  --agon-tracking-body: 0;
+  --agon-tracking-label: 0.08em;
 
   /* Prose measure. Long-form pages (blog, guides, legal) cap here. */
-  --eq-measure: 68ch;
+  --agon-measure: 68ch;
 
   /* --- Spacing scale, 4px base. */
-  --eq-space-1:  0.25rem;
-  --eq-space-2:  0.5rem;
-  --eq-space-3:  0.75rem;
-  --eq-space-4:  1rem;
-  --eq-space-5:  1.25rem;
-  --eq-space-6:  1.5rem;
-  --eq-space-8:  2rem;
-  --eq-space-10: 2.5rem;
-  --eq-space-12: 3rem;
-  --eq-space-16: 4rem;
-  --eq-space-20: 5rem;
-  --eq-space-24: 6rem;
+  --agon-space-1:  0.25rem;
+  --agon-space-2:  0.5rem;
+  --agon-space-3:  0.75rem;
+  --agon-space-4:  1rem;
+  --agon-space-5:  1.25rem;
+  --agon-space-6:  1.5rem;
+  --agon-space-8:  2rem;
+  --agon-space-10: 2.5rem;
+  --agon-space-12: 3rem;
+  --agon-space-16: 4rem;
+  --agon-space-20: 5rem;
+  --agon-space-24: 6rem;
 
   /* --- Canonical accent. #3fcf9b is the most-used of the three and carries the
          best contrast on the dark ground (10.13:1), so it wins the role. The two
          legacy names are re-pointed at it rather than deleted: page code still
          references them by name. */
-  --eq-accent: #3fcf9b;
-  --eq-accent-strong: #8de3bb;
-  --eq-accent-ink-on: #04120c;   /* text laid on a mint fill — 13.4:1 */
+  --agon-accent: #3fcf9b;
+  --agon-accent-strong: #8de3bb;
+  --agon-accent-ink-on: #04120c;   /* text laid on a mint fill — 13.4:1 */
 
   /* --- Focus. Two layers so the ring survives on any ground: a dark separator
          hugging the element, then the mint ring outside it. On the mint buttons
          the separator is what makes the ring visible at all. */
-  --eq-focus-color: #8de3bb;
-  --eq-focus-halo: #04070c;
-  --eq-focus-width: 2px;
-  --eq-focus-offset: 2px;
+  --agon-focus-color: #8de3bb;
+  --agon-focus-halo: #04070c;
+  --agon-focus-width: 2px;
+  --agon-focus-offset: 2px;
 
   /* --- Edges. The shipped --glass-border composites to 1.20:1 against the page
          ground, so card boundaries were effectively invisible and every panel
          bled into the background. These read as edges. */
-  --eq-edge: rgba(211, 223, 236, 0.16);       /* 1.9:1 — quiet internal divisions */
-  --eq-edge-strong: rgba(211, 223, 236, 0.26); /* 2.6:1 — card and panel boundaries */
-  --eq-edge-accent: rgba(141, 227, 187, 0.34);
+  --agon-edge: rgba(211, 223, 236, 0.16);       /* 1.9:1 — quiet internal divisions */
+  --agon-edge-strong: rgba(211, 223, 236, 0.26); /* 2.6:1 — card and panel boundaries */
+  --agon-edge-accent: rgba(141, 227, 187, 0.34);
 
   /* --- Depth. Every shadow carries a real offset and a soft blur; none of them
          is a zero-offset colored halo. */
-  --eq-elev-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.20);
-  --eq-elev-2: 0 2px 4px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.28);
-  --eq-elev-3: 0 4px 8px rgba(0, 0, 0, 0.32), 0 18px 48px rgba(0, 0, 0, 0.36);
+  --agon-elev-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.20);
+  --agon-elev-2: 0 2px 4px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.28);
+  --agon-elev-3: 0 4px 8px rgba(0, 0, 0, 0.32), 0 18px 48px rgba(0, 0, 0, 0.36);
 
   /* --- Motion. One easing family. `exit` is faster than `enter` because things
          leaving should not make the user wait. */
-  --eq-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --eq-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --eq-dur-instant: 90ms;
-  --eq-dur-fast: 160ms;
-  --eq-dur-base: 240ms;
-  --eq-dur-slow: 420ms;
+  --agon-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --agon-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --agon-dur-instant: 90ms;
+  --agon-dur-fast: 160ms;
+  --agon-dur-base: 240ms;
+  --agon-dur-slow: 420ms;
 }
 
 /* ================================================================================
@@ -204,8 +204,8 @@
      shape. No box-shadow here: these elements sit on the dark ground where the
      mint reads on its own, and overwriting box-shadow would flatten the
      elevation of anything that carries one. */
-  outline: var(--eq-focus-width) solid var(--eq-focus-color) !important;
-  outline-offset: var(--eq-focus-offset) !important;
+  outline: var(--agon-focus-width) solid var(--agon-focus-color) !important;
+  outline-offset: var(--agon-focus-offset) !important;
 }
 
 /* The buttons carry the highest-specificity suppression in landing.css, so they
@@ -220,13 +220,13 @@
 .language-select:focus-visible,
 .profile-tab:focus-visible,
 .pricing-toggle:focus-visible {
-  outline: var(--eq-focus-width) solid var(--eq-focus-color) !important;
-  outline-offset: var(--eq-focus-offset) !important;
+  outline: var(--agon-focus-width) solid var(--agon-focus-color) !important;
+  outline-offset: var(--agon-focus-offset) !important;
   /* These do get the dark separator. .btn-primary-custom is filled with the same
      mint as the ring, so without a dark band between them the ring dissolves
      into the button. It also beats the unconditional `box-shadow: none
      !important` that .navbar-toggler still carries. */
-  box-shadow: 0 0 0 var(--eq-focus-offset) var(--eq-focus-halo) !important;
+  box-shadow: 0 0 0 var(--agon-focus-offset) var(--agon-focus-halo) !important;
 }
 
 /* Text fields signal focus on the field itself as well as the ring — the ring
@@ -236,7 +236,7 @@ select:focus-visible,
 textarea:focus-visible,
 .form-control:focus-visible,
 .form-input:focus-visible {
-  border-color: var(--eq-edge-accent) !important;
+  border-color: var(--agon-edge-accent) !important;
 }
 
 /* Mouse users keep the quiet original treatment: no ring on plain :focus. */
@@ -280,7 +280,7 @@ textarea:focus-visible,
    --------------------------------------------------------------------------------
    The shell renders 8–15 primary nav links plus an account menu on every route.
    Without a skip target a keyboard or switch user re-traverses all of them on
-   every single navigation. Paired with the `<main id="eq-main">` landmark and
+   every single navigation. Paired with the `<main id="agon-main">` landmark and
    the anchor added to app.rs.
 
    It is positioned rather than display:none so it stays in the tab order, and it
@@ -288,35 +288,35 @@ textarea:focus-visible,
    first thing a keyboard user ever sees of this product.
    ================================================================================ */
 
-.eq-skip-link {
+.agon-skip-link {
   position: fixed;
-  top: var(--eq-space-2);
-  left: var(--eq-space-2);
+  top: var(--agon-space-2);
+  left: var(--agon-space-2);
   z-index: 2000;
   padding: 0.7rem 1.1rem;
   border-radius: 12px;
-  border: 1px solid var(--eq-edge-accent);
+  border: 1px solid var(--agon-edge-accent);
   background: #071018;
   color: #d9f7e9;
-  font-size: var(--eq-text-md);
+  font-size: var(--agon-text-md);
   font-weight: 600;
   letter-spacing: 0.01em;
   text-decoration: none;
-  box-shadow: var(--eq-elev-3);
+  box-shadow: var(--agon-elev-3);
 
   /* Off-screen but focusable, and never a source of horizontal overflow. */
-  transform: translateY(calc(-100% - var(--eq-space-4)));
-  transition: transform var(--eq-dur-fast) var(--eq-ease-out);
+  transform: translateY(calc(-100% - var(--agon-space-4)));
+  transition: transform var(--agon-dur-fast) var(--agon-ease-out);
 }
 
-.eq-skip-link:focus,
-.eq-skip-link:focus-visible {
+.agon-skip-link:focus,
+.agon-skip-link:focus-visible {
   transform: translateY(0);
 }
 
 /* The routed region receives focus after a skip, but should not draw a ring when
    it is merely being scrolled into view. */
-#eq-main:focus {
+#agon-main:focus {
   outline: none;
 }
 
@@ -329,13 +329,13 @@ textarea:focus-visible,
    ================================================================================ */
 
 :root {
-  caret-color: var(--eq-accent);
+  caret-color: var(--agon-accent);
 }
 
 input,
 textarea,
 [contenteditable] {
-  caret-color: var(--eq-accent);
+  caret-color: var(--agon-accent);
 }
 
 /* iOS/Android paint a translucent grey block on tap. It reads as a rendering
@@ -357,10 +357,10 @@ a:not(.btn):not(.nav-link):not(.navbar-brand) {
 /* Prose lists get the accent on the marker — a one-token detail that ties body
    copy back to the palette. */
 .blog-content li::marker,
-.eq-blog-article li::marker,
+.agon-blog-article li::marker,
 .legal-content li::marker,
-.eq-prose li::marker {
-  color: var(--eq-accent);
+.agon-prose li::marker {
+  color: var(--agon-accent);
 }
 
 /* Firefox misses the -webkit-scrollbar rules landing.css ships. */
@@ -385,8 +385,8 @@ table th,
 .console-table th,
 .metric-value,
 .stat-value,
-.eq-metric,
-.eq-num,
+.agon-metric,
+.agon-num,
 [class*="-pnl"],
 [class*="-price"],
 [class*="-balance"],
@@ -433,7 +433,7 @@ samp {
 [style*="font-size:0.63"],
 [style*="font-size: 0.6rem"],
 [style*="font-size:0.6rem"] {
-  font-size: var(--eq-text-2xs) !important;
+  font-size: var(--agon-text-2xs) !important;
 }
 
 /* Rendering the six public pages at both viewports surfaced exactly one class
@@ -446,7 +446,7 @@ samp {
    scale with their viewBox rather than with the root font size, and axis labels
    at that size are the convention the reader expects in a price chart. */
 .market-mover-window {
-  font-size: var(--eq-text-2xs);
+  font-size: var(--agon-text-2xs);
 }
 
 /* ================================================================================
@@ -463,7 +463,7 @@ samp {
   [role="button"],
   .nav-link,
   .navbar-toggler,
-  a.eq-tap,
+  a.agon-tap,
   input[type="checkbox"],
   input[type="radio"],
   select {
@@ -489,7 +489,7 @@ samp {
      receives the tap. */
   .nav-actions > * + *,
   .btn-group > * + * {
-    margin-left: var(--eq-space-1);
+    margin-left: var(--agon-space-1);
   }
 }
 
@@ -506,7 +506,7 @@ samp {
    ================================================================================ */
 
 .glass-card,
-.eq-panel,
+.agon-panel,
 .feature-card,
 .pricing-card,
 .freebies-card,
@@ -515,16 +515,16 @@ samp {
 .console-table,
 .dashboard-page .card,
 .card {
-  border-color: var(--eq-edge-strong);
+  border-color: var(--agon-edge-strong);
 }
 
 /* The hover state moves the edge toward the accent rather than lighting up a
    halo, so the boundary stays the thing that reads. */
 .glass-card:hover,
-.eq-panel:hover,
+.agon-panel:hover,
 .feature-card:hover,
 .pricing-card:hover {
-  border-color: var(--eq-edge-accent);
+  border-color: var(--agon-edge-accent);
 }
 
 /* Table rules: strong enough to guide the eye across a wide row, quiet enough
@@ -533,7 +533,7 @@ table th,
 table td,
 .console-table th,
 .console-table td {
-  border-color: var(--eq-edge);
+  border-color: var(--agon-edge);
 }
 
 /* Sticky headers on long data tables — the terminal surfaces run to hundreds of
@@ -544,7 +544,7 @@ table td,
   top: 0;
   z-index: 2;
   background: #0a1119;
-  box-shadow: inset 0 -1px 0 var(--eq-edge-strong);
+  box-shadow: inset 0 -1px 0 var(--agon-edge-strong);
 }
 
 /* ================================================================================
@@ -643,17 +643,17 @@ input[type="checkbox"],
 input[type="radio"],
 progress,
 input[type="range"] {
-  accent-color: var(--eq-accent);
+  accent-color: var(--agon-accent);
 }
 
 /* Long-form reading surfaces cap their measure. Above ~75ch the eye loses the
    line return; the guides and blog posts ran full container width. */
 .blog-content p,
-.eq-blog-article p,
+.agon-blog-article p,
 .legal-content p,
-.eq-prose p,
+.agon-prose p,
 .beginner-guide-content p {
-  max-width: var(--eq-measure);
+  max-width: var(--agon-measure);
 }
 
 /* ================================================================================
@@ -679,7 +679,7 @@ input[type="range"] {
 .nav-link[aria-current="page"] {
   color: #cbf5e1 !important;
   background: rgba(63, 207, 155, 0.12);
-  box-shadow: inset 0 0 0 1px var(--eq-edge-accent);
+  box-shadow: inset 0 0 0 1px var(--agon-edge-accent);
 }
 
 /* Hover on the page you are already on should not read as "go somewhere". */
@@ -718,25 +718,25 @@ input[type="range"] {
    ================================================================================ */
 
 :root {
-  --eq-header-h: 5.5rem;
+  --agon-header-h: 5.5rem;
 }
 
 :target,
 [id]:is(h1, h2, h3, h4, h5, h6),
-[id].eq-anchor,
+[id].agon-anchor,
 section[id],
 article[id] {
-  scroll-margin-top: calc(var(--eq-header-h) + var(--eq-banner-h, 0px));
+  scroll-margin-top: calc(var(--agon-header-h) + var(--agon-banner-h, 0px));
 }
 
 /* Landing on an anchor should confirm the arrival. It fades out on its own, so
    the highlight never becomes permanent decoration. */
 @media (prefers-reduced-motion: no-preference) {
   :target {
-    animation: eq-target-arrive 1.6s var(--eq-ease-out) 1;
+    animation: agon-target-arrive 1.6s var(--agon-ease-out) 1;
   }
 
-  @keyframes eq-target-arrive {
+  @keyframes agon-target-arrive {
     from { background-color: rgba(63, 207, 155, 0.14); }
     to   { background-color: transparent; }
   }
@@ -755,15 +755,15 @@ article[id] {
 h1, h2, h3, h4,
 .hero-title,
 .section-title,
-.eq-title {
+.agon-title {
   text-wrap: balance;
-  letter-spacing: var(--eq-tracking-heading);
+  letter-spacing: var(--agon-tracking-heading);
 }
 
 h1,
 .hero-title {
-  letter-spacing: var(--eq-tracking-display);
-  line-height: var(--eq-leading-display);
+  letter-spacing: var(--agon-tracking-display);
+  line-height: var(--agon-leading-display);
 }
 
 p,
@@ -773,12 +773,12 @@ li {
 
 /* Uppercase micro-labels are unreadable at their size without tracking. Several
    ship it; this is the floor for the ones that do not. */
-.eq-kicker,
-.eq-label,
+.agon-kicker,
+.agon-label,
 .stat-label,
 .metric-label,
 [class*="__label"] {
-  letter-spacing: var(--eq-tracking-label);
+  letter-spacing: var(--agon-tracking-label);
 }
 
 /* ================================================================================
@@ -790,7 +790,7 @@ li {
    ================================================================================ */
 
 .btn-primary-custom ::selection,
-.eq-panel--accent ::selection,
+.agon-panel--accent ::selection,
 [class*="--accent"] ::selection {
   background: rgba(4, 18, 12, 0.55);
   color: #ffffff;
@@ -806,8 +806,8 @@ li {
    Breaking them at the source removes the cause.
    ================================================================================ */
 
-.eq-hash,
-.eq-address,
+.agon-hash,
+.agon-address,
 [class*="-address"],
 [class*="-hash"],
 [class*="-txid"],
@@ -818,7 +818,7 @@ code {
 
 /* Truncation needs a title or a copy control to stay recoverable; where a cell
    opts into it, make the affordance explicit. */
-.eq-truncate {
+.agon-truncate {
   display: block;
   max-width: 100%;
   overflow: hidden;
@@ -842,9 +842,9 @@ code {
    ================================================================================ */
 
 :not(pre) > code {
-  color: var(--eq-accent-ink, #cbf5e1);
+  color: var(--agon-accent-ink, #cbf5e1);
   background: rgba(255, 255, 255, 0.055);
-  border: 1px solid var(--eq-edge);
+  border: 1px solid var(--agon-edge);
   border-radius: 5px;
   padding: 0.1em 0.36em;
   font-size: 0.9em;
@@ -860,7 +860,7 @@ pre code,
 .bot-form-code code,
 .affiliate-link-preview code,
 [class$="-code"] > code {
-  color: var(--eq-accent-ink, #cbf5e1);
+  color: var(--agon-accent-ink, #cbf5e1);
   background: none;
   border: 0;
   padding: 0;
@@ -886,16 +886,16 @@ pre code,
   /* Boundaries have to be re-declared: a border whose color came from an rgba
      token is forced to the window background in this mode and disappears. */
   .glass-card,
-  .eq-panel,
+  .agon-panel,
   .feature-card,
   .pricing-card,
   .card,
   .biz-card,
   .biz-cap-card,
   .biz-compare-table,
-  .eq-blog-post-card,
-  .eq-blog-cover,
-  .eq-blog-newsletter,
+  .agon-blog-post-card,
+  .agon-blog-cover,
+  .agon-blog-newsletter,
   input,
   select,
   textarea,
@@ -930,23 +930,23 @@ pre code,
      add noise on top of the system ground. */
   .gradient-bg::before,
   .biz-hero-bg,
-  .eq-blog-shell::before,
-  .eq-blog-cover--drawn::before {
+  .agon-blog-shell::before,
+  .agon-blog-cover--drawn::before {
     display: none;
   }
 
   /* The generated covers are line work on a transparent ground, so they need a
      forced color or they vanish with the fill. */
-  .eq-blog-cover-line,
-  .eq-blog-cover-fit,
-  .eq-blog-cover-rule {
+  .agon-blog-cover-line,
+  .agon-blog-cover-fit,
+  .agon-blog-cover-rule {
     stroke: CanvasText;
   }
 
-  .eq-blog-cover-bar,
-  .eq-blog-cover-cell,
-  .eq-blog-cover-area,
-  .eq-blog-cover-mark {
+  .agon-blog-cover-bar,
+  .agon-blog-cover-cell,
+  .agon-blog-cover-area,
+  .agon-blog-cover-mark {
     fill: CanvasText;
   }
 
@@ -983,7 +983,7 @@ pre code,
   .app-root,
   .gradient-bg,
   .biz-landing,
-  .eq-blog-shell {
+  .agon-blog-shell {
     background: #ffffff !important;
     color: #101418 !important;
     print-color-adjust: economy;
@@ -1004,14 +1004,14 @@ pre code,
   /* Surfaces keep their boundary as a hairline rule — the structure is still
      information — but lose the fill. */
   .glass-card,
-  .eq-panel,
+  .agon-panel,
   .feature-card,
   .pricing-card,
   .card,
   .biz-card,
   .biz-cap-card,
-  .eq-blog-post-card,
-  .eq-blog-newsletter {
+  .agon-blog-post-card,
+  .agon-blog-newsletter {
     background: none !important;
     border: 1px solid #c3ccd4 !important;
   }
@@ -1019,18 +1019,18 @@ pre code,
   /* Product chrome, page furniture and anything asking for a click. None of it
      survives the transition to paper, and all of it costs a page. */
   .navbar,
-  .eq-skip-link,
+  .agon-skip-link,
   .footer,
-  .eq-site-banner,
-  #eq-cookie-banner,
+  .agon-site-banner,
+  #agon-cookie-banner,
   .upsell-overlay,
   .upsell-modal,
   .notification-bell,
   .language-switch,
   .nav-actions,
   .biz-cta,
-  .eq-blog-newsletter,
-  .eq-blog-related,
+  .agon-blog-newsletter,
+  .agon-blog-related,
   .agent-chat-widget,
   [class*="-widget"],
   .btn,
@@ -1041,9 +1041,9 @@ pre code,
   /* The fixed header reserves 5.5rem at the top of every page; on paper that is
      5.5rem of nothing on every sheet. */
   main,
-  #eq-main,
+  #agon-main,
   .biz-hero,
-  .eq-blog-shell,
+  .agon-blog-shell,
   .blog-content {
     padding-top: 0 !important;
     margin-top: 0 !important;
@@ -1065,7 +1065,7 @@ pre code,
   /* Serif for the running text: at print resolution it is what the eye reads
      fastest, and the screen faces were chosen for a backlit dark ground. */
   .blog-content,
-  .eq-blog-article,
+  .agon-blog-article,
   .legal-content,
   .beginner-guide-content {
     font-family: Georgia, "Times New Roman", serif;
@@ -1139,55 +1139,55 @@ pre code,
 :root {
   /* The ladder. Steps are ~3-4 L* apart, which is the smallest difference that
      still reads as a step on a dark screen at typical brightness. */
-  --eq-ground-sunk: #03060b;
-  --eq-ground-base: #05080d;
-  --eq-ground-rise-1: #090f18;
-  --eq-ground-rise-2: #0d1524;
+  --agon-ground-sunk: #03060b;
+  --agon-ground-base: #05080d;
+  --agon-ground-rise-1: #090f18;
+  --agon-ground-rise-2: #0d1524;
 
   /* The two hue breaks. Both are held to roughly the same lightness as the
      ladder steps they sit between, so they read as a change of colour and not
      as a change of level. */
-  --eq-ground-violet: #15111f;
-  --eq-ground-teal: #06171a;
+  --agon-ground-violet: #15111f;
+  --agon-ground-teal: #06171a;
 
   /* Chapter accents. One per band, used only for the top rule. */
-  --eq-chapter-neutral: rgba(211, 223, 236, 0.16);
-  --eq-chapter-mint: rgba(63, 207, 155, 0.42);
-  --eq-chapter-blue: rgba(106, 166, 255, 0.38);
-  --eq-chapter-violet: rgba(167, 139, 250, 0.40);
-  --eq-chapter-gold: rgba(208, 176, 106, 0.44);
+  --agon-chapter-neutral: rgba(211, 223, 236, 0.16);
+  --agon-chapter-mint: rgba(63, 207, 155, 0.42);
+  --agon-chapter-blue: rgba(106, 166, 255, 0.38);
+  --agon-chapter-violet: rgba(167, 139, 250, 0.40);
+  --agon-chapter-gold: rgba(208, 176, 106, 0.44);
 }
 
-/* The chapter rule. `.eq-band--tape` and `--plate` already declared a
+/* The chapter rule. `.agon-band--tape` and `--plate` already declared a
    `border-top` of their own at the same specificity; this file loads after
    landing.css, so these win, and the variants below only have to name a
    colour. */
-.eq-band {
-  border-top: 1px solid var(--eq-chapter, var(--eq-chapter-neutral));
+.agon-band {
+  border-top: 1px solid var(--agon-chapter, var(--agon-chapter-neutral));
 }
 
-.eq-band--tape {
-  --eq-chapter: var(--eq-chapter-neutral);
-  background: linear-gradient(180deg, var(--eq-ground-sunk), #05090f);
+.agon-band--tape {
+  --agon-chapter: var(--agon-chapter-neutral);
+  background: linear-gradient(180deg, var(--agon-ground-sunk), #05090f);
 }
 
-.eq-band--engine {
-  --eq-chapter: var(--eq-chapter-mint);
-  background: linear-gradient(180deg, var(--eq-ground-rise-1), #070d16);
+.agon-band--engine {
+  --agon-chapter: var(--agon-chapter-mint);
+  background: linear-gradient(180deg, var(--agon-ground-rise-1), #070d16);
 }
 
-.eq-band--rail {
-  --eq-chapter: var(--eq-chapter-blue);
-  background: var(--eq-ground-sunk);
+.agon-band--rail {
+  --agon-chapter: var(--agon-chapter-blue);
+  background: var(--agon-ground-sunk);
 }
 
-.eq-band--mesh {
-  --eq-chapter: var(--eq-chapter-mint);
-  background: linear-gradient(180deg, var(--eq-ground-rise-2), #0a1120);
+.agon-band--mesh {
+  --agon-chapter: var(--agon-chapter-mint);
+  background: linear-gradient(180deg, var(--agon-ground-rise-2), #0a1120);
 }
 
-.eq-band--vault {
-  --eq-chapter: var(--eq-chapter-blue);
+.agon-band--vault {
+  --agon-chapter: var(--agon-chapter-blue);
   background: linear-gradient(180deg, #0a1018, #070c14);
 }
 
@@ -1202,8 +1202,8 @@ pre code,
    money, a raised plateau under the plans themselves, and a fall-off to near
    black at the foot so the section has a floor. Four cheap layers, no pattern,
    and the depth comes from the light rather than from a texture. */
-.eq-band--plate {
-  --eq-chapter: var(--eq-chapter-gold);
+.agon-band--plate {
+  --agon-chapter: var(--agon-chapter-gold);
   background:
     radial-gradient(120% 38% at 16% 0%, rgba(167, 139, 250, 0.22), transparent 72%),
     radial-gradient(78% 30% at 94% 4%, rgba(208, 176, 106, 0.14), transparent 74%),
@@ -1216,7 +1216,7 @@ pre code,
    hero lattice was, and here it was also fighting the pricing table's own
    rules. What replaces it is a single broad beam from above — a spotlight on
    the plans, which is the one thing this section wants you looking at. */
-.eq-band--plate::before {
+.agon-band--plate::before {
   border-radius: inherit;
   background-image:
     linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012) 30%, transparent 62%);
@@ -1228,27 +1228,27 @@ pre code,
 
 /* The closing call to action, lit from below in the brand mint so the eye is
    pulled down into the button. */
-.eq-band--glow {
-  --eq-chapter: var(--eq-chapter-mint);
-  background: linear-gradient(180deg, #05080d 0%, var(--eq-ground-teal) 100%);
+.agon-band--glow {
+  --agon-chapter: var(--agon-chapter-mint);
+  background: linear-gradient(180deg, #05080d 0%, var(--agon-ground-teal) 100%);
 }
 
-.eq-band--quiet {
-  --eq-chapter: var(--eq-chapter-neutral);
-  background: var(--eq-ground-base);
+.agon-band--quiet {
+  --agon-chapter: var(--agon-chapter-neutral);
+  background: var(--agon-ground-base);
 }
 
 /* The business page runs its own band class. It had the same problem — a 1.6%
    white wash over the page ground — and gets the same treatment. */
 .biz-band {
-  border-top: 1px solid var(--eq-chapter-mint);
-  border-bottom: 1px solid var(--eq-chapter-neutral);
-  background: linear-gradient(180deg, var(--eq-ground-rise-1), #070c14);
+  border-top: 1px solid var(--agon-chapter-mint);
+  border-bottom: 1px solid var(--agon-chapter-neutral);
+  background: linear-gradient(180deg, var(--agon-ground-rise-1), #070c14);
 }
 
 .biz-band.biz-funds {
-  border-top-color: var(--eq-chapter-violet);
-  background: linear-gradient(180deg, var(--eq-ground-violet), #0a0913);
+  border-top-color: var(--agon-chapter-violet);
+  background: linear-gradient(180deg, var(--agon-ground-violet), #0a0913);
 }
 
 .biz-pricing {
@@ -1256,14 +1256,14 @@ pre code,
 }
 
 .biz-cta {
-  border-top: 1px solid var(--eq-chapter-mint);
-  background: linear-gradient(180deg, #05080d 0%, var(--eq-ground-teal) 100%);
+  border-top: 1px solid var(--agon-chapter-mint);
+  background: linear-gradient(180deg, #05080d 0%, var(--agon-ground-teal) 100%);
 }
 
 /* Bands sit flush against each other, so a rounded top on the pricing slab
    leaves two dark triangles against the band above it. The slab reads as its
    own surface from the tone change alone now. */
-.eq-band--plate {
+.agon-band--plate {
   margin-top: 0;
   border-radius: 0;
 }
@@ -1289,40 +1289,40 @@ pre code,
 
    The closing call to action is deliberately exempt. It is one short line and
    two buttons with nothing to scan, and centring is the right answer there. */
-.eq-section__header {
+.agon-section__header {
   margin-left: 0;
   margin-right: 0;
   text-align: left;
 }
 
-.eq-section__header .eq-lede,
-.eq-section .eq-section__header .eq-lede {
+.agon-section__header .agon-lede,
+.agon-section .agon-section__header .agon-lede {
   margin-left: 0;
   margin-right: 0;
 }
 
-.eq-index {
+.agon-index {
   justify-content: flex-start;
 }
 
-.eq-index .eq-index__rule:first-child {
+.agon-index .agon-index__rule:first-child {
   display: none;
 }
 
 /* The trailing rule now runs from the label out towards the margin, so it
    reads as a masthead rule rather than as one half of a pair of brackets. */
-.eq-index .eq-index__rule:last-child {
+.agon-index .agon-index__rule:last-child {
   flex: 1;
   max-width: 12rem;
 }
 
 /* The CTA keeps its centre. */
-.cta-section .eq-index,
-.eq-cta .eq-index {
+.cta-section .agon-index,
+.agon-cta .agon-index {
   justify-content: center;
 }
 
-.cta-section .eq-section__header,
-.eq-cta {
+.cta-section .agon-section__header,
+.agon-cta {
   text-align: center;
 }

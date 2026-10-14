@@ -124,7 +124,7 @@ pub fn NewsPage(lang: Language) -> Element {
                             if !item.body.trim().is_empty() {
                                 // Server-sanitized with ammonia on write (announcements.rs).
                                 div {
-                                    class: "eq-news-body",
+                                    class: "agon-news-body",
                                     style: "color: #cbd5e1; font-size: 0.95rem; line-height: 1.65;",
                                     dangerous_inner_html: "{item.body}",
                                 }

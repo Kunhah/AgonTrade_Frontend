@@ -1,6 +1,6 @@
 # Paddle Payment Integration Guide
 
-EpochalQuant can run card billing on **either Stripe or Paddle**, selected at
+Agon Trade can run card billing on **either Stripe or Paddle**, selected at
 startup. Both implement the same `BillingProvider` adapter
 (`backend/src/billing_provider.rs`); all downstream effects — tier provisioning,
 bot sync, business metrics, emails, affiliate commissions — are shared and

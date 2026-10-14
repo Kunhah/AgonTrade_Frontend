@@ -140,8 +140,8 @@ impl PayPalPayoutsService {
         let payload = serde_json::json!({
             "sender_batch_header": {
                 "sender_batch_id": sender_batch_id,
-                "email_subject": "You have a payout from EpochalQuant",
-                "email_message": "Your EpochalQuant partner earnings have been sent.",
+                "email_subject": "You have a payout from Agon Trade",
+                "email_message": "Your Agon Trade partner earnings have been sent.",
             },
             "items": [{
                 "recipient_type": "EMAIL",

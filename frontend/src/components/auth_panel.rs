@@ -31,7 +31,7 @@ const OAUTH_USER_PARAM: &str = "username";
 #[cfg(target_arch = "wasm32")]
 const OAUTH_ERROR_PARAM: &str = "error";
 #[cfg(target_arch = "wasm32")]
-const LOGOUT_IN_PROGRESS_STORAGE_KEY: &str = "eq_logout_in_progress";
+const LOGOUT_IN_PROGRESS_STORAGE_KEY: &str = "agon_logout_in_progress";
 
 #[cfg(target_arch = "wasm32")]
 fn bootstrap_current_user() -> Option<CurrentUserResponse> {
@@ -86,7 +86,7 @@ fn notify_auth_changed() {
     let Some(window) = web_sys::window() else {
         return;
     };
-    let Ok(event) = web_sys::Event::new("eq-auth-changed") else {
+    let Ok(event) = web_sys::Event::new("agon-auth-changed") else {
         return;
     };
     let _ = window.dispatch_event(&event);
@@ -651,7 +651,7 @@ pub fn clear_auth_storage() {
         clear_cookie("refresh_token");
         clear_cookie("access_token_public");
         clear_cookie("csrf_token");
-        clear_local_storage("epochalquant_auth_token");
+        clear_local_storage("agontrade_auth_token");
         if let Some(window) = window() {
             let _ = js_sys::Reflect::set(
                 &window,
@@ -1159,7 +1159,7 @@ fn remove_bootstrap_fallback_otp() {
         }
     }
     if let Some(form) = document.get_element_by_id("login-form") {
-        let _ = form.remove_attribute("data-eq-otp-mode");
+        let _ = form.remove_attribute("data-agon-otp-mode");
     }
 }
 

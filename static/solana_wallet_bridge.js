@@ -1,6 +1,6 @@
-// EpochalQuant Solana wallet bridge.
+// Agon Trade Solana wallet bridge.
 //
-// Exposes a tiny `window.epochalSolana` API that the wasm frontend
+// Exposes a tiny `window.agonSolana` API that the wasm frontend
 // calls into. We can't talk to Phantom directly from wasm-bindgen
 // because Phantom's `signTransaction` / `signAndSendTransaction` need
 // a real `@solana/web3.js` Transaction object, not raw bytes. This
@@ -10,9 +10,9 @@
 // initial page paint of users who never visit the Solana dashboard.
 //
 // Three exposed functions:
-//   epochalSolana.isAvailable()          → bool
-//   epochalSolana.connect()              → { pubkey } | throws
-//   epochalSolana.signAndSend(base64)    → { signature } | throws
+//   agonSolana.isAvailable()          → bool
+//   agonSolana.connect()              → { pubkey } | throws
+//   agonSolana.signAndSend(base64)    → { signature } | throws
 //
 // All async; throws plain Error objects on failure.
 
@@ -138,7 +138,7 @@
     return { signed_tx_base64: btoa(bin) };
   }
 
-  window.epochalSolana = {
+  window.agonSolana = {
     isAvailable: isAvailable,
     connect: connect,
     signAndSend: signAndSend,

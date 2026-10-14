@@ -126,7 +126,7 @@ pub async fn connect(
 ) -> Result<PgPool, sqlx::Error> {
     let connect_options = apply_ssl(
         PgConnectOptions::from_str(database_url)?
-            .application_name("epochalquant_frontend")
+            .application_name("agontrade_frontend")
             .statement_cache_capacity(1000),
     );
 
@@ -155,7 +155,7 @@ pub async fn connect(
     loop {
         attempt += 1;
         tracing::info!(
-            target = "epochalquant_backend::postgres",
+            target = "agontrade_backend::postgres",
             "postgres connect attempt {}/{} url={}",
             attempt,
             max_attempts,
@@ -168,7 +168,7 @@ pub async fn connect(
         {
             Ok(pool) => {
                 tracing::info!(
-                    target = "epochalquant_backend::postgres",
+                    target = "agontrade_backend::postgres",
                     "postgres connected on attempt {} url={}",
                     attempt,
                     masked_url
@@ -179,7 +179,7 @@ pub async fn connect(
                 let delay =
                     Duration::from_millis(base_delay_ms.saturating_mul(attempt.min(8) as u64));
                 tracing::warn!(
-                    target = "epochalquant_backend::postgres",
+                    target = "agontrade_backend::postgres",
                     "postgres connect attempt {}/{} failed (transient): {} — retrying in {:?}",
                     attempt,
                     max_attempts,
@@ -190,7 +190,7 @@ pub async fn connect(
             }
             Err(err) => {
                 tracing::error!(
-                    target = "epochalquant_backend::postgres",
+                    target = "agontrade_backend::postgres",
                     "postgres connect failed permanently after {} attempts: {} url={}",
                     attempt,
                     err,

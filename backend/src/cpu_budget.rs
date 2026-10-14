@@ -49,7 +49,7 @@ pub fn build() -> std::io::Result<tokio::runtime::Runtime> {
         .worker_threads(workers)
         .max_blocking_threads(blocking)
         .thread_keep_alive(BLOCKING_THREAD_KEEP_ALIVE)
-        .thread_name("eq-web")
+        .thread_name("agon-web")
         .enable_all()
         .build()?;
     tracing::info!(

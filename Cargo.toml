@@ -35,7 +35,7 @@ strip = "symbols"
 # nothing about the binary's size is on the critical path. The workspace default
 # stays "s" so the wasm build (which narrows further to "z" via the Dockerfile)
 # is untouched.
-[profile.release.package.epochalquant_backend]
+[profile.release.package.agontrade_backend]
 opt-level = 3
 
 [patch.crates-io]

@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-// EpochalQuant Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
+// Agon Trade Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
 use axum::http::header::HeaderName;
 use axum::middleware::Next;
 use axum::{
@@ -587,21 +587,21 @@ fn main() {
 }
 
 async fn run() {
-    println!("🚀 Starting EpochalQuant Backend Server on 0.0.0.0:5000");
+    println!("🚀 Starting Agon Trade Backend Server on 0.0.0.0:5000");
     println!(
-        "🔧 env: EPOCHALQUANT_BACKEND_URL={:?}, EPOCHALQUANT_BACKEND_GRPC_URL={:?}",
-        std::env::var("EPOCHALQUANT_BACKEND_URL").ok(),
-        std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL").ok(),
+        "🔧 env: AGONTRADE_BACKEND_URL={:?}, AGONTRADE_BACKEND_GRPC_URL={:?}",
+        std::env::var("AGONTRADE_BACKEND_URL").ok(),
+        std::env::var("AGONTRADE_BACKEND_GRPC_URL").ok(),
     );
 
     // Backend API base URL.
     // The bot HTTP API binds 0.0.0.0:5000 (PORT). 8080 was a stale default
     // that pointed at nothing; without an explicit env var the previous
     // fallback would silently fail with connection refused.
-    let backend_url = std::env::var("EPOCHALQUANT_BACKEND_URL")
+    let backend_url = std::env::var("AGONTRADE_BACKEND_URL")
         .unwrap_or_else(|_| "http://localhost:5000".to_string());
     let agent_url = Arc::new(
-        std::env::var("EPOCHALQUANT_AGENT_URL")
+        std::env::var("AGONTRADE_AGENT_URL")
             .or_else(|_| std::env::var("AGENT_URL"))
             .unwrap_or_else(|_| "http://agent:3000".to_string()),
     );
@@ -813,7 +813,7 @@ async fn run() {
         }))
         .await;
     // Every instance of this server runs the same workers against the same
-    // Postgres/Valkey, so a second deployment (the rebranded site) would send
+    // Postgres/Valkey, so a second deployment would send
     // every email, alert and digest twice and race the billing sweeps. Exactly
     // one instance per database should leave this on.
     let background_workers_enabled = std::env::var("BACKGROUND_WORKERS_ENABLED")
@@ -895,12 +895,12 @@ async fn run() {
     }
 
     // ServeDir points to the Dioxus build output folder.
-    // Local builds write to EpochalQuant_Frontend/web-dist; Docker can override via WEB_DIST_DIR.
+    // Local builds write to AgonTrade_Frontend/web-dist; Docker can override via WEB_DIST_DIR.
     let web_dist_dir = std::env::var("WEB_DIST_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist").to_string());
     let web_dist_index = format!("{}/index.html", web_dist_dir);
-    let web_dist_js = format!("{}/epochalquant_frontend.js", web_dist_dir);
-    let web_dist_wasm = format!("{}/epochalquant_frontend_bg.wasm", web_dist_dir);
+    let web_dist_js = format!("{}/agontrade_frontend.js", web_dist_dir);
+    let web_dist_wasm = format!("{}/agontrade_frontend_bg.wasm", web_dist_dir);
     let web_dist_snippets = format!("{}/snippets", web_dist_dir);
     // dx `--wasm-split` emits the content-hashed main glue/wasm + per-route chunks under
     // `web-dist/assets/`. Empty/absent in the wasm-pack monolith build (nothing references it).
@@ -1001,13 +1001,13 @@ async fn run() {
     );
     let frontend_assets = Router::new()
         .route_service(
-            "/epochalquant_frontend.js",
+            "/agontrade_frontend.js",
             ServeFile::new(&web_dist_js)
                 .precompressed_br()
                 .precompressed_gzip(),
         )
         .route_service(
-            "/epochalquant_frontend_bg.wasm",
+            "/agontrade_frontend_bg.wasm",
             ServeFile::new(&web_dist_wasm)
                 .precompressed_br()
                 .precompressed_gzip(),
@@ -1595,7 +1595,7 @@ async fn run() {
         // indicator screener. Keep this same-origin proxy so browser clients
         // never need to know the internal service address.
         .route("/api/setup-scanner/scan", post(proxy_setup_scanner_scan))
-        // Arbitrage service (EpochalQuant_Arbitrage container). Same-origin
+        // Arbitrage service (AgonTrade_Arbitrage container). Same-origin
         // reverse proxy: the dashboard's Arbitrage panel calls
         // /api/arbitrage/... and we forward to the container with the caller's
         // access token. See `arbitrage_proxy`.
@@ -2223,7 +2223,7 @@ async fn run() {
         // gRPC-Web interception MUST sit outside CompressionLayer so we
         // don't compress binary protobuf, and outside csrf_middleware
         // (which already exempts these paths anyway). It hijacks any
-        // request whose path starts with `/epochalquant.bot.` and
+        // request whose path starts with `/agontrade.bot.` and
         // forwards it to the bot's gRPC port. See proxy_grpc_web.
         .layer(middleware::from_fn(grpc_web_intercept_middleware))
         // Language redirect runs as the outermost layer so an un-prefixed
@@ -2256,7 +2256,7 @@ async fn run() {
 
     // Start server with connect info for rate limiting IP extraction
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
-    println!("✅ EpochalQuant running at http://0.0.0.0:5000");
+    println!("✅ Agon Trade running at http://0.0.0.0:5000");
 
     axum::serve(
         listener,
@@ -2271,16 +2271,16 @@ async fn run() {
 // ------------------------------
 
 // Middleware that intercepts gRPC-Web POSTs (path prefix
-// `/epochalquant.bot.`) and reverse-proxies them to the bot's gRPC port
-// (EPOCHALQUANT_BACKEND_GRPC_URL). Implemented as middleware because
+// `/agontrade.bot.`) and reverse-proxies them to the bot's gRPC port
+// (AGONTRADE_BACKEND_GRPC_URL). Implemented as middleware because
 // axum/matchit doesn't allow mixing literal text and a `{capture}`
-// within a single path segment — `/epochalquant.bot.{service}` never
+// within a single path segment — `/agontrade.bot.{service}` never
 // matches, so the request used to fall through to the static-file
 // fallback and surface as 405 Allow: GET,HEAD.
 async fn grpc_web_intercept_middleware(req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path();
     let method = req.method().clone();
-    if !path.starts_with("/epochalquant.bot.") {
+    if !path.starts_with("/agontrade.bot.") {
         tracing::trace!(
             path = %path,
             "grpc_intercept: path does not match prefix, passing through"
@@ -2333,9 +2333,9 @@ async fn proxy_grpc_web(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
-    let base = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL").unwrap_or_else(|_| {
+    let base = std::env::var("AGONTRADE_BACKEND_GRPC_URL").unwrap_or_else(|_| {
         tracing::warn!(
-            "EPOCHALQUANT_BACKEND_GRPC_URL not set; defaulting to http://localhost:5001"
+            "AGONTRADE_BACKEND_GRPC_URL not set; defaulting to http://localhost:5001"
         );
         "http://localhost:5001".to_string()
     });
@@ -2597,7 +2597,7 @@ async fn admin_trap_page_handler(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EpochalQuant Admin Console</title>
+  <title>Agon Trade Admin Console</title>
   <style>
     body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: radial-gradient(circle at 10% 20%, #15222e 0%, #0b1117 55%, #070b10 100%); color: #d6e2ea; margin: 0; }
     .wrap { max-width: 860px; margin: 4rem auto; padding: 1.5rem; border: 1px solid #2a3a45; border-radius: 14px; background: rgba(17, 26, 32, 0.92); box-shadow: 0 30px 80px rgba(0,0,0,0.45); }
@@ -2621,7 +2621,7 @@ async fn admin_trap_page_handler(
 <body>
   <div class="wrap">
     <span class="badge">Restricted Internal Surface</span>
-    <h1>EpochalQuant Administrative Console</h1>
+    <h1>Agon Trade Administrative Console</h1>
     <p class="dim">Hardware-backed authentication and operator approval are required for this environment.</p>
     <div class="grid">
       <div class="panel">
@@ -3286,7 +3286,7 @@ async fn admin_send_paypal_payout_handler(
         .paypal_email
         .clone()
         .ok_or((StatusCode::BAD_REQUEST, "Missing PayPal email".to_string()))?;
-    let note = format!("EpochalQuant {} payout", record.principal_type.as_str());
+    let note = format!("Agon Trade {} payout", record.principal_type.as_str());
     let dispatch = paypal
         .send_payout(
             &recipient,
@@ -8150,8 +8150,7 @@ async fn proxy_tier_usage(
 }
 
 // Productized APIs
-/// Embedded at compile time from `backend/agent/`, which the Docker build has
-/// already rebranded, so each brand's binary carries its own name.
+/// Embedded at compile time from `backend/agent/`.
 const AGENT_SKILL_MD: &str = include_str!("../agent/SKILL.md");
 
 async fn serve_agent_skill() -> Response {
@@ -8600,7 +8599,7 @@ async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response,
     // perform. Without this exemption the browser's gRPC-Web client — which
     // does not attach the X-CSRF-Token header — gets a 403 from this gate
     // before the request can reach the backend's BotService.
-    let is_grpc_web = path.starts_with("/epochalquant.bot.")
+    let is_grpc_web = path.starts_with("/agontrade.bot.")
         || request
             .headers()
             .get(header::CONTENT_TYPE)

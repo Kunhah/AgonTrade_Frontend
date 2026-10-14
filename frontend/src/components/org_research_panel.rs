@@ -88,7 +88,7 @@ pub fn OrgResearchPanel(lang: Language, org_id: String) -> Element {
     };
 
     rsx! {
-        section { class: "eq-panel eq-panel--tight",
+        section { class: "agon-panel agon-panel--tight",
             style: "display: flex; flex-direction: column; gap: 0.85rem;",
             h3 { style: "margin: 0;", "Team research log" }
             p { style: "color: var(--text-muted); margin: 0;",

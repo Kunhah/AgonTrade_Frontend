@@ -1,10 +1,10 @@
-use crate::websocket::{WebSocketMessage, EpochalQuantWebSocketClient};
+use crate::websocket::{WebSocketMessage, AgonTradeWebSocketClient};
 use uuid::Uuid;
 
 // WebSocket client manager for handling connections to multiple bots
 pub struct WebSocketManager {
     base_url: String,
-    connections: std::collections::HashMap<Uuid, EpochalQuantWebSocketClient>,
+    connections: std::collections::HashMap<Uuid, AgonTradeWebSocketClient>,
 }
 
 impl WebSocketManager {
@@ -16,7 +16,7 @@ impl WebSocketManager {
     }
     
     pub async fn connect_to_bot(&mut self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error>> {
-        let client = EpochalQuantWebSocketClient::new(&self.base_url, bot_id);
+        let client = AgonTradeWebSocketClient::new(&self.base_url, bot_id);
         client.connect().await?;
         self.connections.insert(bot_id, client);
         Ok(())
