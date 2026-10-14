@@ -1944,7 +1944,7 @@ impl NotificationService {
                                 "{}\n\nEvidence: {}",
                                 finding.headline, finding.evidence
                             ),
-                            action_url: Some("/en-us/scanner".to_string()),
+                            action_url: Some("/en-us/markets".to_string()),
                             metadata: json!({
                                 "kind": "market_intelligence_alert",
                                 "finding_key": finding.key,
@@ -1982,7 +1982,7 @@ impl NotificationService {
                     severity: "info".to_string(),
                     title: format!("{} market brief", title_case(&brief.kind)),
                     message: render_market_brief(brief),
-                    action_url: Some("/en-us/scanner".to_string()),
+                    action_url: Some("/en-us/markets".to_string()),
                     metadata: json!({
                         "kind": "market_intelligence_report",
                         "frequency": brief.kind,
@@ -3417,7 +3417,7 @@ mod market_subscription_tests {
             severity: "info".into(),
             title: "Daily market brief".into(),
             message: render_market_brief(&brief),
-            action_url: Some("/en-us/scanner".into()),
+            action_url: Some("/en-us/markets".into()),
             metadata: json!({}),
         };
         assert!(render_chat_message(&event).chars().count() <= 1_900);

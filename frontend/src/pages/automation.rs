@@ -151,7 +151,7 @@ pub fn AutomationPage(lang: Language) -> Element {
         // two `main` landmarks. This keeps the layout, drops the duplicate role.
         div { style: "max-width: 1000px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
             div { style: "margin-bottom: 1.5rem;",
-                span { style: "display:inline-block; padding:0.25rem 0.65rem; border:1px solid rgba(52,211,153,0.45); color:#9ef8c7; border-radius:999px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.04em;",
+                span { style: "display:inline-block; padding:0.25rem 0.65rem; border:1px solid rgba(52,211,153,0.45); color:#a6e1ff; border-radius:999px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.04em;",
                     "Automation" }
                 h1 { style: "margin:0.5rem 0 0.25rem; font-size:1.85rem;", "Automation & alerts" }
                 p { style: "margin:0; color:var(--text-muted); max-width:65ch;",
@@ -217,7 +217,7 @@ fn TrialCard() -> Element {
     rsx! {
         section { style: "margin-bottom:1.25rem; padding:1.25rem; border:1px solid rgba(52,211,153,0.35); border-radius:12px; background:rgba(52,211,153,0.06);",
             if s.active {
-                h2 { style: "margin:0 0 0.35rem; font-size:1.1rem; color:#9ef8c7;", "Your {s.trial_tier_name} trial is active" }
+                h2 { style: "margin:0 0 0.35rem; font-size:1.1rem; color:#a6e1ff;", "Your {s.trial_tier_name} trial is active" }
                 p { style: "margin:0; color:var(--text-secondary); font-size:0.9rem;",
                     if let Some(exp) = s.expires_at.as_ref() {
                         "It runs until {exp} and then downgrades to Starter automatically — no charge."
@@ -226,7 +226,7 @@ fn TrialCard() -> Element {
                     }
                 }
             } else {
-                h2 { style: "margin:0 0 0.35rem; font-size:1.1rem; color:#9ef8c7;", "Try {s.trial_tier_name} free for {s.trial_days} days" }
+                h2 { style: "margin:0 0 0.35rem; font-size:1.1rem; color:#a6e1ff;", "Try {s.trial_tier_name} free for {s.trial_days} days" }
                 p { style: "margin:0 0 0.85rem; color:var(--text-secondary); font-size:0.9rem;",
                     "Unlock the full strategy set, deeper research, and automation. No card required — it downgrades to Starter on its own when the trial ends." }
                 button {
@@ -238,7 +238,7 @@ fn TrialCard() -> Element {
                 }
             }
             if !msg.read().is_empty() {
-                p { style: "margin:0.75rem 0 0; color:#9ef8c7; font-size:0.85rem;", "{msg}" }
+                p { style: "margin:0.75rem 0 0; color:#a6e1ff; font-size:0.85rem;", "{msg}" }
             }
         }
     }
@@ -471,12 +471,18 @@ fn WebhooksCard(features: Signal<FeaturesResponse>) -> Element {
                     input { style: "{FIELD_STYLE} width:150px;", r#type: "number", placeholder: "Default size", value: "{default_qty}", oninput: move |e| default_qty.set(e.value()) }
                     button { r#type: "button", style: BTN_PRIMARY, onclick: create, "Create webhook URL" }
                 }
+                if bot_list.is_empty() {
+                    p { style: "margin:0 0 0.75rem; color:var(--text-muted); font-size:0.85rem;",
+                        "A webhook trades through one of your bots, and you have none yet. "
+                        a { href: "/bots/new", style: "color: var(--accent-brand);", "Create a bot" }
+                    }
+                }
                 if !status.read().is_empty() {
                     p { style: "margin:0 0 0.75rem; color:#fca5a5; font-size:0.85rem;", "{status}" }
                 }
                 if !created_url.read().is_empty() {
                     div { style: "margin-bottom:1rem; padding:0.85rem; border:1px solid rgba(52,211,153,0.4); border-radius:8px; background:rgba(52,211,153,0.08);",
-                        p { style: "margin:0 0 0.35rem; color:#9ef8c7; font-size:0.82rem; font-weight:600;", "Copy this URL now — it's shown only once:" }
+                        p { style: "margin:0 0 0.35rem; color:#a6e1ff; font-size:0.82rem; font-weight:600;", "Copy this URL now — it's shown only once:" }
                         code { style: "display:block; word-break:break-all; color:#e2e8f0; font-size:0.8rem;", "{created_url}" }
                         p { style: "margin:0.5rem 0 0; color:var(--text-muted); font-size:0.78rem;",
                             "Paste it into your TradingView alert's webhook URL, with a message like " code { "{{\"action\":\"buy\"}}" } "." }
@@ -557,7 +563,7 @@ fn OverageCard() -> Element {
             }
             button { r#type: "button", style: BTN_PRIMARY, onclick: save, "Save" }
             if !status.read().is_empty() {
-                p { style: "margin:0.6rem 0 0; color:#9ef8c7; font-size:0.85rem;", "{status}" }
+                p { style: "margin:0.6rem 0 0; color:#a6e1ff; font-size:0.85rem;", "{status}" }
             }
         }
     }
@@ -573,8 +579,10 @@ fn LockedNotice(required_tier: String, what: String) -> Element {
             span { style: "font-size:1.2rem;", "🔒" }
             div {
                 p { style: "margin:0; color:var(--text-secondary); font-size:0.9rem;",
-                    "{what} is available on the " span { style:"color:#9ef8c7; text-transform:capitalize;", "{tier}" } " plan and above." }
-                a { href: "/en-US/pricing", style: "color:#60a5fa; font-size:0.85rem; text-decoration:underline;", "See plans →" }
+                    "{what} is available on the " span { style:"color:#a6e1ff; text-transform:capitalize;", "{tier}" } " plan and above." }
+                // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                // a { href: "/en-US/pricing", style: "color:#60a5fa; font-size:0.85rem; text-decoration:underline;", "See plans →" }
             }
         }
     }

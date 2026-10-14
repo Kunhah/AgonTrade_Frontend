@@ -261,6 +261,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     render_dashboard(default_lang, "dashboard", &out_dir)?;
     render_analytics(default_lang, "analytics", &out_dir)?;
+    render_arbitrage(default_lang, "arbitrage", &out_dir)?;
     render_login(default_lang, "login", &out_dir)?;
     render_reset_password(default_lang, "reset-password", &out_dir)?;
     render_register(default_lang, "register", &out_dir)?;
@@ -330,13 +331,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         business_request_seo(default_lang),
         &out_dir,
     )?;
-    render_public_page(
-        default_lang,
-        "pricing",
-        "pricing",
-        pricing_seo(default_lang),
-        &out_dir,
-    )?;
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // render_public_page(
+        // default_lang,
+        // "pricing",
+        // "pricing",
+        // pricing_seo(default_lang),
+        // &out_dir,
+    // )?;
     render_public_page(
         default_lang,
         "support",
@@ -405,6 +408,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         render_dashboard(*lang, &format!("{}/dashboard", lang_path), &out_dir)?;
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
+        render_arbitrage(*lang, &format!("{}/arbitrage", lang_path), &out_dir)?;
         render_vault(*lang, &format!("{}/vault-9f3c7b", lang_path), &out_dir)?;
         render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
         render_reset_password(*lang, &format!("{}/reset-password", lang_path), &out_dir)?;
@@ -468,13 +472,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             business_request_seo(*lang),
             &out_dir,
         )?;
-        render_public_page(
-            *lang,
-            "pricing",
-            &format!("{}/pricing", lang_path),
-            pricing_seo(*lang),
-            &out_dir,
-        )?;
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // render_public_page(
+            // *lang,
+            // "pricing",
+            // &format!("{}/pricing", lang_path),
+            // pricing_seo(*lang),
+            // &out_dir,
+        // )?;
         render_public_page(
             *lang,
             "support",
@@ -786,6 +792,26 @@ fn render_analytics(
     write_page(out_dir, relative_path, &doc)
 }
 
+/// The arbitrage desk is client-rendered, but it still needs its own page:
+/// without one the server falls back to the root redirect document, which
+/// links none of the site stylesheets, so the navbar renders unstyled.
+fn render_arbitrage(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/arbitrage", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = dashboard_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
 fn render_vault(
     lang: Language,
     relative_path: &str,
@@ -1066,7 +1092,7 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     // critical path.
     let _ = writeln!(
         &mut doc,
-        "    <script defer src=\"/static/gtm.js?v={}\"></script>",
+        "    <script defer src=\"/static/gtm.js?v={}-consent\"></script>",
         frontend_asset_version()
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
@@ -1102,7 +1128,7 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     );
     let _ = writeln!(
         &mut doc,
-        "    <meta name=\"theme-color\" content=\"#3fcf9b\">"
+        "    <meta name=\"theme-color\" content=\"#00b2fc\">"
     );
     let _ = writeln!(
         &mut doc,
@@ -1314,13 +1340,8 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     let _ = writeln!(&mut doc, "    <style>{}</style>", mobile_fixes_css);
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
-    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (noscript) -->");
-    let _ = writeln!(
-        &mut doc,
-        "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\""
-    );
-    let _ = writeln!(&mut doc, "    height=\"0\" width=\"0\" style=\"display:none;visibility:hidden\"></iframe></noscript>");
-    let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager (noscript) -->");
+    // No GTM <noscript> iframe: it loads the container before any consent
+    // choice (LGPD). gtm.js loads it only after "Accept" in the cookie banner.
     let _ = writeln!(
         &mut doc,
         "    <noscript>This application requires JavaScript to run.</noscript>"
@@ -1384,7 +1405,7 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     // critical path.
     let _ = writeln!(
         &mut doc,
-        "    <script defer src=\"/static/gtm.js?v={}\"></script>",
+        "    <script defer src=\"/static/gtm.js?v={}-consent\"></script>",
         frontend_asset_version()
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
@@ -1453,17 +1474,12 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "      :root {{ color-scheme: dark; }}");
     let _ = writeln!(&mut doc, "      html, body {{ min-height: 100%; margin: 0; background: #030712; color: #edf7f4; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }}");
     let _ = writeln!(&mut doc, "      .eq-redirect {{ position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1.5rem; text-align: center; }}");
-    let _ = writeln!(&mut doc, "      .eq-redirect a {{ color: #00b685; }}");
+    let _ = writeln!(&mut doc, "      .eq-redirect a {{ color: #00b2fc; }}");
     let _ = writeln!(&mut doc, "    </style>");
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
-    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (noscript) -->");
-    let _ = writeln!(
-        &mut doc,
-        "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\""
-    );
-    let _ = writeln!(&mut doc, "    height=\"0\" width=\"0\" style=\"display:none;visibility:hidden\"></iframe></noscript>");
-    let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager (noscript) -->");
+    // No GTM <noscript> iframe: it loads the container before any consent
+    // choice (LGPD). gtm.js loads it only after "Accept" in the cookie banner.
     let _ = writeln!(&mut doc, "    <noscript>");
     let _ = writeln!(&mut doc, "      <div class=\"eq-redirect\">");
     let _ = writeln!(&mut doc, "        <p>Choose a language: <a href=\"/en-us/\">English</a> &middot; <a href=\"/pt-br/\">Portugu&ecirc;s</a> &middot; <a href=\"/es/\">Espa&ntilde;ol</a></p>");
@@ -1543,7 +1559,9 @@ fn write_sitemap(
         "affiliate",
         "business",
         "business/request",
-        "pricing",
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // "pricing",
         "support",
         "privacy",
         "terms",

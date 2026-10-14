@@ -311,7 +311,7 @@ pub fn BeginnerQuizPanel(lang: Language) -> Element {
 
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap;",
                 div {
-                    span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
+                    span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0, 178, 252, 0.315); color: #a6e1ff; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
                         { beginner_guide_text(language, "eyebrow") }
                     }
                     h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", { beginner_guide_text(language, "h1") } }
@@ -329,7 +329,7 @@ pub fn BeginnerQuizPanel(lang: Language) -> Element {
 
             div { style: "display: flex; gap: 0.4rem; margin: 1.25rem 0;",
                 for i in 1..=5 {
-                    div { style: format!("flex: 1; height: 6px; border-radius: 999px; background: {};", if i <= current { "#00b685" } else { "rgba(148,163,184,0.25)" }) }
+                    div { style: format!("flex: 1; height: 6px; border-radius: 999px; background: {};", if i <= current { "#00b2fc" } else { "rgba(148,163,184,0.25)" }) }
                 }
             }
 
@@ -408,7 +408,7 @@ pub fn BeginnerQuizPanel(lang: Language) -> Element {
                         button {
                             r#type: "button",
                             disabled: !can_advance,
-                            style: format!("appearance: none; cursor: {}; padding: 0.55rem 1.1rem; border-radius: 8px; background: {}; color: #02110b; font-weight: 700; border: none; opacity: {};", if can_advance { "pointer" } else { "not-allowed" }, if can_advance { "#00b685" } else { "rgba(0,182,133,0.4)" }, if can_advance { "1" } else { "0.6" }),
+                            style: format!("appearance: none; cursor: {}; padding: 0.55rem 1.1rem; border-radius: 8px; background: {}; color: #02110b; font-weight: 700; border: none; opacity: {};", if can_advance { "pointer" } else { "not-allowed" }, if can_advance { "#00b2fc" } else { "rgba(0, 178, 252, 0.28)" }, if can_advance { "1" } else { "0.6" }),
                             onclick: move |_| {
                                 if can_advance { let cur = *step.read(); step.set(cur + 1); }
                             },
@@ -420,14 +420,14 @@ pub fn BeginnerQuizPanel(lang: Language) -> Element {
 
             div { style: "margin-top: 1.5rem; padding: 1rem; border: 1px dashed rgba(148,163,184,0.25); border-radius: 12px; color: var(--text-muted); font-size: 0.85rem; line-height: 1.55;",
                 { beginner_guide_text(language, "footer.skip") }
-                a { href: format!("/{}/trading-presets", language.as_path()), style: "color: #9ef8c7;", { beginner_guide_text(language, "footer.presets") } }
+                a { href: format!("/{}/trading-presets", language.as_path()), style: "color: #a6e1ff;", { beginner_guide_text(language, "footer.presets") } }
                 " · "
                 // Language-prefixed path so users land on the live route directly
                 // instead of going through the auto-redirect (which intermittently
                 // bounced to the homepage).
-                a { href: format!("/{}/broker-api-guide", language.as_path()), style: "color: #9ef8c7;", { beginner_guide_text(language, "footer.api") } }
+                a { href: format!("/{}/broker-api-guide", language.as_path()), style: "color: #a6e1ff;", { beginner_guide_text(language, "footer.api") } }
                 " · "
-                a { href: format!("/{}/backtest", language.as_path()), style: "color: #9ef8c7;", { beginner_guide_text(language, "footer.backtest") } }
+                a { href: format!("/{}/backtest", language.as_path()), style: "color: #a6e1ff;", { beginner_guide_text(language, "footer.backtest") } }
             }
     }
 }
@@ -440,8 +440,8 @@ fn QuestionBlock(title: String, hint: String, options: Vec<(String, bool)>, on_p
         div { style: "display: flex; flex-direction: column; gap: 0.5rem;",
             for (idx, (label, is_active)) in options.into_iter().enumerate() {
                 {
-                    let bg = if is_active { "rgba(0,182,133,0.18)" } else { "rgba(15,23,42,0.6)" };
-                    let border = if is_active { "#00b685" } else { "rgba(148,163,184,0.25)" };
+                    let bg = if is_active { "rgba(0, 178, 252, 0.126)" } else { "rgba(15,23,42,0.6)" };
+                    let border = if is_active { "#00b2fc" } else { "rgba(148,163,184,0.25)" };
                     rsx! {
                         button {
                             r#type: "button",
@@ -474,7 +474,7 @@ fn RecommendationBlock(rec: Recommendation, lang: Language) -> Element {
     ];
     rsx! {
         div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
-            h2 { style: "margin: 0; font-size: 1.25rem; color: #9ef8c7;", "{match_label} {style}" }
+            h2 { style: "margin: 0; font-size: 1.25rem; color: #a6e1ff;", "{match_label} {style}" }
             span { style: "padding: 0.2rem 0.65rem; border-radius: 999px; border: 1px solid rgba(148,163,184,0.35); color: var(--text-muted); font-size: 0.78rem;",
                 "{risk_label}"
             }
@@ -482,9 +482,9 @@ fn RecommendationBlock(rec: Recommendation, lang: Language) -> Element {
         p { style: "margin: 0.5rem 0 1rem; color: var(--text-secondary); font-size: 0.95rem; line-height: 1.55;",
             "{why}"
         }
-        div { style: "padding: 0.85rem 1rem; border-radius: 10px; background: rgba(0,182,133,0.08); border: 1px solid rgba(0,182,133,0.30); margin-bottom: 1rem;",
+        div { style: "padding: 0.85rem 1rem; border-radius: 10px; background: rgba(0, 178, 252, 0.056); border: 1px solid rgba(0, 178, 252, 0.21); margin-bottom: 1rem;",
             div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;", { beginner_guide_text(lang, "rec.alloc_label") } }
-            div { style: "font-size: 1.4rem; font-weight: 700; color: #9ef8c7;", "${rec.suggested_alloc_usd} USD" }
+            div { style: "font-size: 1.4rem; font-weight: 700; color: #a6e1ff;", "${rec.suggested_alloc_usd} USD" }
             p { style: "margin: 0.35rem 0 0; font-size: 0.82rem; color: var(--text-muted); line-height: 1.5;",
                 { beginner_guide_text(lang, "rec.alloc_note") }
             }
@@ -501,7 +501,7 @@ fn RecommendationBlock(rec: Recommendation, lang: Language) -> Element {
             }
         }
         div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-            a { href: "{use_href}", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; text-decoration: none;",
+            a { href: "{use_href}", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; text-decoration: none;",
                 { beginner_guide_text(lang, "rec.use_strategy") }
             }
             // Language-prefixed path so the API tutorial loads directly without

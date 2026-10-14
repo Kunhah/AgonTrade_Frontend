@@ -37,7 +37,7 @@ pub fn MarketDataWidget() -> Element {
     rsx! {
         div { class: "card",
             h3 { 
-                style: "color: var(--accent-green); margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;",
+                style: "color: var(--accent-brand); margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;",
                 span { { t(language, "market.overview") } }
                 span { 
                     style: "font-size: 0.7rem; color: var(--text-muted); font-weight: normal;",
@@ -50,7 +50,7 @@ pub fn MarketDataWidget() -> Element {
                 for asset in market_data.read().iter() {
                     { let volume_str = format!("${:.0}M vol", asset.volume_24h);
                     let price_str = format!("${:.2}", asset.price);
-                    let change_color = if asset.change_24h > 0.0 { "var(--accent-green)" } else { "#ff4757" };
+                    let change_color = if asset.change_24h > 0.0 { "var(--gain)" } else { "#ff4757" };
                     let change_style = format!("font-size: 0.75rem; color: {};", change_color);
                     let change_str = if asset.change_24h > 0.0 { format!("+{:.2}%", asset.change_24h) } else { format!("{:.2}%", asset.change_24h) };
 
@@ -88,7 +88,7 @@ pub fn MarketDataWidget() -> Element {
             div { 
                 style: "margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);",
                 h4 { 
-                    style: "color: var(--accent-green); margin-bottom: 1rem; font-size: 0.9rem;",
+                    style: "color: var(--accent-brand); margin-bottom: 1rem; font-size: 0.9rem;",
                     { t(language, "market.summary") }
                 }
                 div { 
@@ -106,12 +106,12 @@ pub fn MarketDataWidget() -> Element {
                     div { 
                         style: "display: flex; justify-content: space-between; font-size: 0.8rem;",
                         span { style: "color: var(--text-muted);", { t(language, "market.btc_dom") } }
-                        span { style: "color: var(--accent-green);", "52.3%" }
+                        span { style: "color: var(--accent-brand);", "52.3%" }
                     }
                     div { 
                         style: "display: flex; justify-content: space-between; font-size: 0.8rem;",
                         span { style: "color: var(--text-muted);", { t(language, "market.fear_greed") } }
-                        span { style: "color: var(--accent-green);", "Greed (72)" }
+                        span { style: "color: var(--accent-brand);", "Greed (72)" }
                     }
                 }
             }

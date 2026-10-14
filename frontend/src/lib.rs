@@ -26,12 +26,36 @@ pub use app::{App, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS};
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub async fn boot_web_app() {
     console_error_panic_hook::set_once();
+    capture_boot_hash();
     load_active_language_from_path().await;
     let cfg = dioxus_web::Config::new()
         .history(std::rc::Rc::new(dioxus_web::WebHistory::default()))
         .rootname("eq-client-root");
     mark_wasm_booted();
     dioxus_web::launch::launch_cfg(App, cfg);
+}
+
+// The router canonicalizes the URL on launch and drops its `#fragment`, so pages that deep-link
+// to a view by fragment (e.g. `/arbitrage#history`) read the one captured here instead.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+thread_local! {
+    static BOOT_HASH: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+fn capture_boot_hash() {
+    let hash = web_sys::window()
+        .and_then(|w| w.location().hash().ok())
+        .map(|h| h.trim_start_matches('#').to_string())
+        .filter(|h| !h.is_empty());
+    BOOT_HASH.with(|b| *b.borrow_mut() = hash);
+}
+
+/// The URL fragment (without `#`) the page was loaded with, taken once: the first caller gets
+/// it, later callers get `None`, so an in-app navigation never re-applies a stale deep link.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub fn take_boot_hash() -> Option<String> {
+    BOOT_HASH.with(|b| b.borrow_mut().take())
 }
 
 // Tell bootstrap.js that the wasm actually ran. Set immediately BEFORE the launch call, so

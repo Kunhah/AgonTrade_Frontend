@@ -98,7 +98,7 @@ pub fn LimitOrderFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem;",
-            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", { t(language, "strategy_forms.limit.title") } }
+            h3 { style: "color: var(--accent-brand); margin-bottom: 0.5rem;", { t(language, "strategy_forms.limit.title") } }
             div { class: "form-grid",
                 {field(t(language, "strategy_forms.common.bot_id"), form.read().bot_id.clone(), form, |f, v| f.bot_id = v)}
                 {field(t(language, "strategy_forms.common.symbol"), form.read().symbol.clone(), form, |f, v| f.symbol = v)}
@@ -148,7 +148,7 @@ pub fn DCAFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem; padding: 1rem;",
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", { t(language, "strategy_forms.dca.title") } }
+            h3 { style: "color: var(--accent-brand); margin: 0 0 0.4rem;", { t(language, "strategy_forms.dca.title") } }
             p { style: "color: var(--text-muted); margin: 0 0 0.95rem; font-size: 0.92rem; line-height: 1.55;",
                 { t(language, "strategy_forms.dca.body") }
             }
@@ -233,7 +233,7 @@ pub fn DCAFormCard() -> Element {
                 div { style: "margin-top: 0.5rem; color: var(--text-muted); font-size: 0.88rem;", "{message}" }
             }
             details { style: "margin-top: 0.85rem;",
-                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700;", { t(language, "strategy_forms.common.show_payload") } }
+                summary { style: "color: var(--accent-brand); cursor: pointer; font-weight: 700;", { t(language, "strategy_forms.common.show_payload") } }
                 pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
                     "{preview()}"
                 }
@@ -462,7 +462,7 @@ pub fn CopyTradingFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem; padding: 1rem;",
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", { t(language, "strategy_forms.copy.title") } }
+            h3 { style: "color: var(--accent-brand); margin: 0 0 0.4rem;", { t(language, "strategy_forms.copy.title") } }
             p { style: "color: var(--text-muted); margin: 0 0 0.95rem; font-size: 0.92rem; line-height: 1.55;",
                 { t(language, "strategy_forms.copy.body") }
             }
@@ -546,7 +546,7 @@ pub fn CopyTradingFormCard() -> Element {
                                     if source.simulation_mode {
                                         span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(96,165,250,0.18); color: #cfe0ff;", { t(language, "strategy_forms.copy.sim") } }
                                     } else {
-                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(74,222,128,0.18); color: #cffadc;", { t(language, "strategy_forms.copy.live") } }
+                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(74,222,128,0.18); color: #d2edff;", { t(language, "strategy_forms.copy.live") } }
                                     }
                                 }
                             }
@@ -701,7 +701,7 @@ pub fn SniperFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem; padding: 1rem;",
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", { t(language, "strategy_forms.sniper.title") } }
+            h3 { style: "color: var(--accent-brand); margin: 0 0 0.4rem;", { t(language, "strategy_forms.sniper.title") } }
             p { style: "color: var(--text-muted); margin: 0 0 0.95rem; font-size: 0.92rem; line-height: 1.55;",
                 { t(language, "strategy_forms.sniper.body") }
             }
@@ -772,7 +772,7 @@ pub fn SniperFormCard() -> Element {
                 {field_sniper(t(language, "strategy_forms.sniper.trailing_stop"), form.read().trailing_stop_percentage.clone(), form, |f, v| f.trailing_stop_percentage = v)}
             }
             details {
-                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700; margin-bottom: 0.55rem;", { t(language, "strategy_forms.sniper.advanced_filters") } }
+                summary { style: "color: var(--accent-brand); cursor: pointer; font-weight: 700; margin-bottom: 0.55rem;", { t(language, "strategy_forms.sniper.advanced_filters") } }
                 div { class: "form-grid",
                     {field_sniper(t(language, "strategy_forms.common.max_slippage"), form.read().max_slippage.clone(), form, |f, v| f.max_slippage = v)}
                     {field_sniper(t(language, "strategy_forms.sniper.gas_price_multiplier"), form.read().gas_price_multiplier.clone(), form, |f, v| f.gas_price_multiplier = v)}
@@ -796,7 +796,7 @@ pub fn SniperFormCard() -> Element {
                 div { style: "margin-top: 0.5rem; color: var(--text-muted); font-size: 0.88rem;", "{message}" }
             }
             details { style: "margin-top: 0.85rem;",
-                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700;", { t(language, "strategy_forms.common.show_payload") } }
+                summary { style: "color: var(--accent-brand); cursor: pointer; font-weight: 700;", { t(language, "strategy_forms.common.show_payload") } }
                 pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
                     "{preview()}"
                 }
@@ -943,7 +943,7 @@ pub fn PortfolioFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem;",
-            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", { t(language, "strategy_forms.portfolio.title") } }
+            h3 { style: "color: var(--accent-brand); margin-bottom: 0.5rem;", { t(language, "strategy_forms.portfolio.title") } }
             div { class: "form-grid",
                 {field_portfolio(t(language, "strategy_forms.portfolio.source_type"), form.read().source_type.clone(), form, |f, v| f.source_type = v)}
                 {field_portfolio(t(language, "strategy_forms.portfolio.source_id"), form.read().source_id.clone(), form, |f, v| f.source_id = v)}
@@ -969,7 +969,7 @@ pub fn PortfolioFormCard() -> Element {
             { render_portfolio_summary(language, summary_json.read().as_deref()) }
             { render_portfolio_opportunities(opportunities_json.read().as_deref()) }
             div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px;",
-                div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Test a reallocation" }
+                div { style: "color: var(--accent-brand); font-weight: 700; margin-bottom: 0.4rem;", "Test a reallocation" }
                 div { class: "form-grid",
                     {field_portfolio_simulation("Sell / reduce symbol", simulation_form.read().from_symbol.clone(), simulation_form, |f, v| f.from_symbol = v)}
                     {field_portfolio_simulation("Buy / increase symbol", simulation_form.read().to_symbol.clone(), simulation_form, |f, v| f.to_symbol = v)}
@@ -1008,7 +1008,7 @@ fn render_portfolio_opportunities(json: Option<&str>) -> Element {
     let rows = v.get("opportunities").and_then(|value| value.as_array()).cloned().unwrap_or_default();
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Portfolio opportunities" }
+            div { style: "color: var(--accent-brand); font-weight: 700; margin-bottom: 0.4rem;", "Portfolio opportunities" }
             if rows.is_empty() {
                 div { style: "color: var(--text-muted); font-size: 0.85rem;", "No portfolio-level opportunities found in the latest synced data." }
             } else {
@@ -1065,7 +1065,7 @@ fn render_portfolio_summary(language: Language, json: Option<&str>) -> Element {
 
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.summary_title") } }
+            div { style: "color: var(--accent-brand); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.summary_title") } }
             div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; color: var(--text-light); font-size: 0.85rem;",
                 div { strong { { t(language, "strategy_forms.portfolio.total_value_usd") } } "{total_value}" }
                 div { strong { { t(language, "strategy_forms.portfolio.unrealized_pnl") } } "{total_pnl}" }
@@ -1125,7 +1125,7 @@ fn render_portfolio_holdings(language: Language, json: Option<&str>) -> Element 
     }
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.holdings_title") } }
+            div { style: "color: var(--accent-brand); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.holdings_title") } }
             table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
                 thead {
                     tr {
@@ -1171,7 +1171,7 @@ fn render_onchain_investments(language: Language, json: Option<&str>) -> Element
     }
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.onchain_title") } }
+            div { style: "color: var(--accent-brand); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.onchain_title") } }
             table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
                 thead {
                     tr {
@@ -1222,7 +1222,7 @@ fn render_portfolio_sources(
     let rows = v.as_array().cloned().unwrap_or_default();
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.sources_title") } }
+            div { style: "color: var(--accent-brand); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.sources_title") } }
             if rows.is_empty() {
                 div { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "strategy_forms.portfolio.sources_empty") } }
             } else {

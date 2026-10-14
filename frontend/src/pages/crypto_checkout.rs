@@ -1,3 +1,7 @@
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// This whole file is excluded from the build: its `mod` declaration is commented out.
+
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use crate::i18n::{t, Language};

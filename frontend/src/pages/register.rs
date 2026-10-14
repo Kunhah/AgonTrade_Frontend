@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::{
     app::Route,
     components::captcha::Captcha,
+    components::wallet_sign_in::WalletSignInButton,
     data::pricing_data::{pricing_tiers, PricingTier},
     i18n::{t, Language},
     seo::{apply_seo, register_seo},
@@ -36,6 +37,14 @@ pub fn RegisterPage(lang: Language) -> Element {
     use_effect(move || {
         apply_seo(&seo_content);
     });
+    // `?next=arbitrage` (the landing hero's CTA) survives the email
+    // confirmation round trip in local storage; login consumes it once.
+    #[cfg(target_arch = "wasm32")]
+    use_effect(move || {
+        if query_param("next").as_deref() == Some(crate::utils::post_login::ARBITRAGE) {
+            crate::utils::post_login::remember(crate::utils::post_login::ARBITRAGE);
+        }
+    });
 
     let mut username = use_signal(String::new);
     let mut email = use_signal(String::new);
@@ -56,6 +65,36 @@ pub fn RegisterPage(lang: Language) -> Element {
     let debug_trace = use_signal(String::new);
     let loading = use_signal(|| false);
     let tier_options = register_tier_options();
+    // Set when the visitor started at Google, X, Discord or a wallet: the
+    // provider already proved who they are, so the form only asks for what
+    // is missing and never for a password.
+    let mut intent = use_signal(|| Option::<SignupIntentView>::None);
+    let intent_reload = use_signal(|| 0u32);
+
+    #[cfg(target_arch = "wasm32")]
+    use_effect(move || {
+        let _ = intent_reload.read();
+        spawn_local(async move {
+            let loaded = crate::utils::http::rest_json::<SignupIntentView>(
+                "GET",
+                "/api/auth/signup-intent",
+                None,
+            )
+            .await
+            .ok();
+            if let Some(found) = loaded.as_ref() {
+                if username.peek().trim().is_empty() {
+                    if let Some(name) = found.suggested_username.clone() {
+                        username.set(name);
+                    }
+                }
+                if let Some(mail) = found.email.clone() {
+                    email.set(mail);
+                }
+            }
+            intent.set(loaded);
+        });
+    });
 
     // Preserve a single campaign-origin parameter for the registration POST.
     // The backend reads this first-party cookie after creating the account and
@@ -91,6 +130,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             error_message,
             current_step,
             debug_trace,
+            intent,
             language
         ];
         move |_| {
@@ -127,10 +167,12 @@ pub fn RegisterPage(lang: Language) -> Element {
                     }
                 });
             }
+            let needs_password = intent.read().is_none();
             if username.read().trim().is_empty()
                 || email.read().trim().is_empty()
-                || password.read().trim().is_empty()
-                || confirm_password.read().trim().is_empty()
+                || (needs_password
+                    && (password.read().trim().is_empty()
+                        || confirm_password.read().trim().is_empty()))
             {
                 debug_trace.set("step1_validation_error: missing_fields".to_string());
                 #[cfg(target_arch = "wasm32")]
@@ -154,7 +196,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 error_message.set(Some(t(language, "register.fallback.invalid_email").to_string()));
                 return;
             }
-            if password.read().chars().count() < 8 {
+            if needs_password && password.read().chars().count() < 8 {
                 debug_trace.set("step1_validation_error: weak_password".to_string());
                 #[cfg(target_arch = "wasm32")]
                 log_register("register:step1_validation_error weak_password");
@@ -163,7 +205,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 ));
                 return;
             }
-            if password.read().as_str() != confirm_password.read().as_str() {
+            if needs_password && password.read().as_str() != confirm_password.read().as_str() {
                 debug_trace.set("step1_validation_error: password_mismatch".to_string());
                 #[cfg(target_arch = "wasm32")]
                 log_register("register:step1_validation_error password_mismatch");
@@ -204,6 +246,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             accept_legal,
             accept_disclaimer,
             captcha_token,
+            intent,
             language
         ];
         move || {
@@ -218,6 +261,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 let selected_tier_val = selected_tier.read().clone();
                 let selected_billing_val = selected_billing.read().clone();
                 let selected_payment_method_val = selected_payment_method.read().clone();
+                let via_provider = intent.read().is_some();
                 log_register(&format!(
                     "register:submit username_len={} email={} affiliate_present={} tier={} billing={} legal_accepted={}",
                     username_val.trim().len(),
@@ -296,8 +340,9 @@ pub fn RegisterPage(lang: Language) -> Element {
                 }
                 if username_val.trim().is_empty()
                     || email_val.trim().is_empty()
-                    || password_val.trim().is_empty()
-                    || confirm_password_val.trim().is_empty()
+                    || (!via_provider
+                        && (password_val.trim().is_empty()
+                            || confirm_password_val.trim().is_empty()))
                 {
                     log_register("register:validation_error missing_fields");
                     debug_trace.set("validation_error: missing_fields".to_string());
@@ -327,7 +372,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                     error_message.set(Some(t(language, "register.fallback.invalid_email").to_string()));
                     return;
                 }
-                if password_val.chars().count() < 8 {
+                if !via_provider && password_val.chars().count() < 8 {
                     log_register("register:validation_error weak_password");
                     debug_trace.set("validation_error: weak_password".to_string());
                     error_message.set(Some(
@@ -335,7 +380,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                     ));
                     return;
                 }
-                if password_val != confirm_password_val {
+                if !via_provider && password_val != confirm_password_val {
                     log_register("register:validation_error password_mismatch");
                     debug_trace.set("validation_error: password_mismatch".to_string());
                     spawn_local(async move {
@@ -358,19 +403,38 @@ pub fn RegisterPage(lang: Language) -> Element {
                     log_register("register:start");
                     debug_trace.set("request: /api/auth/register".to_string());
                     send_frontend_log("register", "info", "start", None).await;
+                    let plan_query = checkout_query(
+                        selected_tier_val.clone(),
+                        selected_billing_val.clone(),
+                        selected_payment_method_val.clone(),
+                    );
                     match perform_register_with_affiliate(
                         language,
                         &username_val,
                         &email_val,
-                        &password_val,
+                        if via_provider { "" } else { &password_val },
                         affiliate_val.clone(),
                         true,
                         language.as_path(),
                         captcha_value.clone(),
+                        plan_query.clone(),
                     )
                     .await
                     {
-                        Ok(msg) => {
+                        Ok((_msg, true)) => {
+                            // The provider already verified this email: the
+                            // account is live and the session cookies are set.
+                            // The login page resumes a paid plan's checkout.
+                            let target = match plan_query {
+                                Some(query) => format!("/{}/login?{}", language.as_path(), query),
+                                None => format!("/{}/dashboard?welcome=1", language.as_path()),
+                            };
+                            if let Some(window) = web_sys::window() {
+                                let _ = window.location().set_href(&target);
+                            }
+                            return;
+                        }
+                        Ok((msg, false)) => {
                             log_register(&format!("register:success {}", msg));
                             debug_trace.set(format!("success: {}", msg));
                             send_frontend_log(
@@ -480,8 +544,8 @@ pub fn RegisterPage(lang: Language) -> Element {
                             div {
                                 style: format!(
                                     "padding: 0.95rem 1rem; border-radius: 18px; border: 1px solid {}; background: {};",
-                                    if *current_step.read() == 1 { "rgba(41, 212, 138, 0.45)" } else { "rgba(148, 163, 184, 0.18)" },
-                                    if *current_step.read() == 1 { "linear-gradient(135deg, rgba(13, 79, 62, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
+                                    if *current_step.read() == 1 { "rgba(0, 178, 252, 0.315)" } else { "rgba(148, 163, 184, 0.18)" },
+                                    if *current_step.read() == 1 { "linear-gradient(135deg, rgba(0, 43, 134, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
                                 ),
                                 div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", { t(language, "register.step1.label") } }
                                 div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", { t(language, "register.step1.title") } }
@@ -490,8 +554,8 @@ pub fn RegisterPage(lang: Language) -> Element {
                             div {
                                 style: format!(
                                     "padding: 0.95rem 1rem; border-radius: 18px; border: 1px solid {}; background: {};",
-                                    if *current_step.read() == 2 { "rgba(41, 212, 138, 0.45)" } else { "rgba(148, 163, 184, 0.18)" },
-                                    if *current_step.read() == 2 { "linear-gradient(135deg, rgba(13, 79, 62, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
+                                    if *current_step.read() == 2 { "rgba(0, 178, 252, 0.315)" } else { "rgba(148, 163, 184, 0.18)" },
+                                    if *current_step.read() == 2 { "linear-gradient(135deg, rgba(0, 43, 134, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
                                 ),
                                 div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", { t(language, "register.step2.label") } }
                                 div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", { t(language, "register.step2.title") } }
@@ -509,28 +573,75 @@ pub fn RegisterPage(lang: Language) -> Element {
                                 ),
                                 div {
                                     style: "display: grid; gap: 1rem;",
-                                    div { style: "display: grid; gap: 0.6rem;",
-                                        a {
-                                            class: "btn btn-secondary",
-                                            style: "width: 100%;",
-                                            href: "/api/auth/google",
-                                            { t(language, "auth.oauth.google") }
+                                    if let Some(found) = intent.read().clone() {
+                                        div {
+                                            class: "eq-panel eq-panel--accent eq-panel--tight eq-panel--no-crosshair",
+                                            style: "display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;",
+                                            div {
+                                                strong { style: "color: var(--text-light);", { t(language, "register.intent.connected") } " " { provider_label(language, &found.provider) } }
+                                                if let Some(addr) = found.wallet_address.as_deref() {
+                                                    div { style: "color: var(--text-muted); font-family: 'IBM Plex Mono', monospace; font-size: 0.85rem;",
+                                                        { crate::utils::wallet_auth::short_address(addr) }
+                                                    }
+                                                }
+                                                p { style: "margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.88rem;",
+                                                    if found.email_verified {
+                                                        { t(language, "register.intent.email_verified") }
+                                                    } else {
+                                                        { t(language, "register.intent.email_needed") }
+                                                    }
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "btn btn-outline-custom",
+                                                onclick: move |_| {
+                                                    intent.set(None);
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    spawn_local(async move {
+                                                        let _ = crate::utils::http::rest_text("DELETE", "/api/auth/signup-intent", None).await;
+                                                    });
+                                                },
+                                                { t(language, "register.intent.other_method") }
+                                            }
                                         }
-                                        a {
-                                            class: "btn btn-secondary",
-                                            style: "width: 100%;",
-                                            href: "/api/auth/x",
-                                            { t(language, "auth.oauth.x") }
+                                    } else {
+                                        div { style: "display: grid; gap: 0.6rem;",
+                                            WalletSignInButton {
+                                                lang: language,
+                                                on_logged_in: move |_path: String| {
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    if let Some(window) = web_sys::window() {
+                                                        let _ = window.location().set_href(&format!("/{}/dashboard", language.as_path()));
+                                                    }
+                                                },
+                                                on_signup_required: move |_| {
+                                                    let mut reload = intent_reload;
+                                                    reload.set(reload() + 1);
+                                                },
+                                            }
+                                            a {
+                                                class: "btn btn-secondary",
+                                                style: "width: 100%;",
+                                                href: "/api/auth/google",
+                                                { t(language, "auth.oauth.google") }
+                                            }
+                                            a {
+                                                class: "btn btn-secondary",
+                                                style: "width: 100%;",
+                                                href: "/api/auth/x",
+                                                { t(language, "auth.oauth.x") }
+                                            }
+                                            a {
+                                                class: "btn btn-secondary",
+                                                style: "width: 100%;",
+                                                href: "/api/auth/discord",
+                                                { t(language, "auth.oauth.discord") }
+                                            }
                                         }
-                                        a {
-                                            class: "btn btn-secondary",
-                                            style: "width: 100%;",
-                                            href: "/api/auth/discord",
-                                            { t(language, "auth.oauth.discord") }
+                                        div { style: "text-align: center; color: var(--text-muted); font-size: 0.9rem;",
+                                            { t(language, "register.oauth.divider") }
                                         }
-                                    }
-                                    div { style: "text-align: center; color: var(--text-muted); font-size: 0.9rem;",
-                                        { t(language, "register.oauth.divider") }
                                     }
                                     div {
                                         style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem;",
@@ -551,13 +662,14 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 class: "form-input",
                                                 r#type: "email",
                                                 value: "{email.read()}",
+                                                readonly: intent.read().as_ref().map(|i| i.email_verified).unwrap_or(false),
                                                 oninput: move |evt| email.set(evt.value().clone()),
                                                 placeholder: t(language, "register.placeholder.email"),
                                             }
                                         }
                                     }
                                     div {
-                                        style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem;",
+                                        style: if intent.read().is_some() { "display: none;" } else { "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem;" },
                                         div { class: "form-group",
                                             label { class: "form-label", { t(language, "register.password") } }
                                             input {
@@ -608,69 +720,71 @@ pub fn RegisterPage(lang: Language) -> Element {
                                 ),
                                 div {
                                     style: "border-radius: 24px; border: 1px solid rgba(56, 189, 248, 0.18); background: linear-gradient(160deg, rgba(8, 14, 24, 0.98), rgba(7, 24, 25, 0.95)); padding: 1.1rem;",
-                                    div { class: "form-group",
-                                        label { class: "form-label", { t(language, "register.plan.label") } }
-                                        p { style: "color: var(--text-muted); margin: 0 0 0.9rem; font-size: 0.94rem;",
-                                            { t(language, "register.plan.help") }
-                                        }
-                                        div { class: "register-tier-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem;",
-                                            for option in tier_options.clone() {
-                                                button {
-                                                    r#type: "button",
-                                                    class: "btn",
-                                                    style: format!(
-                                                        "text-align: left; border-radius: 22px; padding: 1rem 1rem 1.05rem; min-height: 210px; border: 1px solid {}; background: {}; color: var(--text-light); display: flex; flex-direction: column; gap: 0.45rem; position: relative; box-shadow: {}; transform: {}; transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;",
-                                                        if *selected_tier.read() == option.id { option.accent } else { "rgba(255,255,255,0.08)" },
-                                                        if *selected_tier.read() == option.id {
-                                                            format!("linear-gradient(155deg, {}, rgba(7, 18, 21, 0.96))", option.accent.replace("0.72", "0.28").replace("0.48", "0.22"))
-                                                        } else {
-                                                            "linear-gradient(155deg, rgba(12, 16, 26, 0.96), rgba(9, 12, 20, 0.92))".to_string()
-                                                        },
-                                                        if *selected_tier.read() == option.id { "0 20px 40px rgba(0,0,0,0.28)" } else { "none" },
-                                                        if *selected_tier.read() == option.id { "translateY(-3px)" } else { "translateY(0)" },
-                                                    ),
-                                                    onclick: move |_| selected_tier.set(option.id.to_string()),
-                                                    if option.featured {
-                                                        span { style: "position: absolute; top: 0.8rem; right: 0.8rem; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 700; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; padding: 0.18rem 0.55rem;", { t(language, "register.tier.popular") } }
-                                                    }
-                                                    if *selected_tier.read() == option.id {
-                                                        span { style: "position: absolute; top: 0.85rem; left: 0.85rem; width: 28px; height: 28px; border-radius: 999px; background: rgba(52, 211, 153, 0.18); border: 1px solid rgba(52, 211, 153, 0.7); display: inline-flex; align-items: center; justify-content: center; color: #8ff7c8; font-weight: 800;", "✓" }
-                                                    }
-                                                    strong { style: "font-size: 1.05rem; padding-right: 5.8rem; margin-top: 1.8rem;", { t(language, option.name_key) } }
-                                                    div { style: "font-size: 1.2rem; font-weight: 700; color: var(--text-light);", { t(language, option.price_key) } }
-                                                    div { style: "font-size: 0.89rem; color: var(--text-muted); line-height: 1.5;", { t(language, option.summary_key) } }
-                                                    ul { style: "margin: 0.35rem 0 0; padding-left: 1rem; color: var(--text-muted); display: grid; gap: 0.3rem; font-size: 0.84rem;",
-                                                        for bullet_key in option.bullet_keys {
-                                                            li { { t(language, bullet_key) } }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    div { class: "register-checkout-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem;" ,
-                                        div { class: "form-group", style: "margin-bottom: 0;",
-                                            label { class: "form-label", { t(language, "register.billing.label") } }
-                                            select {
-                                                class: "form-input",
-                                                value: "{selected_billing.read()}",
-                                                onchange: move |evt| selected_billing.set(evt.value()),
-                                                option { value: "monthly", { t(language, "register.billing.monthly") } }
-                                                option { value: "annual", { t(language, "register.billing.annual") } }
-                                                option { value: "annual_installments", { t(language, "register.billing.annual_installments") } }
-                                            }
-                                        }
-                                        div { class: "form-group", style: "margin-bottom: 0;",
-                                            label { class: "form-label", { t(language, "register.payment.label") } }
-                                            select {
-                                                class: "form-input",
-                                                value: "{selected_payment_method.read()}",
-                                                onchange: move |evt| selected_payment_method.set(evt.value()),
-                                                option { value: "stripe", { t(language, "register.payment.stripe") } }
-                                                option { value: "crypto", { t(language, "register.payment.crypto") } }
-                                            }
-                                        }
-                                    }
+                                    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                    // div { class: "form-group",
+                                        // label { class: "form-label", { t(language, "register.plan.label") } }
+                                        // p { style: "color: var(--text-muted); margin: 0 0 0.9rem; font-size: 0.94rem;",
+                                            // { t(language, "register.plan.help") }
+                                        // }
+                                        // div { class: "register-tier-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem;",
+                                            // for option in tier_options.clone() {
+                                                // button {
+                                                    // r#type: "button",
+                                                    // class: "btn",
+                                                    // style: format!(
+                                                        // "text-align: left; border-radius: 22px; padding: 1rem 1rem 1.05rem; min-height: 210px; border: 1px solid {}; background: {}; color: var(--text-light); display: flex; flex-direction: column; gap: 0.45rem; position: relative; box-shadow: {}; transform: {}; transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;",
+                                                        // if *selected_tier.read() == option.id { option.accent } else { "rgba(255,255,255,0.08)" },
+                                                        // if *selected_tier.read() == option.id {
+                                                            // format!("linear-gradient(155deg, {}, rgba(7, 18, 21, 0.96))", option.accent.replace("0.72", "0.28").replace("0.48", "0.22"))
+                                                        // } else {
+                                                            // "linear-gradient(155deg, rgba(12, 16, 26, 0.96), rgba(9, 12, 20, 0.92))".to_string()
+                                                        // },
+                                                        // if *selected_tier.read() == option.id { "0 20px 40px rgba(0,0,0,0.28)" } else { "none" },
+                                                        // if *selected_tier.read() == option.id { "translateY(-3px)" } else { "translateY(0)" },
+                                                    // ),
+                                                    // onclick: move |_| selected_tier.set(option.id.to_string()),
+                                                    // if option.featured {
+                                                        // span { style: "position: absolute; top: 0.8rem; right: 0.8rem; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 700; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; padding: 0.18rem 0.55rem;", { t(language, "register.tier.popular") } }
+                                                    // }
+                                                    // if *selected_tier.read() == option.id {
+                                                        // span { style: "position: absolute; top: 0.85rem; left: 0.85rem; width: 28px; height: 28px; border-radius: 999px; background: rgba(52, 211, 153, 0.18); border: 1px solid rgba(52, 211, 153, 0.7); display: inline-flex; align-items: center; justify-content: center; color: #8ff7c8; font-weight: 800;", "✓" }
+                                                    // }
+                                                    // strong { style: "font-size: 1.05rem; padding-right: 5.8rem; margin-top: 1.8rem;", { t(language, option.name_key) } }
+                                                    // div { style: "font-size: 1.2rem; font-weight: 700; color: var(--text-light);", { t(language, option.price_key) } }
+                                                    // div { style: "font-size: 0.89rem; color: var(--text-muted); line-height: 1.5;", { t(language, option.summary_key) } }
+                                                    // ul { style: "margin: 0.35rem 0 0; padding-left: 1rem; color: var(--text-muted); display: grid; gap: 0.3rem; font-size: 0.84rem;",
+                                                        // for bullet_key in option.bullet_keys {
+                                                            // li { { t(language, bullet_key) } }
+                                                        // }
+                                                    // }
+                                                // }
+                                            // }
+                                        // }
+                                    // }
+                                    // div { class: "register-checkout-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem;" ,
+                                        // div { class: "form-group", style: "margin-bottom: 0;",
+                                            // label { class: "form-label", { t(language, "register.billing.label") } }
+                                            // select {
+                                                // class: "form-input",
+                                                // value: "{selected_billing.read()}",
+                                                // onchange: move |evt| selected_billing.set(evt.value()),
+                                                // option { value: "monthly", { t(language, "register.billing.monthly") } }
+                                                // option { value: "annual", { t(language, "register.billing.annual") } }
+                                                // option { value: "annual_installments", { t(language, "register.billing.annual_installments") } }
+                                            // }
+                                        // }
+                                        // div { class: "form-group", style: "margin-bottom: 0;",
+                                            // label { class: "form-label", { t(language, "register.payment.label") } }
+                                            // select {
+                                                // class: "form-input",
+                                                // value: "{selected_payment_method.read()}",
+                                                // onchange: move |evt| selected_payment_method.set(evt.value()),
+                                                // option { value: "stripe", { t(language, "register.payment.stripe") } }
+                                                // option { value: "crypto", { t(language, "register.payment.crypto") } }
+                                            // }
+                                        // }
+                                    // }
                                     div { class: "form-group",
                                         label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
                                             input {
@@ -686,7 +800,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 " "
                                                 Link {
                                                     to: Route::TermsRoute { lang: language },
-                                                    style: "color: var(--accent-green); text-decoration: underline;",
+                                                    style: "color: var(--accent-brand); text-decoration: underline;",
                                                     { t(language, "register.legal.terms") }
                                                 }
                                                 " "
@@ -694,7 +808,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 " "
                                                 Link {
                                                     to: Route::PrivacyRoute { lang: language },
-                                                    style: "color: var(--accent-green); text-decoration: underline;",
+                                                    style: "color: var(--accent-brand); text-decoration: underline;",
                                                     { t(language, "register.legal.privacy") }
                                                 }
                                                 { t(language, "register.legal.suffix") }
@@ -747,20 +861,24 @@ pub fn RegisterPage(lang: Language) -> Element {
                                     }
                                 }
                                 div {
-                                    style: "border-radius: 24px; border: 1px solid rgba(41, 212, 138, 0.2); background: linear-gradient(180deg, rgba(10, 18, 26, 0.96), rgba(7, 24, 21, 0.94)); padding: 1.1rem; position: sticky; top: 6.5rem;",
+                                    style: "border-radius: 24px; border: 1px solid rgba(0, 178, 252, 0.14); background: linear-gradient(180deg, rgba(10, 18, 26, 0.96), rgba(7, 24, 21, 0.94)); padding: 1.1rem; position: sticky; top: 6.5rem;",
                                     div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700;", { t(language, "register.summary.selection") } }
-                                    div { style: "color: var(--text-light); font-size: 1.35rem; font-weight: 700; margin-top: 0.35rem;",
-                                        "{selected_plan_name(language, selected_tier.read().as_str(), &tier_options)}"
-                                    }
-                                    div { style: "color: var(--accent-green); font-size: 1rem; font-weight: 700; margin-top: 0.25rem;",
-                                        "{selected_plan_price(language, selected_tier.read().as_str(), &tier_options)}"
-                                    }
-                                    p { style: "color: var(--text-muted); line-height: 1.6; margin: 0.8rem 0 0;",
-                                        "{selected_plan_summary(language, selected_tier.read().as_str(), &tier_options)}"
-                                    }
+                                    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                    // div { style: "color: var(--text-light); font-size: 1.35rem; font-weight: 700; margin-top: 0.35rem;",
+                                        // "{selected_plan_name(language, selected_tier.read().as_str(), &tier_options)}"
+                                    // }
+                                    // div { style: "color: var(--accent-brand); font-size: 1rem; font-weight: 700; margin-top: 0.25rem;",
+                                        // "{selected_plan_price(language, selected_tier.read().as_str(), &tier_options)}"
+                                    // }
+                                    // p { style: "color: var(--text-muted); line-height: 1.6; margin: 0.8rem 0 0;",
+                                        // "{selected_plan_summary(language, selected_tier.read().as_str(), &tier_options)}"
+                                    // }
                                     div { style: "margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(148, 163, 184, 0.14); display: grid; gap: 0.55rem; color: var(--text-muted); font-size: 0.92rem;",
-                                        div { strong { style: "color: var(--text-light);", { t(language, "register.summary.billing") } } { selected_billing_label(language, selected_billing.read().as_str()) } }
-                                        div { strong { style: "color: var(--text-light);", { t(language, "register.summary.payment") } } { selected_payment_label(language, selected_payment_method.read().as_str()) } }
+                                        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                        // div { strong { style: "color: var(--text-light);", { t(language, "register.summary.billing") } } { selected_billing_label(language, selected_billing.read().as_str()) } }
+                                        // div { strong { style: "color: var(--text-light);", { t(language, "register.summary.payment") } } { selected_payment_label(language, selected_payment_method.read().as_str()) } }
                                         div { strong { style: "color: var(--text-light);", { t(language, "register.summary.account") } } "{email.read()}" }
                                     }
                                 }
@@ -800,6 +918,50 @@ pub fn RegisterPage(lang: Language) -> Element {
             }
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+struct SignupIntentView {
+    provider: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    email_verified: bool,
+    #[serde(default)]
+    suggested_username: Option<String>,
+    #[serde(default)]
+    wallet_address: Option<String>,
+}
+
+fn provider_label(language: Language, provider: &str) -> &'static str {
+    match provider {
+        "google" => "Google",
+        "x" => "X",
+        "discord" => "Discord",
+        _ => t(language, "register.intent.wallet"),
+    }
+}
+
+/// The paid plan as checkout query parameters (`tier=pro&billing=annual&…`),
+/// or `None` for the free plan. Coupon and reseller ride along from the URL.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn checkout_query(tier: String, billing: String, payment_method: String) -> Option<String> {
+    if tier.trim().is_empty() || tier == "free" {
+        return None;
+    }
+    let mut params = vec![format!("tier={tier}")];
+    if !billing.trim().is_empty() {
+        params.push(format!("billing={billing}"));
+    }
+    if !payment_method.trim().is_empty() {
+        params.push(format!("payment_method={payment_method}"));
+    }
+    for key in ["coupon", "reseller"] {
+        if let Some(value) = query_param(key).filter(|value| !value.trim().is_empty()) {
+            params.push(format!("{key}={value}"));
+        }
+    }
+    Some(params.join("&"))
 }
 
 fn affiliate_from_query() -> Option<String> {
@@ -920,9 +1082,13 @@ fn selected_payment_label(language: Language, payment: &str) -> &'static str {
 }
 
 fn initial_selected_tier() -> String {
-    query_param("tier")
-        .filter(|value| matches!(value.as_str(), "free" | "basic" | "pro" | "advanced"))
-        .unwrap_or_else(|| "pro".to_string())
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // Signup is free-only while pricing is hidden, so no paid checkout starts after registering.
+    // query_param("tier")
+        // .filter(|value| matches!(value.as_str(), "free" | "basic" | "pro" | "advanced"))
+        // .unwrap_or_else(|| "pro".to_string())
+    "free".to_string()
 }
 
 fn initial_selected_billing() -> String {
@@ -1117,7 +1283,8 @@ async fn perform_register_with_affiliate(
     legal_accepted: bool,
     consent_language: &str,
     captcha_token: Option<String>,
-) -> Result<String, String> {
+    signup_plan: Option<String>,
+) -> Result<(String, bool), String> {
     send_frontend_log(
         "register",
         "info",
@@ -1141,6 +1308,7 @@ async fn perform_register_with_affiliate(
         "risk_acknowledged": legal_accepted,
         "consent_language": consent_language,
         "cf_turnstile_token": captcha_token,
+        "signup_plan": signup_plan,
     });
     let response = match grpc_text("POST", "/api/auth/register", Some(body.to_string())).await {
         Ok(value) => value,
@@ -1168,11 +1336,16 @@ async fn perform_register_with_affiliate(
     .await;
 
     if let Ok(value) = serde_json::from_str::<Value>(&response) {
+        let session_started = value
+            .get("session_started")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
         if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-            return Ok(msg.to_string());
+            return Ok((msg.to_string(), session_started));
         }
+        return Ok((response, session_started));
     }
-    Ok(response)
+    Ok((response, false))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1185,6 +1358,7 @@ fn perform_register_with_affiliate(
     _legal_accepted: bool,
     _consent_language: &str,
     _captcha_token: Option<String>,
-) -> Result<String, String> {
+    _signup_plan: Option<String>,
+) -> Result<(String, bool), String> {
     Err(t(language, "register.error.web_only").to_string())
 }

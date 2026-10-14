@@ -39,7 +39,7 @@ fn Layout(children: Element) -> Element {
                         style: "height: 40px; width: auto;"
                     }
                     span { 
-                        style: "margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);",
+                        style: "margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-brand);",
                         "EpochalQuant"
                     }
                 }

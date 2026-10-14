@@ -329,6 +329,26 @@ fn icon_body(name: &'static str) -> Option<Element> {
         "loader" => rsx! {
             path { d: "M12 3a9 9 0 1 0 9 9" }
         },
+
+        // -- Files and capture ---------------------------------------------
+        "download" => rsx! {
+            path { d: "M4 15.5v2.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5" }
+            polyline { points: "7.5 10.5 12 15 16.5 10.5" }
+            line { x1: "12", y1: "15", x2: "12", y2: "3.5" }
+        },
+        "upload" => rsx! {
+            path { d: "M4 15.5v2.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5" }
+            polyline { points: "16.5 8 12 3.5 7.5 8" }
+            line { x1: "12", y1: "3.5", x2: "12", y2: "15" }
+        },
+        "camera" => rsx! {
+            path { d: "M3.5 8.5a2 2 0 0 1 2-2h2.2l1.6-2.5h5.4l1.6 2.5h2.2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" }
+            circle { cx: "12", cy: "12.8", r: "3.6" }
+        },
+        "search" => rsx! {
+            circle { cx: "10.8", cy: "10.8", r: "6.8" }
+            line { x1: "15.8", y1: "15.8", x2: "20.5", y2: "20.5" }
+        },
         _ => return None,
     };
     Some(body)

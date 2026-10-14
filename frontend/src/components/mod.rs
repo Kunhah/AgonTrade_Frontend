@@ -17,6 +17,7 @@ pub mod onchain_connect;
 pub mod billing_cycle_selector;
 pub mod blofin_promo_panel;
 pub mod cookie_consent;
+pub mod subscription_terms;
 pub mod risk_disclosure;
 pub mod agent_chat_widget;
 pub mod mobile_app_prompt;
@@ -38,6 +39,7 @@ pub mod org_governance_panel;
 pub mod org_research_panel;
 pub mod org_audit_panel;
 pub mod exchange_connect_button;
+pub mod hyperliquid_connect;
 pub mod admin_broadcast_panel;
 pub mod announcements_panel;
 // News surfaces link to Route::NewsRoute, which is web/desktop-only (the mobile app ships no
@@ -62,8 +64,14 @@ pub mod icon;
 // The markets workspace: the live analytics surface, the chart reader, news
 // tone, position sizing and the glossary. Built for every target — the
 // dashboard hosts it and the dashboard builds for mobile too.
+pub mod market_intelligence_panel;
 pub mod market_tools;
 pub mod chart_reader_panel;
 pub mod news_tone_panel;
+pub mod sentiment_panel;
 pub mod glossary_panel;
 pub mod market_workspace;
+pub mod wallet_sign_in;
+pub mod connect_to_trade;
+pub mod login_methods_panel;
+pub mod terminal;

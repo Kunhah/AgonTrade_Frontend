@@ -8,6 +8,7 @@ use serde_json::json;
 use crate::components::allowance_approval::AllowanceApprovalCard;
 use crate::components::auth_panel::{AuthPanel, AuthSession};
 use crate::components::sso_login_button::SsoLoginButton;
+use crate::components::wallet_sign_in::WalletSignInButton;
 use crate::i18n::Language;
 use crate::seo::{apply_seo, login_seo};
 use crate::app::Route;
@@ -34,6 +35,11 @@ pub fn LoginPage(lang: Language) -> Element {
         use_effect({
             to_owned![registered_message, show_allowance_prompt, allowance_referrer];
             move || {
+                if decoded_query_param("confirmed").is_some() {
+                    registered_message.set(Some(
+                        crate::i18n::t(language, "login.confirmed.notice").to_string(),
+                    ));
+                }
                 if let Some(val) = decoded_query_param("registered") {
                     if !val.is_empty() && val != "0" {
                         registered_message.set(Some(
@@ -51,13 +57,17 @@ pub fn LoginPage(lang: Language) -> Element {
         #[cfg(target_arch = "wasm32")]
         {
             spawn_local(async move {
-                if let Some(checkout) = pending_checkout_from_query() {
-                    if start_checkout_after_login(checkout, language).await.is_ok() {
-                        return;
-                    }
-                }
+                // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                // if let Some(checkout) = pending_checkout_from_query() {
+                    // if start_checkout_after_login(checkout, language).await.is_ok() {
+                        // return;
+                    // }
+                // }
                 let target = if session.post_login_path == "/vault-9f3c7b" {
                     format!("/{}/vault-9f3c7b", language.as_path())
+                } else if let Some(next) = crate::utils::post_login::take() {
+                    format!("/{}/{next}", language.as_path())
                 } else {
                     format!("/{}/dashboard", language.as_path())
                 };
@@ -94,6 +104,26 @@ pub fn LoginPage(lang: Language) -> Element {
                         AllowanceApprovalCard {
                             lang: language,
                             referrer: allowance_referrer.read().clone(),
+                        }
+                    }
+                    div { style: "max-width: 460px; margin: 0 auto 1rem;",
+                        WalletSignInButton {
+                            lang: language,
+                            on_logged_in: move |path: String| {
+                                handle_auth(AuthSession {
+                                    username: String::new(),
+                                    tier: 0,
+                                    is_admin: false,
+                                    post_login_path: path,
+                                });
+                            },
+                            on_signup_required: move |_| {
+                                #[cfg(target_arch = "wasm32")]
+                                {
+                                    let target = format!("/{}/register?signup=wallet", language.as_path());
+                                    let _ = navigate_to_internal_path(&target);
+                                }
+                            },
                         }
                     }
                     SsoLoginButton { lang: language }

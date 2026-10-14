@@ -357,7 +357,10 @@ impl MarketplaceService {
         let risk_level = req.risk_level.unwrap_or(existing.risk_level);
         let config_json = req.config_json.unwrap_or(existing.config_json);
         let tags = req.tags.unwrap_or(existing.tags);
-        let is_public = req.is_public.unwrap_or(existing.is_public);
+        // Moderation is the platform's call, not the author's: a listing taken
+        // down (e.g. after a copyright notice) stays down whatever the edit says.
+        let moderation_status = existing.moderation_status.clone();
+        let is_public = moderation_status != "removed" && req.is_public.unwrap_or(existing.is_public);
         let price_cents = sanitize_price_cents(req.price_cents.or(Some(existing.price_cents)));
         let performance_source = normalize_performance_source(
             req.performance_source
@@ -391,11 +394,6 @@ impl MarketplaceService {
         let allow_commercial_use = req
             .allow_commercial_use
             .unwrap_or(existing.allow_commercial_use);
-        let moderation_status = normalize_moderation_status(
-            req.moderation_status
-                .as_deref()
-                .or(Some(existing.moderation_status.as_str())),
-        );
         let now = Utc::now();
 
         sqlx::query(

@@ -7,7 +7,7 @@ use axum::{
     extract::{ConnectInfo, Json, Path, Query},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware,
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{any, delete, get, post, put},
     Extension, Router,
 };
@@ -22,9 +22,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
 use tower_governor::{
     governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor, GovernorLayer,
 };
@@ -37,6 +35,7 @@ use tower_http::{
 use url::form_urlencoded;
 use uuid::Uuid;
 
+mod admin_trap;
 mod affiliate;
 mod affiliate_commissions;
 mod announcements;
@@ -49,6 +48,7 @@ mod bot_user_sync;
 #[allow(dead_code)]
 // self-contained module; items are used once the Coinbase OAuth route is mounted
 mod coinbase_oauth;
+mod copyright;
 mod cpu_budget;
 // Exchange "deep-link connect" guides — one file per exchange so each can be lifted
 // into another project on its own (alongside exchange_connect.rs for the shared types).
@@ -100,6 +100,8 @@ mod oauth;
 mod okx_connect;
 mod paddle_payment;
 mod passwords;
+mod public_terminal;
+mod renewal_notices;
 mod payouts;
 mod paypal_payouts;
 mod reseller;
@@ -222,75 +224,6 @@ struct AdminMirrorUserSnapshot {
 #[derive(Debug, Deserialize)]
 struct ResellerSalesQuery {
     limit: Option<usize>,
-}
-
-#[derive(Debug, Clone)]
-struct TrapHitWindow {
-    window_started_at: Instant,
-    hits_in_window: u32,
-    blocked_until: Option<Instant>,
-}
-
-#[derive(Debug)]
-struct AdminTrapGuard {
-    max_hits_per_window: u32,
-    window: Duration,
-    block_duration: Duration,
-    records: Mutex<HashMap<IpAddr, TrapHitWindow>>,
-}
-
-impl AdminTrapGuard {
-    fn new(max_hits_per_window: u32, window: Duration, block_duration: Duration) -> Self {
-        Self {
-            max_hits_per_window,
-            window,
-            block_duration,
-            records: Mutex::new(HashMap::new()),
-        }
-    }
-
-    async fn register_probe(&self, ip: IpAddr) -> Option<u64> {
-        let now = Instant::now();
-        let mut records = self.records.lock().await;
-
-        if records.len() > 8_000 {
-            records.retain(|_, state| {
-                state
-                    .blocked_until
-                    .map(|until| until > now)
-                    .unwrap_or_else(|| now.duration_since(state.window_started_at) <= self.window)
-            });
-        }
-
-        let state = records.entry(ip).or_insert(TrapHitWindow {
-            window_started_at: now,
-            hits_in_window: 0,
-            blocked_until: None,
-        });
-
-        if let Some(until) = state.blocked_until {
-            if until > now {
-                return Some((until - now).as_secs().max(1));
-            }
-            state.blocked_until = None;
-            state.window_started_at = now;
-            state.hits_in_window = 0;
-        }
-
-        if now.duration_since(state.window_started_at) > self.window {
-            state.window_started_at = now;
-            state.hits_in_window = 0;
-        }
-
-        state.hits_in_window += 1;
-        if state.hits_in_window > self.max_hits_per_window {
-            let until = now + self.block_duration;
-            state.blocked_until = Some(until);
-            return Some(self.block_duration.as_secs().max(1));
-        }
-
-        None
-    }
 }
 
 fn build_query(params: &[(&str, String)]) -> String {
@@ -697,6 +630,9 @@ async fn run() {
             .await
             .expect("Failed to init auth service"),
     );
+    copyright::initialize_schema(auth_service.pool())
+        .await
+        .expect("Failed to init copyright notices schema");
     // Wire the auth/bot granters used by the expiry + dunning sweeps. The
     // confirmation worker (which grants tiers through the shared billing engine)
     // is spawned later, once the full services bundle exists.
@@ -819,6 +755,9 @@ async fn run() {
     let background_workers_enabled = std::env::var("BACKGROUND_WORKERS_ENABLED")
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
         .unwrap_or(true);
+    // Not a billing or notification worker: the landing page hero reads it on
+    // every brand, so it runs whatever BACKGROUND_WORKERS_ENABLED says.
+    tokio::spawn(public_terminal::run_poller());
     if !background_workers_enabled {
         println!("⏸️  BACKGROUND_WORKERS_ENABLED=false: billing and notification workers are not started");
     }
@@ -830,6 +769,11 @@ async fn run() {
         // Dunning: downgrade Stripe subscriptions whose grace window lapsed after a
         // failed renewal (set by the invoice.payment_failed webhook).
         tokio::spawn(crypto_service.clone().run_dunning_worker());
+        // Emails card subscribers before every automatic renewal.
+        tokio::spawn(renewal_notices::run_worker(
+            auth_service.pool().clone(),
+            email_service.clone(),
+        ));
     }
 
     let wallet_service = Arc::new(WalletService::new_from_env().await);
@@ -1229,6 +1173,13 @@ async fn run() {
             post(identity_routes::register_handler).layer(GovernorLayer::new(register_rate_limit)),
         )
         .route("/confirm/{token}", get(identity_routes::confirm_handler))
+        .route(
+            "/signup-intent",
+            get(identity_routes::signup_intent_handler)
+                .delete(identity_routes::signup_intent_discard_handler),
+        )
+        .route("/wallet/challenge", post(identity_routes::wallet_challenge_handler))
+        .route("/wallet/verify", post(identity_routes::wallet_verify_handler))
         .merge(identity_routes::oauth_routes())
         .layer(GovernorLayer::new(auth_rate_limit));
 
@@ -1273,6 +1224,16 @@ async fn run() {
         .route("/unsubscribe", post(email_service::unsubscribe_newsletter))
         .layer(GovernorLayer::new(public_rate_limit.clone()));
 
+    // Public legal channels: the signed unsubscribe link in marketing email
+    // and copyright notices.
+    let compliance_routes = Router::new()
+        .route(
+            "/api/email/unsubscribe",
+            get(email_service::unsubscribe_page).post(email_service::unsubscribe_confirm),
+        )
+        .route("/api/copyright/notices", post(copyright::submit_notice))
+        .layer(GovernorLayer::new(public_rate_limit.clone()));
+
     let freebies_routes = Router::new()
         .route("/send", post(email_service::send_freebies_email))
         .layer(GovernorLayer::new(public_rate_limit.clone()));
@@ -1281,14 +1242,15 @@ async fn run() {
         .route("/request", post(business_leads::submit_business_request))
         .layer(GovernorLayer::new(public_rate_limit));
 
-    let admin_trap_guard = Arc::new(AdminTrapGuard::new(
-        6,
-        Duration::from_secs(60),
-        Duration::from_secs(15 * 60),
-    ));
+    let admin_trap = Arc::new(admin_trap::AdminTrap::new());
 
     let admin_routes = Router::new()
         .route("/status", get(admin_status))
+        .route("/copyright/notices", get(copyright::admin_list))
+        .route(
+            "/copyright/notices/{id}/decision",
+            post(copyright::admin_decide),
+        )
         .route("/blog/posts", get(blog::list_admin_posts))
         .route("/blog/posts", post(blog::create_admin_post))
         .route("/blog/posts/{slug}", put(blog::update_admin_post))
@@ -1514,6 +1476,15 @@ async fn run() {
             "/api/users/me/mfa/totp",
             delete(identity_routes::current_user_totp_disable_handler),
         )
+        .route(
+            "/api/users/me/identities",
+            get(identity_routes::identities_list_handler)
+                .delete(identity_routes::identity_unlink_handler),
+        )
+        .route(
+            "/api/users/me/identities/wallet",
+            post(identity_routes::identity_wallet_link_handler),
+        )
         .route("/api/users/me/export", get(current_user_export_handler))
         .route("/api/users/me/consent", post(current_user_consent_handler))
         // Durable live-trading risk acknowledgement. Proxies to the bot service,
@@ -1600,6 +1571,9 @@ async fn run() {
         // /api/arbitrage/... and we forward to the container with the caller's
         // access token. See `arbitrage_proxy`.
         .route("/api/arbitrage/{*rest}", any(arbitrage_proxy::proxy))
+        // Anonymous, delayed slice of the arbitrage terminal for the landing
+        // page hero. Served from memory; see `public_terminal`.
+        .route("/api/public/terminal-preview", get(public_terminal::handler))
         // Limit orders
         .route("/api/limit-orders", post(proxy_create_limit_order))
         .route("/api/limit-orders", get(proxy_list_limit_orders))
@@ -1703,6 +1677,14 @@ async fn run() {
         // Credentials
         .route("/api/credentials", get(proxy_list_credentials))
         .route("/api/credentials", post(proxy_create_credential))
+        .route(
+            "/api/brokers/hyperliquid/agent/prepare",
+            post(proxy_hyperliquid_agent_prepare),
+        )
+        .route(
+            "/api/brokers/hyperliquid/agent/confirm",
+            post(proxy_hyperliquid_agent_confirm),
+        )
         .route(
             "/api/credentials/{id}/rotate",
             post(proxy_rotate_credential),
@@ -2057,9 +2039,13 @@ async fn run() {
         )
         .route("/api/log", post(frontend_log_handler))
         .route("/api/agent/chat", post(agent_chat_handler))
-        .route("/admin", get(admin_trap_page_handler))
-        .route("/{lang}/admin", get(admin_trap_page_localized_handler))
+        .route("/admin", get(admin_trap::page).post(admin_trap::submit))
+        .route(
+            "/{lang}/admin",
+            get(admin_trap::page_localized).post(admin_trap::submit_localized),
+        )
         .nest(ADMIN_API_PREFIX, admin_routes)
+        .merge(compliance_routes)
         .nest("/api/newsletter", newsletter_routes)
         .nest("/api/freebies", freebies_routes)
         .nest("/api/free-tools", free_tools::routes())
@@ -2160,7 +2146,7 @@ async fn run() {
         .layer(Extension(business_metrics_service))
         .layer(Extension(analytics_service))
         .layer(Extension(business_leads_service))
-        .layer(Extension(admin_trap_guard))
+        .layer(Extension(admin_trap))
         // Security response headers (defense-in-depth). Applied to all HTML/API
         // responses produced by the inner routes. CSP is a safety net behind the
         // existing escaping (escapeHtml on admin renders) + server-side ammonia
@@ -2552,169 +2538,6 @@ fn redact_query_key_value(input: &str, key: &str) -> String {
         }
     }
     out
-}
-
-async fn admin_trap_page_handler(
-    Extension(admin_trap_guard): Extension<Arc<AdminTrapGuard>>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let ip = resolve_client_ip(&headers, addr);
-    let ua = headers
-        .get(header::USER_AGENT)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("<unknown>");
-    if let Some(locked_for_seconds) = admin_trap_guard.register_probe(ip).await {
-        println!(
-            "[trap][admin] throttled path=/admin ip={} locked_for={}s user_agent={}",
-            ip, locked_for_seconds, ua
-        );
-        let html = format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Security Hold</title></head><body style=\"font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:#0f1419; color:#d6e2ea;\"><div style=\"max-width:760px;margin:4rem auto;padding:1.25rem;border:1px solid #2a3a45;border-radius:12px;background:#111a20;\"><h1 style=\"margin:0 0 .5rem 0;color:#ffb4b4;\">Security hold active</h1><p>Please wait <strong>{}</strong> seconds before retrying.</p><p style=\"color:#9fb3c2;\">Repeated automated probes trigger a temporary lockout.</p></div></body></html>",
-            locked_for_seconds
-        );
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            [
-                (header::CACHE_CONTROL, "no-store, max-age=0"),
-                (header::PRAGMA, "no-cache"),
-                (header::RETRY_AFTER, "60"),
-                (
-                    header::HeaderName::from_static("x-robots-tag"),
-                    "noindex, nofollow, noarchive",
-                ),
-            ],
-            Html(html),
-        )
-            .into_response();
-    }
-    println!(
-        "[trap][admin] probe path=/admin ip={} user_agent={}",
-        ip, ua
-    );
-    let html = r#"<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EpochalQuant Admin Console</title>
-  <style>
-    body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: radial-gradient(circle at 10% 20%, #15222e 0%, #0b1117 55%, #070b10 100%); color: #d6e2ea; margin: 0; }
-    .wrap { max-width: 860px; margin: 4rem auto; padding: 1.5rem; border: 1px solid #2a3a45; border-radius: 14px; background: rgba(17, 26, 32, 0.92); box-shadow: 0 30px 80px rgba(0,0,0,0.45); }
-    h1 { margin: 0 0 0.35rem 0; color: #8fd3b8; font-size: 1.25rem; }
-    .dim { color: #9fb3c2; margin: 0 0 1rem 0; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
-    .panel { background: #0d151b; border: 1px solid #1f2e39; border-radius: 10px; padding: 1rem; }
-    .label { display: block; font-size: 0.8rem; color: #9fb3c2; margin: 0.6rem 0 0.3rem; }
-    .input { width: 100%; box-sizing: border-box; background: #081017; color: #e5eff6; border: 1px solid #29404f; border-radius: 8px; padding: 0.65rem 0.7rem; }
-    .btn { margin-top: 0.9rem; width: 100%; background: linear-gradient(135deg, #2aa37e, #1f7a5f); color: #03100b; font-weight: 700; border: none; border-radius: 8px; padding: 0.75rem; cursor: pointer; }
-    .btn:disabled { opacity: 0.65; cursor: wait; }
-    .badge { display: inline-block; font-size: 0.72rem; border: 1px solid #2d5a49; color: #8fd3b8; background: rgba(20, 72, 55, 0.25); border-radius: 999px; padding: 0.22rem 0.55rem; margin-bottom: 0.45rem; }
-    .log { font-size: 0.84rem; background: #0a1116; border: 1px solid #1f2e39; border-radius: 8px; padding: 0.75rem; min-height: 140px; white-space: pre-line; color: #a9bcc8; }
-    .warn { color: #ffd38f; }
-    .deny { color: #ff9f9f; font-weight: 700; }
-    .ok { color: #8fd3b8; }
-    .foot { margin-top: 0.9rem; font-size: 0.78rem; color: #8ea3b3; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <span class="badge">Restricted Internal Surface</span>
-    <h1>EpochalQuant Administrative Console</h1>
-    <p class="dim">Hardware-backed authentication and operator approval are required for this environment.</p>
-    <div class="grid">
-      <div class="panel">
-        <form id="trap-form">
-          <label class="label" for="user">Operator ID</label>
-          <input class="input" id="user" type="text" placeholder="root.operator" autocomplete="off" />
-
-          <label class="label" for="pass">Password</label>
-          <input class="input" id="pass" type="password" placeholder="••••••••••••" autocomplete="off" />
-
-          <label class="label" for="otp">2FA Token</label>
-          <input class="input" id="otp" type="text" placeholder="6-digit token" autocomplete="off" />
-
-          <label class="label" for="challenge">Challenge Phrase</label>
-          <input class="input" id="challenge" type="text" placeholder="type: I HAVE NO PROD ACCESS" autocomplete="off" />
-
-          <button id="submit" class="btn" type="submit">Authenticate</button>
-        </form>
-      </div>
-      <div class="panel">
-        <div id="log" class="log">[system] awaiting operator authentication...</div>
-      </div>
-    </div>
-    <div class="foot">Suggestion: enjoy your coffee and read the docs instead of scanning random URLs.</div>
-  </div>
-  <script>
-    (function() {
-      const form = document.getElementById('trap-form');
-      const log = document.getElementById('log');
-      const btn = document.getElementById('submit');
-      let attempts = 0;
-
-      function write(lines) {
-        log.textContent = lines.join('\n');
-      }
-
-      form.addEventListener('submit', function(ev) {
-        ev.preventDefault();
-        attempts += 1;
-        btn.disabled = true;
-        write([
-          '[system] validating operator identity...',
-          '[system] checking signed device certificate...',
-          '[system] verifying time-based token...',
-          '[warn] anomaly score: HIGH',
-          '[warn] initiating secondary approval flow...'
-        ]);
-
-        setTimeout(function() {
-          const lines = [
-            '[deny] access denied',
-            '[system] reason: operator not allowlisted for this environment',
-            '[system] request id: TRAP-' + String(Date.now()).slice(-8),
-            attempts >= 2
-              ? '[warn] repeated attempts detected; telemetry escalated'
-              : '[system] event captured for security review'
-          ];
-          write(lines);
-          btn.disabled = false;
-        }, 1450);
-      });
-    })();
-  </script>
-</body>
-</html>"#;
-
-    (
-        [
-            (header::CACHE_CONTROL, "no-store, max-age=0"),
-            (header::PRAGMA, "no-cache"),
-            (
-                header::HeaderName::from_static("x-robots-tag"),
-                "noindex, nofollow, noarchive",
-            ),
-        ],
-        Html(html.to_string()),
-    )
-        .into_response()
-}
-
-async fn admin_trap_page_localized_handler(
-    Path(lang): Path<String>,
-    Extension(admin_trap_guard): Extension<Arc<AdminTrapGuard>>,
-    connect: ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let normalized = lang.trim().to_ascii_lowercase();
-    if !matches!(normalized.as_str(), "en-us" | "pt-br" | "es") {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    admin_trap_page_handler(Extension(admin_trap_guard), connect, headers)
-        .await
-        .into_response()
 }
 
 async fn affiliate_register_handler(
@@ -3712,7 +3535,7 @@ fn load_referral_owner_config(
     })
 }
 
-fn select_referral_chain(requested_chain: Option<&str>) -> Result<String, String> {
+pub(crate) fn select_referral_chain(requested_chain: Option<&str>) -> Result<String, String> {
     let requested = requested_chain
         .map(normalize_chain_name)
         .filter(|v| !v.is_empty());
@@ -4009,13 +3832,27 @@ async fn admin_auth_middleware(request: Request<Body>, next: Next) -> Result<Res
         .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let token = extract_auth_token(request.headers()).map_err(|_| StatusCode::NOT_FOUND)?;
 
+    let client_ip = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| resolve_client_ip(request.headers(), *addr));
+
+    // Addresses that submitted the `/admin` honeypot form are refused outright,
+    // valid token or not — see admin_trap.rs.
+    if let (Some(trap), Some(ip)) = (
+        request.extensions().get::<Arc<admin_trap::AdminTrap>>(),
+        client_ip,
+    ) {
+        if trap.is_flagged(ip).await {
+            tracing::warn!("admin api: refused a flagged address");
+            return Err(StatusCode::NOT_FOUND);
+        }
+    }
+
     // Device binding: resolve the real client IP (honouring trusted proxy
     // headers) and the client-supplied machine fingerprint, so a stolen admin
     // JWT replayed from a different machine on a different network is rejected.
-    let request_ip = request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(addr)| resolve_client_ip(request.headers(), *addr).to_string());
+    let request_ip = client_ip.map(|ip| ip.to_string());
     let machine_fingerprint = request
         .headers()
         .get("x-machine-fingerprint")
@@ -6327,6 +6164,51 @@ async fn proxy_create_credential(
     }
 }
 
+/// Hyperliquid wallet onboarding. Errors pass through with their status so the
+/// UI can show the bot's message (e.g. "deposit USDC to Hyperliquid first").
+async fn proxy_hyperliquid_agent_prepare(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.post_json(&token, "/api/brokers/hyperliquid/agent/prepare", &payload).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_hyperliquid_agent_prepare", &e),
+    }
+}
+
+async fn proxy_hyperliquid_agent_confirm(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.post_json(&token, "/api/brokers/hyperliquid/agent/confirm", &payload).await {
+        Ok(value) => {
+            audit_credential_action(
+                &auth_service,
+                &headers,
+                &token,
+                "credential_created",
+                value.get("credential_id").and_then(|v| v.as_str()).unwrap_or(""),
+                serde_json::json!({ "broker": "hyperliquid", "via": "wallet_agent" }),
+                true,
+            )
+            .await;
+            Json(value).into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_hyperliquid_agent_confirm", &e),
+    }
+}
+
 async fn proxy_rotate_credential(
     Extension(api_client): Extension<Arc<ApiClient>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
@@ -8591,6 +8473,14 @@ async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response,
             // cross-site POST can't carry it, and logout only clears cookies.
             | "/api/auth/refresh"
             | "/api/auth/logout"
+            // Pre-login: no session, so no CSRF cookie yet. The wallet
+            // signature and the HttpOnly sign-up cookie carry the proof.
+            | "/api/auth/wallet/challenge"
+            | "/api/auth/wallet/verify"
+            | "/api/auth/signup-intent"
+            // Authorised by the HMAC token in the link, and posted from a page
+            // opened out of an email, which never carries the CSRF header.
+            | "/api/email/unsubscribe"
     ) || path.starts_with("/api/auth/confirm/")
         || path.starts_with("/api/auth/google/")
         || path.starts_with("/api/auth/x/");

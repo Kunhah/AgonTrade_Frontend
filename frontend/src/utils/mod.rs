@@ -11,3 +11,5 @@ pub mod solana_wallet;
 pub mod evm_wallet;
 pub mod market_render;
 pub mod campaign;
+pub mod post_login;
+pub mod wallet_auth;

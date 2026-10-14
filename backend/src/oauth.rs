@@ -15,14 +15,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::auth::signup::{ProviderIdentity, SignInOutcome, SIGNUP_COOKIE, SIGNUP_TTL_MINUTES};
 use crate::auth::{AuthError, AuthService};
 use std::time::Duration;
 use tokio::time::sleep;
-
-struct OAuthIdentity {
-    email: String,
-    username: String,
-}
 
 #[derive(Debug, Deserialize)]
 pub struct OAuthCallbackQuery {
@@ -212,27 +208,43 @@ async fn handle_oauth_callback(
         (StatusCode::BAD_REQUEST, "Authentication failed".into())
     })?;
 
-    let login = match auth_service
-        .authenticate_oauth(identity.email, identity.username)
-        .await
-    {
-        Ok(login) => login,
+    // An existing account signs in; a new identity goes through the same
+    // register form as everyone else (plan, terms, captcha) before any
+    // session exists.
+    match auth_service.oauth_sign_in(identity).await {
+        Ok(SignInOutcome::LoggedIn(login)) => Ok(redirect_with_token(
+            login.access_token,
+            login.refresh_token,
+            login.username,
+            login.expires_in,
+        )),
+        Ok(SignInOutcome::SignupRequired(token)) => {
+            println!("[auth][oauth] provider={} new identity -> register", provider);
+            Ok(redirect_to_signup(provider, token))
+        }
         Err(AuthError::AdminOauthBlocked) => {
             println!("[auth][oauth] provider={} admin oauth blocked", provider);
             oauth_failure_delay().await;
-            return Ok(redirect_with_error(
+            Ok(redirect_with_error(
                 "Admin accounts must sign in with email and password.",
-            ));
+            ))
         }
-        Err(err) => return Err(map_auth_error(err)),
-    };
+        Err(AuthError::Unconfirmed) => Ok(redirect_with_error(
+            "Please confirm your email before logging in.",
+        )),
+        Err(err) => Err(map_auth_error(err)),
+    }
+}
 
-    Ok(redirect_with_token(
-        login.access_token,
-        login.refresh_token,
-        login.username,
-        login.expires_in,
-    ))
+fn redirect_to_signup(provider: &str, token: Uuid) -> Response {
+    let base = oauth_redirect_base();
+    let url = format!("{}/register?signup={}", base, urlencoding::encode(provider));
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::SET_COOKIE,
+        auth_cookie(SIGNUP_COOKIE, &token.to_string(), SIGNUP_TTL_MINUTES * 60),
+    );
+    (headers, Redirect::temporary(&url)).into_response()
 }
 
 fn google_client() -> Result<BasicClient, (StatusCode, String)> {
@@ -377,77 +389,62 @@ async fn fetch_userinfo(url: &str, access_token: &str) -> Result<Value, (StatusC
     })
 }
 
-fn resolve_identity(provider: &str, value: &Value) -> Result<OAuthIdentity, (StatusCode, String)> {
+fn str_field(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn synthetic_domain(var: &str, fallback: &str) -> String {
+    env::var(var)
+        .unwrap_or_else(|_| fallback.to_string())
+        .trim()
+        .trim_start_matches('@')
+        .to_lowercase()
+}
+
+fn resolve_identity(
+    provider: &str,
+    value: &Value,
+) -> Result<ProviderIdentity, (StatusCode, String)> {
     match provider {
         "google" => {
-            let email = value
-                .get("email")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
+            let subject = str_field(value, "sub");
+            let email = str_field(value, "email").to_lowercase();
             let email_verified = value
                 .get("email_verified")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            let username = value
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or_else(|| {
-                    value
-                        .get("given_name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                })
-                .to_string();
-            if email.trim().is_empty() {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    "Google account missing email.".into(),
-                ));
+            if subject.is_empty() || email.is_empty() {
+                return Err((StatusCode::BAD_REQUEST, "Google account missing id or email.".into()));
             }
-            if !email_verified {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    "Google account email is not verified.".into(),
-                ));
+            let mut username = str_field(value, "name");
+            if username.is_empty() {
+                username = str_field(value, "given_name");
             }
-            let username = if username.trim().is_empty() {
-                email.split('@').next().unwrap_or("google_user").to_string()
-            } else {
-                username
-            };
-            Ok(OAuthIdentity { email, username })
+            if username.is_empty() {
+                username = email.split('@').next().unwrap_or("google_user").to_string();
+            }
+            Ok(ProviderIdentity {
+                provider: "google".into(),
+                subject,
+                email: Some(email),
+                email_verified,
+                suggested_username: username,
+                legacy_email: None,
+            })
         }
         "x" => {
             let data = value.get("data").unwrap_or(value);
-            let id = data
-                .get("id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
+            let id = str_field(data, "id");
             if id.is_empty() {
                 return Err((StatusCode::BAD_REQUEST, "X account missing id.".into()));
             }
-            let handle = data
-                .get("username")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let display = data
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let domain = env::var("X_EMAIL_DOMAIN")
-                .unwrap_or_else(|_| "x.oauth".to_string())
-                .trim()
-                .trim_start_matches('@')
-                .to_lowercase();
-            let email = format!("{}@{}", id, domain);
+            let handle = str_field(data, "username");
+            let display = str_field(data, "name");
             let username = if !handle.is_empty() {
                 handle
             } else if !display.is_empty() {
@@ -455,58 +452,29 @@ fn resolve_identity(provider: &str, value: &Value) -> Result<OAuthIdentity, (Sta
             } else {
                 format!("x_{}", id)
             };
-            Ok(OAuthIdentity { email, username })
+            // X gives no email. The register form asks for one and it is
+            // confirmed like any email sign-up.
+            Ok(ProviderIdentity {
+                provider: "x".into(),
+                legacy_email: Some(format!("{}@{}", id, synthetic_domain("X_EMAIL_DOMAIN", "x.oauth"))),
+                subject: id,
+                email: None,
+                email_verified: false,
+                suggested_username: username,
+            })
         }
         "discord" => {
-            let id = value
-                .get("id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
+            let id = str_field(value, "id");
             if id.is_empty() {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    "Discord account missing id.".into(),
-                ));
+                return Err((StatusCode::BAD_REQUEST, "Discord account missing id.".into()));
             }
             let verified = value
                 .get("verified")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            let raw_email = value
-                .get("email")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            // Prefer the real verified email; otherwise fall back to a
-            // stable synthetic address keyed on the Discord user id so the
-            // account still resolves uniquely (same approach as X).
-            let email = if verified && !raw_email.is_empty() {
-                raw_email
-            } else {
-                let domain = env::var("DISCORD_EMAIL_DOMAIN")
-                    .unwrap_or_else(|_| "discord.oauth".to_string())
-                    .trim()
-                    .trim_start_matches('@')
-                    .to_lowercase();
-                format!("{}@{}", id, domain)
-            };
-            // `global_name` is the display name; `username` is the unique
-            // handle. Prefer the display name, fall back to the handle.
-            let display = value
-                .get("global_name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let handle = value
-                .get("username")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
+            let raw_email = str_field(value, "email").to_lowercase();
+            let display = str_field(value, "global_name");
+            let handle = str_field(value, "username");
             let username = if !display.is_empty() {
                 display
             } else if !handle.is_empty() {
@@ -514,7 +482,18 @@ fn resolve_identity(provider: &str, value: &Value) -> Result<OAuthIdentity, (Sta
             } else {
                 format!("discord_{}", id)
             };
-            Ok(OAuthIdentity { email, username })
+            Ok(ProviderIdentity {
+                provider: "discord".into(),
+                legacy_email: Some(format!(
+                    "{}@{}",
+                    id,
+                    synthetic_domain("DISCORD_EMAIL_DOMAIN", "discord.oauth")
+                )),
+                subject: id,
+                email: (!raw_email.is_empty()).then_some(raw_email),
+                email_verified: verified,
+                suggested_username: username,
+            })
         }
         _ => Err((StatusCode::BAD_REQUEST, "Unknown OAuth provider.".into())),
     }

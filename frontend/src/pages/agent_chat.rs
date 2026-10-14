@@ -200,7 +200,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                         { agent_chat_text(language, "chat.disclaimer") }
                                     }
                                 }
-                                i { class: "fas fa-comments", style: "color: var(--accent-green); font-size: 1.35rem;" }
+                                i { class: "fas fa-comments", style: "color: var(--accent-brand); font-size: 1.35rem;" }
                             }
 
                             div {
@@ -217,8 +217,8 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                     div {
                                         style: "display: grid; gap: 0.55rem;",
                                         div {
-                                            style: "justify-self: end; max-width: 84%; padding: 0.85rem 1rem; border-radius: 8px; background: rgba(0, 217, 167, 0.14); color: var(--text-light); border: 1px solid rgba(0, 217, 167, 0.25);",
-                                            strong { style: "display: block; color: var(--accent-green); font-size: 0.78rem; margin-bottom: 0.25rem;", { agent_chat_text(language, "chat.you") } }
+                                            style: "justify-self: end; max-width: 84%; padding: 0.85rem 1rem; border-radius: 8px; background: rgba(0, 178, 252, 0.098); color: var(--text-light); border: 1px solid rgba(0, 178, 252, 0.175);",
+                                            strong { style: "display: block; color: var(--accent-brand); font-size: 0.78rem; margin-bottom: 0.25rem;", { agent_chat_text(language, "chat.you") } }
                                             span { "{turn.user}" }
                                         }
                                         div {
@@ -260,7 +260,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
                         aside { class: "card",
                             div { class: "card-header",
                                 h3 { class: "card-title", { agent_chat_text(language, "prompts.title") } }
-                                i { class: "fas fa-lightbulb", style: "color: var(--accent-green);" }
+                                i { class: "fas fa-lightbulb", style: "color: var(--accent-brand);" }
                             }
                             div { class: "indicator-grid", style: "grid-template-columns: 1fr;",
                                 div { class: "indicator",

@@ -34,7 +34,7 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
-/// Lowercase, dash-separated brand, e.g. "epochalquant" or "axiom-finance".
+/// Lowercase, dash-separated brand, e.g. "epochalquant" or "agon-trade".
 /// Used as the MCP server name clients show and key their config on.
 pub fn server_slug() -> String {
     BRAND_NAME.to_lowercase().replace(' ', "-")

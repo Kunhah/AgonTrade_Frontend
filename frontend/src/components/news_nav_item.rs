@@ -72,7 +72,7 @@ pub fn NewsNavItem(lang: Language) -> Element {
                 if show_dot {
                     span {
                         "aria-label": t(lang, "news.unread"),
-                        style: "display: inline-block; width: 6px; height: 6px; margin-left: 0.3rem; vertical-align: super; border-radius: 50%; background: #7fe9c4;",
+                        style: "display: inline-block; width: 6px; height: 6px; margin-left: 0.3rem; vertical-align: super; border-radius: 50%; background: #8fd8ff;",
                     }
                 }
             }

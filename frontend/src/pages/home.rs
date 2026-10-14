@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::{
     components::billing_cycle_selector::{BillingCycle, BillingCycleSelector},
-    components::landing_visuals::{ArchNode, ArchitectureMap, RiskCurve, SecurityCrest, Stage, StageViz},
+    components::landing_visuals::{RiskCurve, SecurityCrest, Stage, StageViz},
     components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph},
     components::research_console::ResearchConsole,
     components::icon::Icon,
@@ -45,7 +45,6 @@ const HOME_DEFAULT_BOT_SYMBOLS: &[&str] = &[
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "ADAUSDT", "XRPUSDT",
     "DOGEUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT", "DOTUSDT", "TRXUSDT",
 ];
-const HOME_BOT_ROTATION_MS: u32 = 25_000;
 const HOME_MARKET_PULSE_COUNT: usize = 18;
 
 /// The "idea to execution" cards: `(visual, name, meta, body, three bullets)`.
@@ -114,29 +113,22 @@ const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
 
 /// Left-hand column of the architecture map — the research tooling that feeds
 /// the engine: `(icon, label key, detail key)`.
-const ARCH_INPUTS: [(&str, &str, &str); 4] = [
-    ("flask", "home.arch.in_lab", "home.arch.in_lab_detail"),
-    ("trending-up", "home.arch.in_backtest", "home.arch.in_backtest_detail"),
-    ("shuffle", "home.arch.in_montecarlo", "home.arch.in_montecarlo_detail"),
-    ("list", "home.arch.in_walkforward", "home.arch.in_walkforward_detail"),
-];
-
 /// Right-hand column — what the engine actually drives.
-const ARCH_OUTPUTS: [(&str, &str, &str); 4] = [
-    ("bot", "home.arch.out_bots", "home.arch.out_bots_detail"),
-    ("repeat", "home.arch.out_arb", "home.arch.out_arb_detail"),
-    ("grid", "home.arch.out_grid", "home.arch.out_grid_detail"),
-    ("layers", "home.arch.out_dca", "home.arch.out_dca_detail"),
-];
-
 /// Exchange monograms in the key-custody panel. Deliberately letterforms
 /// rather than brand marks: we are not licensed to reproduce exchange logos,
 /// and a wall of third-party logos reads as endorsement we do not have.
-const SAFETY_VENUES: [(&str, &str); 4] = [
+/// One per backend `*_connect` module: the exchanges a user can actually
+/// connect trade-only keys for.
+const SAFETY_VENUES: [(&str, &str); 9] = [
     ("B", "Binance"),
+    ("BY", "Bybit"),
+    ("O", "OKX"),
+    ("BG", "Bitget"),
+    ("KC", "KuCoin"),
+    ("M", "MEXC"),
     ("C", "Coinbase"),
     ("K", "Kraken"),
-    ("BY", "Bybit"),
+    ("BF", "BloFin"),
 ];
 
 /// The custody guarantees, as i18n keys.
@@ -485,6 +477,17 @@ pub fn HomePage(lang: Language) -> Element {
     let lang_path = language.as_path().to_string();
     let login_href = format!("/{}/login", lang_path);
     let register_href = format!("/{}/register", lang_path);
+    // The hero's CTA: sign up, then land in the arbitrage terminal.
+    let terminal_href = format!(
+        "/{}/register?next={}",
+        lang_path,
+        crate::utils::post_login::ARBITRAGE
+    );
+    let preview = crate::components::terminal::preview::use_preview();
+    let venue_count = match &*preview.read() {
+        crate::components::terminal::preview::PreviewState::Ready(p) if p.venue_count > 0 => Some(p.venue_count),
+        _ => None,
+    };
 
     let seo_content = home_seo(language);
     use_effect(move || {
@@ -523,12 +526,10 @@ pub fn HomePage(lang: Language) -> Element {
                 spawn_local({
                     to_owned![landing_bot, live_symbol, live_pair_display, change_label, bot_snapshot];
                     async move {
+                        // Drawn once per visit. It used to re-draw every 25 s,
+                        // which moved content under the reader with no way to
+                        // pause it (WCAG 2.2.2).
                         rotate_landing_bot(&mut landing_bot, &mut live_symbol, &mut live_pair_display, &mut change_label, &mut bot_snapshot, None).await;
-                        loop {
-                            gloo_timers::future::TimeoutFuture::new(HOME_BOT_ROTATION_MS).await;
-                            let current_id = landing_bot.read().as_ref().map(|bot| bot.id.clone());
-                            rotate_landing_bot(&mut landing_bot, &mut live_symbol, &mut live_pair_display, &mut change_label, &mut bot_snapshot, current_id).await;
-                        }
                     }
                 });
             }
@@ -608,25 +609,20 @@ pub fn HomePage(lang: Language) -> Element {
         }
     });
     let bot_snapshot_value = bot_snapshot.read().clone();
-    let signal_recommendation = bot_snapshot_value
-        .signals
-        .recommendation
-        .clone()
-        .unwrap_or_else(|| "Monitoring".to_string());
     let chart_stats_value = chart_stats.read().clone();
     let price_detail = format_optional_price(
         bot_snapshot_value.price.or(chart_stats_value.last_price),
     );
+    let range_detail = match (chart_stats_value.lowest, chart_stats_value.highest) {
+        (Some(lo), Some(hi)) => format!("{} – {}", format_optional_price(Some(lo)), format_optional_price(Some(hi))),
+        _ => "—".to_string(),
+    };
+    let volume_detail = chart_stats_value
+        .last_volume
+        .map(|v| format!("{v:.2}"))
+        .unwrap_or_else(|| "—".to_string());
     let last_trade_detail =
         format_last_trade(bot_snapshot_value.trade_type.clone(), bot_snapshot_value.trade_quantity, bot_snapshot_value.trade_price);
-    let buy_strength_detail = match bot_snapshot_value.signals.buy_strength {
-        Some(value) => format_signal_strength(Some(value)),
-        None => format_rsi_buy_strength(chart_stats_value.rsi),
-    };
-    let sell_strength_detail = match bot_snapshot_value.signals.sell_strength {
-        Some(value) => format_signal_strength(Some(value)),
-        None => format_rsi_sell_strength(chart_stats_value.rsi),
-    };
 
     // Default to the "yearly, paid per month" cycle so the lower per-month price leads.
     // The pay-once "yearly upfront" option is hidden on the landing page (shown only when a
@@ -1223,15 +1219,15 @@ pub fn HomePage(lang: Language) -> Element {
 
             // OPENING — the live chart.
             //
-            // The page opens on the instrument: a one-second Binance chart for
-            // a randomly picked pair, with copy beside it that says what the
-            // reader is looking at. It is the most persuasive thing on the
-            // page, so it gets the fold; the coin scene that used to open the
-            // page is now the pairs-and-exchanges section below.
-            section { class: "eq-live-hero reveal-on-scroll", id: "live-desk",
+            // The page opens on the instrument: a paper bot on live exchange
+            // prices, framed as the equipment it is, with the validation
+            // pipeline as its fallback when no bot is streaming. It keeps the
+            // honesty fixes: no indicator "strength" cards, no P&L without
+            // buy-and-hold beside it.
+            section { class: "eq-live-hero reveal-on-scroll", id: "bots",
+                div { class: "eq-atmos eq-atmos--a", aria_hidden: "true" }
                 div { class: "container eq-live-hero__inner",
                     div { class: "eq-live-hero__copy reveal-item",
-                        p { class: "hero-subtitle", { t(language, "home.live_hero.eyebrow") } }
                         h1 { class: "hero-title",
                             { t(language, "home.live_hero.title") }
                         }
@@ -1240,191 +1236,198 @@ pub fn HomePage(lang: Language) -> Element {
                         }
                         div { class: "d-flex flex-wrap gap-3 mb-2 hero-actions",
                             a { class: "btn btn-primary-custom mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
-                            a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
-                        }
-                        p { class: "hero-cta-note", { t(language, "home.cta.note") } }
-                        p { class: "eq-live-hero__rotate",
-                            span { class: "hero-terminal__led" }
-                            { t(language, "home.live_hero.rotate") }
-                        }
-                        div { class: "trust-badges",
-                            p { class: "trust-badges__title", { t(language, "home.trust.title") } }
-                            div { class: "trust-chip-row",
-                                for (icon, key) in [
-                                    ("flask", "home.trust.chip_test"),
-                                    ("zap", "home.trust.chip_rust"),
-                                    ("lock", "home.trust.chip_security"),
-                                    ("repeat", "home.trust.chip_exchanges"),
-                                ] {
-                                    div { class: "trust-chip",
-                                        i { class: icon }
-                                        { t(language, key) }
-                                    }
-                                }
-                            }
+                            a { class: "btn btn-outline-custom mb-2", href: "#pipeline", { t(language, "home.cta.learn") } }
                         }
                     }
                     div { class: "eq-live-hero__stage reveal-item",
-                        // Instrument bezel. The live desk used to float as a bare
-                        // rounded card; giving it window chrome and an inset screen
-                        // frames it as a piece of equipment you are looking *into*,
-                        // which is the whole positioning of the product.
-                            div { class: "hero-terminal",
-                              div { class: "hero-terminal__chrome",
-                                  span { class: "hero-terminal__dots",
-                                      span {} span {} span {}
-                                  }
-                                  span { class: "hero-terminal__name", { t(language, "home.hero.terminal") } }
-                                  span { class: "hero-terminal__spacer" }
-                                  span { class: "hero-terminal__mode",
-                                      span { class: "hero-terminal__led" }
-                                      { t(language, "home.hero.terminal_mode") }
-                                  }
+                        div { class: "hero-terminal",
+                          div { class: "hero-terminal__chrome",
+                              span { class: "hero-terminal__dots",
+                                  span {} span {} span {}
                               }
-                              div { class: "hero-signal-card",
-                                  div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
-                                      div { class: "hero-signal-copy",
-                                          p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", { t(language, "home.hero.live_desk") } }
-                                          h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;", "{live_pair_display.read()}" }
-                                          p { style: "margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;",
-                                              if let Some(bot) = landing_bot.read().clone() {
-                                                  {format!("{} • {} • {}", bot.bot_name, bot.broker_label, bot.mode_label)}
-                                              } else {
-                                                  { t(language, "home.hero.waiting_stream") }
-                                              }
-                                          }
-                                      }
-                                      div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
-                                          span { class: "hero-signal-change", style: "color: var(--accent-green); font-size: 0.78rem; font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.22); padding: 0.32rem 0.62rem; border-radius: 999px;",
-                                              Icon { name: "wave" }
-                                              " "
-                                              {change_label.read().clone()}
-                                          }
-                                          span { style: "color: rgba(245,250,252,0.9); font-size: 0.78rem; font-weight: 700; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 0.32rem 0.62rem; border-radius: 999px;",
-                                              Icon { name: "bot" }
-                                              " "
-                                              {signal_recommendation.clone()}
+                              span { class: "hero-terminal__name", { t(language, "home.hero.terminal") } }
+                              span { class: "hero-terminal__spacer" }
+                              span { class: "hero-terminal__mode",
+                                  span { class: "hero-terminal__led" }
+                                  { t(language, "home.hero.terminal_mode") }
+                              }
+                          }
+                          div { class: "hero-signal-card",
+                              div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
+                                  div { class: "hero-signal-copy",
+                                      p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", { t(language, "home.hero.live_desk") } }
+                                      h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;", "{live_pair_display.read()}" }
+                                      p { style: "margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;",
+                                          if let Some(bot) = landing_bot.read().clone() {
+                                              {format!("{} • {} • {}", bot.bot_name, bot.broker_label, bot.mode_label)}
+                                          } else {
+                                              { t(language, "home.hero.waiting_stream") }
                                           }
                                       }
                                   }
-                                  div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
-                                      { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.live_feed")) }
-                                      { hero_stat_card(t(language, "home.hero.stat.buy_strength"), buy_strength_detail, t(language, "home.hero.stat.signal_engine")) }
-                                      { hero_stat_card(t(language, "home.hero.stat.sell_strength"), sell_strength_detail, t(language, "home.hero.stat.signal_engine")) }
-                                  }
-                                  div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; height: 420px; contain: layout paint;",
-                                      // Only mount the live chart once the landing bot has resolved into a
-                                      // real data source. Mounting against `DataSource::Mock` (the old
-                                      // `unwrap_or_default()`) rendered a throwaway mock chart first and then
-                                      // re-mounted with the real source once `landing_bot` loaded async — the
-                                      // visible "loads twice" flash. A skeleton keeps the slot stable until the
-                                      // real source exists, so the chart loads exactly once.
-                                      if let Some(source) = hero_chart_source.clone() {
-                                          LiveCandleGraph {
-                                              source,
-                                              height: 292,
-                                              on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
-                                                  if let Some(symbol) = snapshot.symbol.clone() {
-                                                      live_pair_display.set(format_market_symbol(&symbol));
-                                                  }
-                                                  if let Some(change) = snapshot.change_24h {
-                                                      change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
-                                                  } else if let Some(bot) = landing_bot.read().clone() {
-                                                      change_label.set(bot.status_label.clone());
-                                                  }
-                                                  let current_snapshot = bot_snapshot.read().clone();
-                                                  bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
-                                              },
-                                              on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
-                                                  chart_stats.set(stats);
-                                              },
-                                          }
-                                      } else {
-                                          // Not a spinner. Whenever no bot is streaming — backend
-                                          // down, no active bots, first paint — the hero used to
-                                          // sit on an empty "Loading…"/"Waiting" state, which is
-                                          // the worst possible first impression. The pipeline
-                                          // diagram needs no data, so the slot is always full and
-                                          // always on-message; the live chart takes over the
-                                          // moment a real source resolves.
-                                          div { class: "hero-signal-chart__engine",
-                                              ValidationEngine { lang: language, compact: true }
-                                              span { class: "hero-signal-chart__engine-note",
-                                                  { t(language, "home.engine.caption") }
-                                              }
-                                          }
-                                      }
-                                  }
-                                  div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
-                                      if let Some(bot) = landing_bot.read().clone() {
-                                          { hero_fact_block(HeroFact {
-                                              title: t(language, "home.hero.fact.bot"),
-                                              detail: bot.bot_name,
-                                          }) }
-                                          { hero_fact_block(HeroFact {
-                                              title: t(language, "home.hero.fact.trades_pnl"),
-                                              detail: format!("{} trades • {}", bot.total_trades, bot.profit_label),
-                                          }) }
-                                          { hero_fact_block(HeroFact {
-                                              title: t(language, "home.hero.fact.last_trade"),
-                                              detail: last_trade_detail,
-                                          }) }
-                                      } else {
-                                          { hero_fact_block(HeroFact {
-                                              title: t(language, "home.hero.fact.source"),
-                                              detail: t(language, "home.hero.fact.source_detail").to_string(),
-                                          }) }
-                                          { hero_fact_block(HeroFact {
-                                              title: t(language, "home.hero.fact.status"),
-                                              detail: t(language, "home.hero.fact.status_detail").to_string(),
-                                          }) }
+                                  div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
+                                      span { class: "hero-signal-change", style: "color: var(--accent-brand); font-size: 0.78rem; font-weight: 700; background: rgba(0, 178, 252, 0.056); border: 1px solid rgba(0, 178, 252, 0.154); padding: 0.32rem 0.62rem; border-radius: 999px;",
+                                          Icon { name: "wave" }
+                                          " "
+                                          {change_label.read().clone()}
                                       }
                                   }
                               }
-                            }
+                              div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
+                                  // Price, range and volume: what the chart shows. The
+                                  // RSI "buy/sell strength" cards that stood here were an
+                                  // indicator signal, the kind our research rejected.
+                                  { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.feed")) }
+                                  { hero_stat_card(t(language, "home.hero.stat.range"), range_detail, t(language, "home.hero.stat.window")) }
+                                  { hero_stat_card(t(language, "home.hero.stat.volume"), volume_detail, t(language, "home.hero.stat.last_candle")) }
+                              }
+                              div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; height: 420px; contain: layout paint;",
+                                  // Only mount the live chart once the landing bot has resolved into a
+                                  // real data source. Mounting against `DataSource::Mock` (the old
+                                  // `unwrap_or_default()`) rendered a throwaway mock chart first and then
+                                  // re-mounted with the real source once `landing_bot` loaded async — the
+                                  // visible "loads twice" flash. A skeleton keeps the slot stable until the
+                                  // real source exists, so the chart loads exactly once.
+                                  if let Some(source) = hero_chart_source.clone() {
+                                      LiveCandleGraph {
+                                          source,
+                                          height: 292,
+                                          on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
+                                              if let Some(symbol) = snapshot.symbol.clone() {
+                                                  live_pair_display.set(format_market_symbol(&symbol));
+                                              }
+                                              if let Some(change) = snapshot.change_24h {
+                                                  change_label.set(format!("{change:+.2}% 24h"));
+                                              } else if let Some(bot) = landing_bot.read().clone() {
+                                                  change_label.set(bot.status_label.clone());
+                                              }
+                                              let current_snapshot = bot_snapshot.read().clone();
+                                              bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
+                                          },
+                                          on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
+                                              chart_stats.set(stats);
+                                          },
+                                      }
+                                  } else {
+                                      // Not a spinner. Whenever no bot is streaming — backend
+                                      // down, no active bots, first paint — the hero used to
+                                      // sit on an empty "Loading…"/"Waiting" state, which is
+                                      // the worst possible first impression. The pipeline
+                                      // diagram needs no data, so the slot is always full and
+                                      // always on-message; the live chart takes over the
+                                      // moment a real source resolves.
+                                      div { class: "hero-signal-chart__engine",
+                                          ValidationEngine { lang: language, compact: true }
+                                          span { class: "hero-signal-chart__engine-note",
+                                              { t(language, "home.engine.caption") }
+                                          }
+                                      }
+                                  }
+                              }
+                              div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
+                                  if let Some(bot) = landing_bot.read().clone() {
+                                      { hero_fact_block(HeroFact {
+                                          title: t(language, "home.hero.fact.bot"),
+                                          detail: bot.bot_name,
+                                      }) }
+                                      // Trade count only: a P&L figure without the same
+                                      // period's buy-and-hold beside it is not shown.
+                                      { hero_fact_block(HeroFact {
+                                          title: t(language, "home.hero.fact.trades"),
+                                          detail: bot.total_trades.to_string(),
+                                      }) }
+                                      { hero_fact_block(HeroFact {
+                                          title: t(language, "home.hero.fact.last_trade"),
+                                          detail: last_trade_detail,
+                                      }) }
+                                  } else {
+                                      { hero_fact_block(HeroFact {
+                                          title: t(language, "home.hero.fact.source"),
+                                          detail: t(language, "home.hero.fact.source_detail").to_string(),
+                                      }) }
+                                      { hero_fact_block(HeroFact {
+                                          title: t(language, "home.hero.fact.status"),
+                                          detail: t(language, "home.hero.fact.status_detail").to_string(),
+                                      }) }
+                                  }
+                              }
+                          }
+                        }
+
                     }
                 }
             }
 
-            // PAIRS AND EXCHANGES — the orbit.
+            // THE ARBITRAGE TERMINAL — directly under the opening chart.
             //
-            // `eq-fx.js` builds an orbital system inside the empty mount
-            // below: the four exchanges on an inner ring and the pairs on an
-            // outer one, circling the EQ chip. It is decorative and
-            // aria-hidden; the exchange list in the copy says the same thing
-            // in text, so nothing is lost with no JavaScript.
-            section { class: "eq-venues reveal-on-scroll", id: "venues",
-                div { class: "container eq-venues__inner",
-                    div { class: "eq-venues__copy reveal-item",
-                        p { class: "hero-subtitle", { t(language, "home.venues.eyebrow") } }
-                        h2 { class: "hero-title", { t(language, "home.venues.title") } }
-                        p { class: "hero-description", { t(language, "home.venues.subtitle") } }
-                        ul { class: "eq-venues__list",
-                            for name in ["Binance", "Coinbase", "Kraken", "Bybit"] {
-                                li { class: "eq-venues__venue",
-                                    span { class: "hero-terminal__led" }
-                                    "{name}"
-                                }
+            // The real screen, delayed: a slice of the funding matrix and the
+            // best net row per kind, served by `/api/public/terminal-preview`.
+            // Nothing in this panel is illustrative.
+            section { class: "eq-arb-hero", id: "terminal",
+                div { class: "eq-atmos eq-atmos--b", aria_hidden: "true" }
+                div { class: "container eq-arb-hero__inner",
+                    div { class: "eq-arb-hero__copy",
+                        h2 { class: "eq-arb-hero__title",
+                            match venue_count {
+                                Some(n) => t(language, "home.arbp.title").replace("{n}", &n.to_string()),
+                                None => t(language, "home.arbp.title_fallback").to_string(),
                             }
                         }
-                        p { class: "eq-venues__note", { t(language, "home.venues.note") } }
+                        p { class: "eq-arb-hero__lede", { t(language, "home.arbp.lede") } }
+                        div { class: "eq-arb-hero__actions",
+                            a { class: "btn btn-primary-custom", href: "{terminal_href}", { t(language, "home.arbp.cta") } }
+                        }
+                        ul { class: "eq-arb-hero__facts",
+                            li { { t(language, "home.arbp.fact.net") } }
+                            li { { t(language, "home.arbp.fact.keys") } }
+                            li { { t(language, "home.arbp.fact.p2p") } }
+                            li { { t(language, "home.arbp.fact.free") } }
+                        }
                     }
-                    div { class: "eq-venues__stage",
-                        div { class: "eq-scene-mount", aria_hidden: "true", "data-eq-scene": "orbit" }
+                    div { class: "eq-arb-hero__stage",
+                        crate::components::terminal::preview::ArbPreview { lang: language, state: preview, cta_href: terminal_href.clone() }
                     }
                 }
             }
 
-            // The Validation Engine — the page's signature idea, placed directly
-            // under the hero because it is the argument everything else supports.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--engine",
+            // EXCHANGES — the orbit, then the roster.
+            //
+            // The 3D orbit is the section's picture and fills the whole band;
+            // the copy sits over its left edge on a scrim, with a legend that
+            // names what each ring is. The table under it is the venue list the
+            // screens actually run on, from the same snapshot as the arbitrage
+            // panel, with the taker fees every net figure above already subtracts.
+            section { class: "eq-venues reveal-on-scroll", id: "venues",
+                div { class: "eq-atmos eq-atmos--c", aria_hidden: "true" }
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "01" }
-                        span { { t(language, "home.engine.badge") } }
-                        span { class: "eq-index__rule" }
+                    div { class: "eq-venues__inner",
+                        div { class: "eq-venues__copy reveal-item",
+                            p { class: "eq-kicker eq-venues__kicker", { t(language, "home.venues.eyebrow") } }
+                            h2 { class: "eq-venues__title", { t(language, "home.roster.title") } }
+                            p { class: "eq-venues__lede", { t(language, "home.roster.subtitle") } }
+                            ul { class: "eq-venues__legend",
+                                li { class: "eq-venues__key eq-venues__key--core", { t(language, "home.venues.legend.core") } }
+                                li { class: "eq-venues__key eq-venues__key--venues", { t(language, "home.venues.legend.venues") } }
+                                li { class: "eq-venues__key eq-venues__key--pairs", { t(language, "home.venues.legend.pairs") } }
+                            }
+                            p { class: "eq-venues__note", { t(language, "home.venues.note") } }
+                        }
+                        // `eq-fx.js` builds the 3D orbit of exchanges and pairs
+                        // into this mount. Decorative and aria-hidden; the legend
+                        // and the table below carry the same information in text.
+                        div { class: "eq-venues__stage",
+                            div { class: "eq-scene-mount", aria_hidden: "true", "data-eq-scene": "orbit" }
+                        }
                     }
+                    crate::components::terminal::preview::VenueBoard { lang: language, state: preview }
+                }
+            }
+
+            // The Validation Engine — the page's signature idea: the funnel,
+            // the five stages, and the written verdict, in one section.
+            section { class: "eq-section reveal-on-scroll eq-band eq-band--engine", id: "pipeline",
+                div { class: "eq-atmos eq-atmos--e", aria_hidden: "true" }
+                div { class: "container",
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--xl", { t(language, "home.engine.title") } }
                         p { class: "eq-lede", { t(language, "home.engine.subtitle") } }
@@ -1436,21 +1439,39 @@ pub fn HomePage(lang: Language) -> Element {
                             { t(language, "home.engine.caption") }
                         }
                     }
-                    // The four gates spelled out. Each one gets to end a strategy,
-                    // so each gets its own explanation rather than a shared blurb.
-                    div { class: "engine-gates",
-                        for (position, (title_key, body_key)) in [
-                            ("home.engine.gate1.title", "home.engine.gate1.body"),
-                            ("home.engine.gate2.title", "home.engine.gate2.body"),
-                            ("home.engine.gate3.title", "home.engine.gate3.body"),
-                            ("home.engine.gate4.title", "home.engine.gate4.body"),
-                        ].into_iter().enumerate() {
-                            div { class: "engine-gate reveal-item",
-                                span { class: "engine-gate__step", "{position + 1:02}" }
-                                h3 { class: "engine-gate__title", { t(language, title_key) } }
-                                p { class: "engine-gate__body", { t(language, body_key) } }
+                    // The five stages, in order. This used to be a second section
+                    // that re-explained the four gates above it; now the track is
+                    // the one explanation, and each stage's checklist opens on
+                    // demand instead of sitting expanded twice.
+                    ol { class: "pipeline-track",
+                        for (position, (stage, name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
+                            li { class: "pipeline-card reveal-item",
+                                style: "--pipeline-delay: {position as f32 * 0.08}s;",
+                                div { class: "pipeline-card__head",
+                                    span { class: "pipeline-card__step", "{position + 1:02}" }
+                                    div { class: "pipeline-card__heading",
+                                        h3 { class: "pipeline-card__title", { t(language, name_key) } }
+                                        span { class: "pipeline-card__meta", { t(language, meta_key) } }
+                                    }
+                                }
+                                div { class: "pipeline-card__viz",
+                                    StageViz { stage }
+                                }
+                                p { class: "pipeline-card__body", { t(language, body_key) } }
+                                details { class: "pipeline-card__more",
+                                    summary { { t(language, "home.pipeline.checks") } }
+                                    ul { class: "pipeline-card__points",
+                                        for point_key in points {
+                                            li { { t(language, point_key) } }
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+                    p { class: "eq-figure-note",
+                        Icon { name: "info" }
+                        { t(language, "home.pipeline.caption") }
                     }
                     // The verdict is the output of the whole pipeline, so it gets a
                     // panel of its own with the three real outcomes shown as chips.
@@ -1477,48 +1498,45 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // From idea to execution. The engine section above makes the argument;
-            // this one shows the machinery, one stage at a time, with the shape of
-            // each stage's output drawn next to it. Numbered as a track rather than
-            // laid out as a card grid because the order is load-bearing.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--rail", id: "pipeline",
+            // THE LEDGER — what our own research found, failures included.
+            //
+            // The engine section argues that most ideas should die; this is the
+            // receipt. A table, not big-number tiles: each row carries the test,
+            // the result, the sample and where it stops working, so no figure
+            // appears without its conditions. Results are in proof gold; the one
+            // finding still awaiting re-audit is in caution orange. Every number
+            // comes from the research record and must not be rounded or improved.
+            section { class: "eq-section reveal-on-scroll eq-ledger", id: "ledger",
+                div { class: "eq-atmos eq-atmos--d", aria_hidden: "true" }
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "02" }
-                        span { { t(language, "home.pipeline.badge") } }
-                        span { class: "eq-index__rule" }
+                    div { class: "eq-ledger__head reveal-item",
+                        h2 { class: "eq-ledger__title", { t(language, "home.ledger.title") } }
+                        p { class: "eq-ledger__lede", { t(language, "home.ledger.subtitle") } }
                     }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.pipeline.title") } }
-                        p { class: "eq-lede", { t(language, "home.pipeline.subtitle") } }
-                    }
-                    ol { class: "pipeline-track",
-                        for (position, (stage, name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
-                            li { class: "pipeline-card reveal-item",
-                                style: "--pipeline-delay: {position as f32 * 0.08}s;",
-                                div { class: "pipeline-card__head",
-                                    span { class: "pipeline-card__step", "{position + 1:02}" }
-                                    div { class: "pipeline-card__heading",
-                                        h3 { class: "pipeline-card__title", { t(language, name_key) } }
-                                        span { class: "pipeline-card__meta", { t(language, meta_key) } }
-                                    }
-                                }
-                                div { class: "pipeline-card__viz",
-                                    StageViz { stage }
-                                }
-                                p { class: "pipeline-card__body", { t(language, body_key) } }
-                                ul { class: "pipeline-card__points",
-                                    for point_key in points {
-                                        li { { t(language, point_key) } }
+                    div { class: "eq-ledger__wrap reveal-item",
+                        table { class: "eq-ledger__t",
+                            caption { class: "sr-only", { t(language, "home.ledger.title") } }
+                            thead { tr {
+                                th { scope: "col", { t(language, "home.ledger.col.test") } }
+                                th { scope: "col", { t(language, "home.ledger.col.result") } }
+                                th { scope: "col", { t(language, "home.ledger.col.sample") } }
+                                th { scope: "col", { t(language, "home.ledger.col.fails") } }
+                            } }
+                            tbody {
+                                for (row, pending) in [("r1", false), ("r2", false), ("r3", false), ("r4", false), ("r5", true)] {
+                                    tr {
+                                        th { scope: "row", { t(language, ledger_key(row, "test")) } }
+                                        td { class: if pending { "eq-ledger__result eq-ledger__result--pending" } else { "eq-ledger__result" }, { t(language, ledger_key(row, "result")) } }
+                                        td { class: "eq-ledger__sample", { t(language, ledger_key(row, "sample")) } }
+                                        td { { t(language, ledger_key(row, "fails")) } }
                                     }
                                 }
                             }
                         }
                     }
-                    p { class: "eq-figure-note",
-                        Icon { name: "info" }
-                        { t(language, "home.pipeline.caption") }
+                    div { class: "eq-ledger__foot reveal-item",
+                        p { { t(language, "home.ledger.caption") } }
+                        a { class: "btn btn-outline-custom", href: "{register_href}", { t(language, "home.ledger.cta") } }
                     }
                 }
             }
@@ -1527,13 +1545,8 @@ pub fn HomePage(lang: Language) -> Element {
             // this is the surface that method is carried out on, so it gets the
             // full container width rather than being squeezed beside the copy.
             section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "research",
+                div { class: "eq-atmos eq-atmos--b", aria_hidden: "true" }
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "03" }
-                        span { { t(language, "home.research.badge") } }
-                        span { class: "eq-index__rule" }
-                    }
                     div { class: "research-head",
                         div { class: "research-head__copy reveal-item",
                             h2 { class: "eq-display eq-display--xl", { t(language, "home.research.title") } }
@@ -1567,13 +1580,8 @@ pub fn HomePage(lang: Language) -> Element {
 
             // Market pulse /// TODO: Re implement fetching from other places, and add to the copywriting that this is just a small part that the user can trade on
             section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--tape",
+                div { class: "eq-atmos eq-atmos--f", aria_hidden: "true" }
                 div { class: "container market-pulse-section",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "04" }
-                        span { { t(language, "home.marketpulse.badge") } }
-                        span { class: "eq-index__rule" }
-                    }
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--lg", { t(language, "home.marketpulse.title") } }
                         p { class: "eq-lede", { t(language, "home.marketpulse.subtitle") } }
@@ -1602,7 +1610,7 @@ pub fn HomePage(lang: Language) -> Element {
                                     // neutral and is tinted from that hue in CSS — eighteen fully
                                     // colour-washed tiles read as noise rather than as a market view.
                                     let positive = mover.change_pct >= 0.0;
-                                    let change_color = if positive { "#28e4a4" } else { "#ff7a7a" };
+                                    let change_color = if positive { "#3fcf9b" } else { "#ff7a7a" };
                                     let sign = if positive { "+" } else { "" };
                                     let change_text = format!("{sign}{:.2}%", mover.change_pct);
                                     let direction_class = if positive {
@@ -1644,61 +1652,21 @@ pub fn HomePage(lang: Language) -> Element {
 
             // Features
             section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "features",
+                div { class: "eq-atmos eq-atmos--c", aria_hidden: "true" }
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "05" }
-                        span { { t(language, "home.cap.section_badge") } }
-                        span { class: "eq-index__rule" }
-                    }
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--xl", { t(language, "home.cap.section_title") } }
                         p { class: "eq-lede", { t(language, "home.cap.section_subtitle") } }
                     }
-                    // How the pieces connect, before the list of what they are.
-                    // The grid below reads as four unrelated capabilities without
-                    // this; with it, they are visibly two ends of one engine.
-                    ArchitectureMap {
-                        inputs: ARCH_INPUTS.iter().map(|(icon, label, detail)| ArchNode {
-                            icon,
-                            label: t(language, label).to_string(),
-                            detail: t(language, detail).to_string(),
-                        }).collect::<Vec<_>>(),
-                        outputs: ARCH_OUTPUTS.iter().map(|(icon, label, detail)| ArchNode {
-                            icon,
-                            label: t(language, label).to_string(),
-                            detail: t(language, detail).to_string(),
-                        }).collect::<Vec<_>>(),
-                        hub_label: t(language, "home.arch.hub").to_string(),
-                        hub_detail: t(language, "home.arch.hub_detail").to_string(),
-                        footnote: t(language, "home.arch.foot").to_string(),
-                    }
-                    div { class: "eq-grid eq-grid--capabilities",
-                        for (position, capability) in platform_selling_points.into_iter().enumerate() {
-                            // The validation card leads and spans two columns: it is
-                            // the capability the competing platforms lack, and it
-                            // makes five cards resolve to a clean 2+1 / 1+1+1 grid
-                            // instead of stranding the fifth on its own row.
-                            div {
-                                class: if position == 0 { "eq-feature eq-feature--lead reveal-item" } else { "eq-feature reveal-item" },
-                                div { class: "eq-feature__icon",
-                                    i { class: capability.icon }
-                                }
-                                div {
-                                    h3 { class: "eq-feature__title", "{capability.title}" }
-                                    p { class: "eq-feature__body", "{capability.body}" }
-                                    if !capability.points.is_empty() {
-                                        ul { class: "eq-feature__list",
-                                            for point in capability.points {
-                                                li { "{point}" }
-                                            }
-                                        }
-                                    }
-                                }
-                                // Watermark index. Numbering the capabilities gives the
-                                // grid a reading order instead of four interchangeable
-                                // boxes; kept decorative so screen readers skip it.
-                                span { class: "eq-feature__index", aria_hidden: "true", "{position + 1:02}" }
+                    // What ships today, as one ruled list: a name and one
+                    // sentence each. It used to be five same-size icon cards with
+                    // bullet lists, which read as a feature grid rather than as
+                    // the inventory it is.
+                    ul { class: "eq-caplist reveal-item",
+                        for capability in platform_selling_points.into_iter() {
+                            li { class: "eq-caplist__item",
+                                h3 { class: "eq-caplist__title", "{capability.title}" }
+                                p { class: "eq-caplist__body", "{capability.body}" }
                             }
                         }
                     }
@@ -1727,13 +1695,8 @@ pub fn HomePage(lang: Language) -> Element {
             // opposite ends: the keys nobody can move, and the exposure something
             // else cuts before you have to.
             section { class: "eq-section reveal-on-scroll eq-band eq-band--vault", id: "safety",
+                div { class: "eq-atmos eq-atmos--e", aria_hidden: "true" }
                 div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "06" }
-                        span { { t(language, "home.safety.badge") } }
-                        span { class: "eq-index__rule" }
-                    }
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--xl", { t(language, "home.safety.title") } }
                         p { class: "eq-lede", { t(language, "home.safety.subtitle") } }
@@ -1790,7 +1753,7 @@ pub fn HomePage(lang: Language) -> Element {
                             div { class: "risk-controls",
                                 for (icon, key) in RISK_CONTROLS {
                                     div { class: "risk-control",
-                                        span { class: "risk-control__icon", i { class: icon } }
+                                        span { class: "risk-control__icon", Icon { name: icon, size: 18 } }
                                         span { class: "risk-control__label", { t(language, key) } }
                                     }
                                 }
@@ -1804,311 +1767,322 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // Pricing
-            section { class: "pricing-section eq-section reveal-on-scroll eq-band eq-band--plate", id: "pricing",
-                div { class: "container",
-                    div { class: "eq-index reveal-item",
-                        span { class: "eq-index__rule" }
-                        span { class: "eq-index__num", "07" }
-                        span { { t(language, "home_extra.pricing") } }
-                        span { class: "eq-index__rule" }
-                    }
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.pricing.title") } }
-                        p { class: "eq-lede", { t(language, "home.pricing.subtitle") } }
-                    }
-                    if let Some(offer) = reseller_offer.read().clone() {
-                        div { class: "eq-panel eq-panel--accent eq-panel--tight reveal-item",
-                            style: "margin-top: 1rem;",
-                            p { class: "eq-kicker", { t(language, "home.checkout.reseller_detected") } }
-                            p { style: "margin: 0; color: var(--eq-body-ink);",
-                                "Tier "
-                                strong { style: "color: var(--text-light);", "{offer.tier.to_uppercase()}" }
-                                "  •  Billing "
-                                strong { style: "color: var(--text-light);", "{offer.billing_period}" }
-                                "  •  Price "
-                                strong { style: "color: var(--accent-green-light);", {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
-                            }
-                        }
-                    }
-                    if let Some(err) = reseller_error.read().clone() {
-                        div { class: "alert alert-warning", style: "margin-top: 1rem;", "{err}" }
-                    }
-                    div {
-                        class: "d-flex justify-content-center",
-                        style: "margin-top: 1.5rem;",
-                        div {
-                            class: "eq-panel eq-panel--tight eq-panel--no-crosshair reveal-item pricing-cycle-shell",
-                            style: "width: 100%; max-width: 520px;",
-                            BillingCycleSelector {
-                                lang: language,
-                                selected: current_billing,
-                                on_change: move |value| billing_period.set(value),
-                                title: t(language, "billing_cycle.title"),
-                                monthly_label: t(language, "billing_cycle.monthly"),
-                                annual_upfront_label: t(language, "billing_cycle.annual_upfront"),
-                                annual_installments_label: t(language, "billing_cycle.annual_installments"),
-                                helper_text: Some(t(language, "billing_cycle.helper")),
-                                show_annual_upfront: reseller_offer.read().is_some(),
-                            }
-                        }
-                    }
-                    // Six cards side by side forced a six-way comparison before the
-                    // visitor knew what any of them meant. The three that cover most
-                    // people lead; the rest stay one click away rather than gone, so
-                    // nobody has to hunt for VIP or Enterprise.
-                    div { class: "mt-5 pricing-grid pricing-grid--primary",
-                        for plan in plans.iter().filter(|p| PRIMARY_PLAN_IDS.contains(&p.id)).cloned() {
-                            { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, language, selected_plan) }
-                        }
-                    }
-                    if *show_all_plans.read() {
-                        div { class: "pricing-grid pricing-grid--secondary",
-                            for plan in plans.iter().filter(|p| !PRIMARY_PLAN_IDS.contains(&p.id)).cloned() {
-                                { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, language, selected_plan) }
-                            }
-                        }
-                    }
-                    div { class: "pricing-toggle-row",
-                        button {
-                            r#type: "button",
-                            class: "pricing-toggle",
-                            aria_expanded: if *show_all_plans.read() { "true" } else { "false" },
-                            onclick: move |_| {
-                                let current = *show_all_plans.read();
-                                show_all_plans.set(!current);
-                            },
-                            if *show_all_plans.read() {
-                                { t(language, "home.pricing.show_fewer") }
-                                Icon { name: "chevron-up" }
-                            } else {
-                                { t(language, "home.pricing.show_all") }
-                                Icon { name: "chevron-down" }
-                            }
-                        }
-                    }
-                    // Trade-volume plan — a SEPARATE billing model, not a fee on top of the
-                    // flat plans above. Pay a % of volume instead of a monthly subscription;
-                    // the rate drops and the capabilities rise as monthly volume grows.
-                    div {
-                        class: "eq-panel reveal-item pricing-volume-plan",
-                        style: "margin-top: 2rem;",
-                        div { class: "pricing-volume-head",
-                            div {
-                                span { class: "eq-pill eq-pill--accent pricing-volume-pill", { t(language, "home.volume_plan.badge") } }
-                                h3 { class: "eq-display eq-display--md pricing-volume-title",
-                                    { t(language, "home.volume_plan.title") }
-                                }
-                                p { class: "pricing-volume-blurb",
-                                    { t(language, "home.volume_plan.blurb") }
-                                }
-                            }
-                            if !VOLUME_PLAN_ENABLED {
-                                span { class: "pricing-volume-soon", { t(language, "home.volume_plan.coming_soon") } }
-                            }
-                        }
-                        div { class: "pricing-volume-grid",
-                            for tier in VOLUME_TIERS.iter() {
-                                div { class: "pricing-volume-rung",
-                                    div { class: "pricing-volume-rate", "{tier.rate}" }
-                                    div { class: "pricing-volume-band",
-                                        match tier.up_to {
-                                            Some(cap) => rsx! {
-                                                { t(language, "home.volume_plan.up_to") }
-                                                " {cap}"
-                                                span { class: "pricing-volume-per", { t(language, "home.volume_plan.per_month") } }
-                                            },
-                                            None => rsx! {
-                                                "{VOLUME_TOP_FLOOR}+"
-                                                span { class: "pricing-volume-per", { t(language, "home.volume_plan.per_month") } }
-                                            },
-                                        }
-                                    }
-                                    div { class: "pricing-volume-equiv",
-                                        { t(language, "home.volume_plan.includes") }
-                                        " "
-                                        strong { { t(language, tier.equivalent_tier_key) } }
-                                    }
-                                }
-                            }
-                            div { class: "pricing-volume-rung",
-                                div { class: "pricing-volume-rate pricing-volume-rate--muted", { t(language, "home.volume_plan.negotiated") } }
-                                div { class: "pricing-volume-band", { t(language, "home.volume_plan.unlimited") } }
-                                div { class: "pricing-volume-equiv",
-                                    { t(language, "home.volume_plan.includes") }
-                                    " "
-                                    strong { { t(language, "home.pricing.enterprise.tier") } }
-                                }
-                            }
-                        }
-                        p { class: "pricing-volume-foot",
-                            Icon { name: "info" }
-                            if VOLUME_PLAN_ENABLED {
-                                { t(language, "home.volume_plan.foot_enabled") }
-                            } else {
-                                { t(language, "home.volume_plan.foot_coming") }
-                            }
-                        }
-                    }
-                    if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
-                        div {
-                            class: "eq-panel eq-panel--accent mt-4 reveal-item pricing-selection-shell",
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.selected_plan") } }
-                            div { class: "d-flex flex-wrap align-items-baseline justify-content-between pricing-selection-header",
-                                style: "gap: 1rem; margin-bottom: 0.6rem;",
-                                h3 { class: "eq-display eq-display--md", "{selection.tier}" }
-                                h3 { class: "eq-display eq-display--md",
-                                    "{selected_amount}"
-                                    span { style: "font-size: 1rem; color: var(--text-muted); margin-left: 0.3rem; font-weight: 500;", "{selected_suffix}" }
-                                }
-                            }
-                            p { style: "color: var(--eq-body-ink); margin: 0 0 1rem;", "{detail_text}" }
-                            if let Some(offer) = reseller_offer.read().clone() {
-                                div { class: "eq-pill eq-pill--accent", style: "margin-bottom: 1rem;",
-                                    { t(language, "home.checkout.reseller_price") }
-                                    strong { {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
-                                }
-                            }
-                            hr { class: "eq-hairline", style: "margin: 1rem 0;" }
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.coupon_code") } }
-                            div { class: "d-flex pricing-coupon-row", style: "gap: 0.5rem; align-items: center; margin-bottom: 1rem;",
-                                input {
-                                    class: "form-control pricing-coupon-input",
-                                    r#type: "text",
-                                    placeholder: "EPOCHALQUANT10",
-                                    value: "{coupon_code.read()}",
-                                    oninput: move |evt| coupon_code.set(evt.value()),
-                                    style: "max-width: 260px;",
-                                }
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.checkout.optional") } }
-                            }
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.payment_method") } }
-                            div { class: "payment-method-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
-                                for method in payment_methods.clone() {
-                                    button {
-                                        r#type: "button",
-                                        class: if current_payment == method.id { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
-                                        style: "width: 100%; text-align: left; border-radius: 12px; padding: 0.65rem 0.8rem;",
-                                        onclick: move |_| selected_payment.set(method.id.to_string()),
-                                        div { style: "font-weight: 700;", "{method.label}" }
-                                        p { style: "margin: 0; color: rgba(255,255,255,0.7); font-size: 0.9rem;", "{method.detail}" }
-                                    }
-                                }
-                            }
-                            p { style: "margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.checkout.methods_note") } }
-                            button {
-                                r#type: "button",
-                                class: "btn btn-primary-custom mt-3",
-                                style: "width: 100%; padding: 0.85rem; border-radius: 12px;",
-                                disabled: *checkout_pending.read(),
-                                onclick: move |_| {
-                                    if *checkout_pending.read() {
-                                        return;
-                                    }
-                                    checkout_pending.set(true);
-                                    checkout_error.set(None);
-                                    #[cfg(target_arch = "wasm32")]
-                                    {
-                                        let billing_value = match current_billing {
-                                            BillingCycle::AnnualUpfront => "annual",
-                                            BillingCycle::AnnualInstallments => "annual_installments",
-                                            BillingCycle::Monthly => "monthly",
-                                        };
-                                        let payment_pref = current_payment.clone();
-                                        let plan_id = selection.id.clone();
-                                        let coupon_value = coupon_code.read().trim().to_string();
-                                        let coupon = if coupon_value.is_empty() {
-                                            None
-                                        } else {
-                                            Some(coupon_value)
-                                        };
-                                        let reseller_token = reseller_token.read().clone();
-                                        wasm_bindgen_futures::spawn_local(async move {
-                                            let result = start_checkout(
-                                                &plan_id,
-                                                billing_value,
-                                                &payment_pref,
-                                                coupon,
-                                                reseller_token,
-                                                language.as_path(),
-                                            )
-                                            .await;
-                                            // On success the tab navigates to the gateway; on
-                                            // error we surface it and re-enable the button.
-                                            if let Err(err) = result {
-                                                web_sys::console::error_1(&JsValue::from_str(&err));
-                                                checkout_error.set(Some(err));
-                                            }
-                                            checkout_pending.set(false);
-                                        });
-                                    }
-                                },
-                                if *checkout_pending.read() {
-                                    Icon { name: "loader", class: "is-spinning".to_string() }
-                                    { t(language, "home.checkout.starting") }
-                                } else {
-                                    { t(language, "home.checkout.proceed") }
-                                }
-                            }
-                            if let Some(err) = checkout_error.read().clone() {
-                                p { style: "margin: 0.75rem 0 0; color: #ff8a8a; font-size: 0.85rem;", "{err}" }
-                            }
-                        }
-                    }
-                }
-            }
+            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+            // // Pricing
+            // section { class: "pricing-section eq-section reveal-on-scroll eq-band eq-band--plate", id: "pricing",
+                // div { class: "container",
+                    // div { class: "eq-index reveal-item",
+                        // span { class: "eq-index__rule" }
+                        // span { class: "eq-index__num", "07" }
+                        // span { { t(language, "home_extra.pricing") } }
+                        // span { class: "eq-index__rule" }
+                    // }
+                    // div { class: "eq-section__header reveal-item",
+                        // h2 { class: "eq-display eq-display--xl", { t(language, "home.pricing.title") } }
+                        // p { class: "eq-lede", { t(language, "home.pricing.subtitle") } }
+                    // }
+                    // if let Some(offer) = reseller_offer.read().clone() {
+                        // div { class: "eq-panel eq-panel--accent eq-panel--tight reveal-item",
+                            // style: "margin-top: 1rem;",
+                            // p { class: "eq-kicker", { t(language, "home.checkout.reseller_detected") } }
+                            // p { style: "margin: 0; color: var(--eq-body-ink);",
+                                // "Tier "
+                                // strong { style: "color: var(--text-light);", "{offer.tier.to_uppercase()}" }
+                                // "  •  Billing "
+                                // strong { style: "color: var(--text-light);", "{offer.billing_period}" }
+                                // "  •  Price "
+                                // strong { style: "color: var(--accent-brand-light);", {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
+                            // }
+                        // }
+                    // }
+                    // if let Some(err) = reseller_error.read().clone() {
+                        // div { class: "alert alert-warning", style: "margin-top: 1rem;", "{err}" }
+                    // }
+                    // div {
+                        // class: "d-flex justify-content-center",
+                        // style: "margin-top: 1.5rem;",
+                        // div {
+                            // class: "eq-panel eq-panel--tight eq-panel--no-crosshair reveal-item pricing-cycle-shell",
+                            // style: "width: 100%; max-width: 520px;",
+                            // BillingCycleSelector {
+                                // lang: language,
+                                // selected: current_billing,
+                                // on_change: move |value| billing_period.set(value),
+                                // title: t(language, "billing_cycle.title"),
+                                // monthly_label: t(language, "billing_cycle.monthly"),
+                                // annual_upfront_label: t(language, "billing_cycle.annual_upfront"),
+                                // annual_installments_label: t(language, "billing_cycle.annual_installments"),
+                                // helper_text: Some(t(language, "billing_cycle.helper")),
+                                // show_annual_upfront: reseller_offer.read().is_some(),
+                            // }
+                        // }
+                    // }
+                    // // Six cards side by side forced a six-way comparison before the
+                    // // visitor knew what any of them meant. The three that cover most
+                    // // people lead; the rest stay one click away rather than gone, so
+                    // // nobody has to hunt for VIP or Enterprise.
+                    // div { class: "mt-5 pricing-grid pricing-grid--primary",
+                        // for plan in plans.iter().filter(|p| PRIMARY_PLAN_IDS.contains(&p.id)).cloned() {
+                            // { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, language, selected_plan) }
+                        // }
+                    // }
+                    // if *show_all_plans.read() {
+                        // div { class: "pricing-grid pricing-grid--secondary",
+                            // for plan in plans.iter().filter(|p| !PRIMARY_PLAN_IDS.contains(&p.id)).cloned() {
+                                // { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, language, selected_plan) }
+                            // }
+                        // }
+                    // }
+                    // div { class: "pricing-toggle-row",
+                        // button {
+                            // r#type: "button",
+                            // class: "pricing-toggle",
+                            // aria_expanded: if *show_all_plans.read() { "true" } else { "false" },
+                            // onclick: move |_| {
+                                // let current = *show_all_plans.read();
+                                // show_all_plans.set(!current);
+                            // },
+                            // if *show_all_plans.read() {
+                                // { t(language, "home.pricing.show_fewer") }
+                                // Icon { name: "chevron-up" }
+                            // } else {
+                                // { t(language, "home.pricing.show_all") }
+                                // Icon { name: "chevron-down" }
+                            // }
+                        // }
+                    // }
+                    // // Trade-volume plan — a SEPARATE billing model, not a fee on top of the
+                    // // flat plans above. Pay a % of volume instead of a monthly subscription;
+                    // // the rate drops and the capabilities rise as monthly volume grows.
+                    // div {
+                        // class: "eq-panel reveal-item pricing-volume-plan",
+                        // style: "margin-top: 2rem;",
+                        // div { class: "pricing-volume-head",
+                            // div {
+                                // span { class: "eq-pill eq-pill--accent pricing-volume-pill", { t(language, "home.volume_plan.badge") } }
+                                // h3 { class: "eq-display eq-display--md pricing-volume-title",
+                                    // { t(language, "home.volume_plan.title") }
+                                // }
+                                // p { class: "pricing-volume-blurb",
+                                    // { t(language, "home.volume_plan.blurb") }
+                                // }
+                            // }
+                            // if !VOLUME_PLAN_ENABLED {
+                                // span { class: "pricing-volume-soon", { t(language, "home.volume_plan.coming_soon") } }
+                            // }
+                        // }
+                        // div { class: "pricing-volume-grid",
+                            // for tier in VOLUME_TIERS.iter() {
+                                // div { class: "pricing-volume-rung",
+                                    // div { class: "pricing-volume-rate", "{tier.rate}" }
+                                    // div { class: "pricing-volume-band",
+                                        // match tier.up_to {
+                                            // Some(cap) => rsx! {
+                                                // { t(language, "home.volume_plan.up_to") }
+                                                // " {cap}"
+                                                // span { class: "pricing-volume-per", { t(language, "home.volume_plan.per_month") } }
+                                            // },
+                                            // None => rsx! {
+                                                // "{VOLUME_TOP_FLOOR}+"
+                                                // span { class: "pricing-volume-per", { t(language, "home.volume_plan.per_month") } }
+                                            // },
+                                        // }
+                                    // }
+                                    // div { class: "pricing-volume-equiv",
+                                        // { t(language, "home.volume_plan.includes") }
+                                        // " "
+                                        // strong { { t(language, tier.equivalent_tier_key) } }
+                                    // }
+                                // }
+                            // }
+                            // div { class: "pricing-volume-rung",
+                                // div { class: "pricing-volume-rate pricing-volume-rate--muted", { t(language, "home.volume_plan.negotiated") } }
+                                // div { class: "pricing-volume-band", { t(language, "home.volume_plan.unlimited") } }
+                                // div { class: "pricing-volume-equiv",
+                                    // { t(language, "home.volume_plan.includes") }
+                                    // " "
+                                    // strong { { t(language, "home.pricing.enterprise.tier") } }
+                                // }
+                            // }
+                        // }
+                        // p { class: "pricing-volume-foot",
+                            // Icon { name: "info" }
+                            // if VOLUME_PLAN_ENABLED {
+                                // { t(language, "home.volume_plan.foot_enabled") }
+                            // } else {
+                                // { t(language, "home.volume_plan.foot_coming") }
+                            // }
+                        // }
+                    // }
+                    // if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
+                        // div {
+                            // class: "eq-panel eq-panel--accent mt-4 reveal-item pricing-selection-shell",
+                            // p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.selected_plan") } }
+                            // div { class: "d-flex flex-wrap align-items-baseline justify-content-between pricing-selection-header",
+                                // style: "gap: 1rem; margin-bottom: 0.6rem;",
+                                // h3 { class: "eq-display eq-display--md", "{selection.tier}" }
+                                // h3 { class: "eq-display eq-display--md",
+                                    // "{selected_amount}"
+                                    // span { style: "font-size: 1rem; color: var(--text-muted); margin-left: 0.3rem; font-weight: 500;", "{selected_suffix}" }
+                                // }
+                            // }
+                            // p { style: "color: var(--eq-body-ink); margin: 0 0 1rem;", "{detail_text}" }
+                            // if let Some(offer) = reseller_offer.read().clone() {
+                                // div { class: "eq-pill eq-pill--accent", style: "margin-bottom: 1rem;",
+                                    // { t(language, "home.checkout.reseller_price") }
+                                    // strong { {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
+                                // }
+                            // }
+                            // hr { class: "eq-hairline", style: "margin: 1rem 0;" }
+                            // p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.coupon_code") } }
+                            // div { class: "d-flex pricing-coupon-row", style: "gap: 0.5rem; align-items: center; margin-bottom: 1rem;",
+                                // input {
+                                    // class: "form-control pricing-coupon-input",
+                                    // r#type: "text",
+                                    // placeholder: "EPOCHALQUANT10",
+                                    // value: "{coupon_code.read()}",
+                                    // oninput: move |evt| coupon_code.set(evt.value()),
+                                    // style: "max-width: 260px;",
+                                // }
+                                // span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.checkout.optional") } }
+                            // }
+                            // p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.payment_method") } }
+                            // div { class: "payment-method-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
+                                // for method in payment_methods.clone() {
+                                    // button {
+                                        // r#type: "button",
+                                        // class: if current_payment == method.id { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
+                                        // style: "width: 100%; text-align: left; border-radius: 12px; padding: 0.65rem 0.8rem;",
+                                        // onclick: move |_| selected_payment.set(method.id.to_string()),
+                                        // div { style: "font-weight: 700;", "{method.label}" }
+                                        // p { style: "margin: 0; color: rgba(255,255,255,0.7); font-size: 0.9rem;", "{method.detail}" }
+                                    // }
+                                // }
+                            // }
+                            // p { style: "margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.checkout.methods_note") } }
+                            // button {
+                                // r#type: "button",
+                                // class: "btn btn-primary-custom mt-3",
+                                // style: "width: 100%; padding: 0.85rem; border-radius: 12px;",
+                                // disabled: *checkout_pending.read(),
+                                // onclick: move |_| {
+                                    // if *checkout_pending.read() {
+                                        // return;
+                                    // }
+                                    // checkout_pending.set(true);
+                                    // checkout_error.set(None);
+                                    // #[cfg(target_arch = "wasm32")]
+                                    // {
+                                        // let billing_value = match current_billing {
+                                            // BillingCycle::AnnualUpfront => "annual",
+                                            // BillingCycle::AnnualInstallments => "annual_installments",
+                                            // BillingCycle::Monthly => "monthly",
+                                        // };
+                                        // let payment_pref = current_payment.clone();
+                                        // let plan_id = selection.id.clone();
+                                        // let coupon_value = coupon_code.read().trim().to_string();
+                                        // let coupon = if coupon_value.is_empty() {
+                                            // None
+                                        // } else {
+                                            // Some(coupon_value)
+                                        // };
+                                        // let reseller_token = reseller_token.read().clone();
+                                        // wasm_bindgen_futures::spawn_local(async move {
+                                            // let result = start_checkout(
+                                                // &plan_id,
+                                                // billing_value,
+                                                // &payment_pref,
+                                                // coupon,
+                                                // reseller_token,
+                                                // language.as_path(),
+                                            // )
+                                            // .await;
+                                            // // On success the tab navigates to the gateway; on
+                                            // // error we surface it and re-enable the button.
+                                            // if let Err(err) = result {
+                                                // web_sys::console::error_1(&JsValue::from_str(&err));
+                                                // checkout_error.set(Some(err));
+                                            // }
+                                            // checkout_pending.set(false);
+                                        // });
+                                    // }
+                                // },
+                                // if *checkout_pending.read() {
+                                    // Icon { name: "loader", class: "is-spinning".to_string() }
+                                    // { t(language, "home.checkout.starting") }
+                                // } else {
+                                    // { t(language, "home.checkout.proceed") }
+                                // }
+                            // }
+                            // if let Some(err) = checkout_error.read().clone() {
+                                // p { style: "margin: 0.75rem 0 0; color: #ff8a8a; font-size: 0.85rem;", "{err}" }
+                            // }
+                        // }
+                    // }
+                // }
+            // }
 
             // CTA
             section { class: "eq-section cta-section reveal-on-scroll eq-band eq-band--glow",
+                div { class: "eq-atmos eq-atmos--g", aria_hidden: "true" }
                 div { class: "container",
                     div { class: "eq-cta reveal-item",
-                        p { class: "eq-kicker eq-kicker--center", { t(language, "home.cta.kicker") } }
                         h2 { class: "eq-display eq-display--xl", style: "margin-bottom: 1rem;", { t(language, "home.cta.title") } }
                         p { class: "eq-lede", style: "margin: 0 auto 2rem;", { t(language, "home.cta.subtitle") } }
                         div { class: "d-flex justify-content-center flex-wrap cta-actions",
-                            a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.trial") } }
-                            a { class: "btn btn-outline-custom btn-lg mb-2", href: format!("/{}/pricing", lang_path), { t(language, "home.cta.view_pricing") } }
+                            a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: "{terminal_href}", { t(language, "home.arbp.cta") } }
+                            a { class: "btn btn-outline-custom btn-lg mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
+                            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                            // a { class: "btn btn-outline-custom btn-lg mb-2", href: format!("/{}/pricing", lang_path), { t(language, "home.cta.view_pricing") } }
                         }
-                        p { style: "margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.cta.note") } }
+                        p { style: "margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.cta.free_note") } }
                     }
                 }
             }
 
-            // Talk to the founder
+            // Contact the team.
+            //
+            // The email is the real team address. The Telegram handle and the
+            // Discord invite are still PLACEHOLDERS (made-up) until those team
+            // channels exist; replace them before launch. These replaced the
+            // founder's personal WhatsApp, Telegram and Discord.
             section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--quiet",
+                div { class: "eq-atmos eq-atmos--d", aria_hidden: "true" }
                 div { class: "container",
                     div { class: "founder-contact reveal-item",
-                        p { class: "eq-kicker eq-kicker--center", { t(language, "home.founder.kicker") } }
                         h2 { class: "eq-display eq-display--lg", style: "margin-bottom: 0.75rem;",
-                            { t(language, "home.founder.title") }
+                            { t(language, "home.contact.title") }
                         }
                         p { class: "eq-lede", style: "margin: 0 auto 2rem;",
-                            { t(language, "home.founder.subtitle") }
+                            { t(language, "home.contact.subtitle") }
                         }
                         div { class: "founder-contact__links",
                             a {
                                 class: "founder-contact__link",
-                                href: "https://wa.me/5548984256517",
-                                target: "_blank",
-                                rel: "noopener noreferrer",
-                                Icon { name: "phone" }
-                                span { class: "founder-contact__label", "WhatsApp" }
-                                span { class: "founder-contact__value", "+55 (48) 98425-6517" }
+                                href: "mailto:contato@agontrade.io",
+                                Icon { name: "mail" }
+                                span { class: "founder-contact__label", { t(language, "home.contact.email") } }
+                                span { class: "founder-contact__value", "contato@agontrade.io" }
                             }
                             a {
                                 class: "founder-contact__link",
-                                href: "https://t.me/Kunhah127",
+                                href: "https://t.me/AgonTradeSupport",
                                 target: "_blank",
                                 rel: "noopener noreferrer",
                                 Icon { name: "send" }
                                 span { class: "founder-contact__label", "Telegram" }
-                                span { class: "founder-contact__value", "@Kunhah127" }
+                                span { class: "founder-contact__value", "@AgonTradeSupport" }
                             }
-                            div {
+                            a {
                                 class: "founder-contact__link",
+                                href: "https://discord.gg/agontrade-example",
+                                target: "_blank",
+                                rel: "noopener noreferrer",
                                 Icon { name: "message" }
                                 span { class: "founder-contact__label", "Discord" }
-                                span { class: "founder-contact__value", "kunhah" }
+                                span { class: "founder-contact__value", "discord.gg/agontrade-example" }
                             }
                         }
                     }
@@ -2120,7 +2094,7 @@ pub fn HomePage(lang: Language) -> Element {
                 div { class: "container",
                     div { class: "row",
                         div { class: "col-lg-4 mb-4",
-                            h3 { class: "mb-3", style: "color: var(--accent-green); font-weight: 700;",
+                            h3 { class: "mb-3", style: "color: var(--accent-brand); font-weight: 700;",
                                 Icon { name: "trending-up" }
                                 span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
                             }
@@ -2136,7 +2110,9 @@ pub fn HomePage(lang: Language) -> Element {
                         }
                         { footer_col(t(language, "home.footer.product"), vec![
                             ("#features".to_string(), t(language, "home.nav.features")),
-                            (format!("/{}/pricing", lang_path), t(language, "home.nav.pricing")),
+                            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                            // (format!("/{}/pricing", lang_path), t(language, "home.nav.pricing")),
                             (format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
                             (format!("/{}/analytics", lang_path), t(language, "home.footer.api_docs")),
                             // Crawl entry point for the ~200 asset/exchange
@@ -2145,24 +2121,24 @@ pub fn HomePage(lang: Language) -> Element {
                             (format!("/{}/trade", lang_path), t(language, "home.footer.markets")),
                         ]) }
                         { footer_col(t(language, "home.footer.company"), vec![
-                            ("#features".to_string(), t(language, "home.footer.about")),
                             (format!("/{}/blog", lang_path), t(language, "home.footer.blog")),
-                            (format!("/{}/register", lang_path), t(language, "home.footer.careers")),
                             (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
                         ]) }
                         { footer_col(t(language, "home.footer.resources"), vec![
                             (format!("/{}/bot-json-guide", lang_path), t(language, "home.footer.resources.bot_json")),
                             (format!("/{}/support", lang_path), t(language, "nav.support")),
-                            (format!("/{}/affiliate", lang_path), t(language, "home.footer.refer")),
-                            (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
+                            (format!("/{}/affiliate", lang_path), t(language, "home.footer.social.affiliate")),
+                            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                            // (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
                             (format!("/{}/compare", lang_path), t(language, "home.footer.compare")),
-                            (format!("/{}/privacy", lang_path), t(language, "home.footer.security")),
+                            ("#safety".to_string(), t(language, "home.footer.security")),
                         ]) }
                         { footer_col(t(language, "home.footer.legal"), vec![
                             (format!("/{}/privacy", lang_path), t(language, "home.footer.privacy")),
                             (format!("/{}/terms", lang_path), t(language, "home.footer.terms")),
-                            (format!("/{}/privacy", lang_path), t(language, "home.footer.cookie")),
-                            (format!("/{}/terms", lang_path), t(language, "home.footer.compliance")),
+                            ("#cookie-preferences".to_string(), t(language, "home.footer.cookie")),
+                            (format!("/{}/copyright", lang_path), t(language, "home.footer.copyright_report")),
                         ]) }
                     }
                     hr { style: "border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;" }
@@ -2195,9 +2171,9 @@ fn hero_fact_block(fact: HeroFact) -> Element {
 
 fn hero_stat_card(title: &'static str, value: String, subtitle: &'static str) -> Element {
     rsx! {
-        div { title: "{subtitle}", style: "min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0,182,133,0.045); border: 1px solid rgba(0,182,133,0.08);",
-            p { style: "margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{title}" }
-            p { style: "margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{value}" }
+        div { title: "{subtitle}", style: "min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0, 178, 252, 0.032); border: 1px solid rgba(0, 178, 252, 0.056);",
+            p { style: "margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{title}" }
+            p { style: "margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;", "{value}" }
         }
     }
 }
@@ -2401,7 +2377,7 @@ fn pricing_card(
 
     rsx! {
         div { style: "width: 100%;",
-            div { class: format!("{bg_class} reveal-item lift-hover"), style: format!("height: 100%; display: flex; flex-direction: column;{}", if is_selected { " box-shadow: 0 0 0 2px rgba(0,182,133,0.35);" } else { "" }),
+            div { class: format!("{bg_class} reveal-item lift-hover"), style: format!("height: 100%; display: flex; flex-direction: column;{}", if is_selected { " box-shadow: 0 0 0 2px rgba(0, 178, 252, 0.245);" } else { "" }),
                 if plan.featured {
                     div { class: "pricing-badge", { t(lang, "home.pricing.badge.popular") } }
                 }
@@ -2942,32 +2918,6 @@ fn format_compact_number(value: f64) -> String {
     }
 }
 
-fn format_signal_strength(value: Option<f64>) -> String {
-    value
-        .map(|value| format!("{:.0}%", (value * 100.0).clamp(0.0, 999.0)))
-        .unwrap_or_else(|| "Waiting".to_string())
-}
-
-fn format_rsi_buy_strength(rsi: Option<f64>) -> String {
-    match rsi {
-        Some(rsi) => {
-            let value = ((50.0 - rsi) / 50.0).clamp(0.0, 1.0);
-            format!("{:.0}%", value * 100.0)
-        }
-        None => "Waiting".to_string(),
-    }
-}
-
-fn format_rsi_sell_strength(rsi: Option<f64>) -> String {
-    match rsi {
-        Some(rsi) => {
-            let value = ((rsi - 50.0) / 50.0).clamp(0.0, 1.0);
-            format!("{:.0}%", value * 100.0)
-        }
-        None => "Waiting".to_string(),
-    }
-}
-
 fn format_last_trade(kind: Option<String>, quantity: Option<f64>, price: Option<f64>) -> String {
     match (kind, quantity, price) {
         (Some(kind), Some(quantity), Some(price)) => {
@@ -3156,4 +3106,30 @@ fn normalize_binance_symbol(raw: &str) -> String {
     }
 
     "BTCUSDT".to_string()
+}
+
+/// `home.ledger.r1.test` and friends; the ledger rows are fixed keys.
+fn ledger_key(row: &str, field: &str) -> &'static str {
+    match (row, field) {
+        ("r1", "test") => "home.ledger.r1.test",
+        ("r1", "result") => "home.ledger.r1.result",
+        ("r1", "sample") => "home.ledger.r1.sample",
+        ("r1", "fails") => "home.ledger.r1.fails",
+        ("r2", "test") => "home.ledger.r2.test",
+        ("r2", "result") => "home.ledger.r2.result",
+        ("r2", "sample") => "home.ledger.r2.sample",
+        ("r2", "fails") => "home.ledger.r2.fails",
+        ("r3", "test") => "home.ledger.r3.test",
+        ("r3", "result") => "home.ledger.r3.result",
+        ("r3", "sample") => "home.ledger.r3.sample",
+        ("r3", "fails") => "home.ledger.r3.fails",
+        ("r4", "test") => "home.ledger.r4.test",
+        ("r4", "result") => "home.ledger.r4.result",
+        ("r4", "sample") => "home.ledger.r4.sample",
+        ("r4", "fails") => "home.ledger.r4.fails",
+        ("r5", "test") => "home.ledger.r5.test",
+        ("r5", "result") => "home.ledger.r5.result",
+        ("r5", "sample") => "home.ledger.r5.sample",
+        _ => "home.ledger.r5.fails",
+    }
 }

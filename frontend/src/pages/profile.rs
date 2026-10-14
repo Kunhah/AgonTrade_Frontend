@@ -740,7 +740,7 @@ pub fn ProfilePage(lang: Language) -> Element {
             // two `main` landmarks. This keeps the layout, drops the duplicate role.
             div { class: "main-content", style: "padding-top: 5.5rem;",
                 div { class: "container",
-                    div { class: "card", style: "margin-bottom: 1.5rem; padding: 1.4rem 1.6rem; border: 1px solid rgba(0,182,133,0.22); background: linear-gradient(135deg, rgba(0,182,133,0.10) 0%, rgba(13,16,22,0.92) 60%); border-radius: 22px;",
+                    div { class: "card", style: "margin-bottom: 1.5rem; padding: 1.4rem 1.6rem; border: 1px solid rgba(0, 178, 252, 0.154); background: linear-gradient(135deg, rgba(0, 178, 252, 0.07) 0%, rgba(13,16,22,0.92) 60%); border-radius: 22px;",
                         if !*is_authed.read() {
                             div { style: "display: flex; flex-direction: column; gap: 0.85rem;",
                                 h3 { style: "margin: 0; color: var(--text-light);", { t(language, "profile.title") } }
@@ -778,7 +778,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                 rsx! {
                                     div { style: "display: flex; flex-wrap: wrap; align-items: center; gap: 1.1rem;",
                                         div {
-                                            style: "width: 4.2rem; height: 4.2rem; border-radius: 22px; background: linear-gradient(135deg, rgba(0,182,133,0.85), rgba(0,124,90,0.65)); display: inline-flex; align-items: center; justify-content: center; color: #04140f; font-weight: 800; font-size: 1.6rem; letter-spacing: 0.04em; border: 1px solid rgba(0,182,133,0.45); box-shadow: 0 12px 30px rgba(0,182,133,0.18);",
+                                            style: "width: 4.2rem; height: 4.2rem; border-radius: 22px; background: linear-gradient(135deg, rgba(0, 178, 252, 0.85), rgba(0,124,90,0.65)); display: inline-flex; align-items: center; justify-content: center; color: #04140f; font-weight: 800; font-size: 1.6rem; letter-spacing: 0.04em; border: 1px solid rgba(0, 178, 252, 0.315); box-shadow: 0 12px 30px rgba(0, 178, 252, 0.126);",
                                             "{initials}"
                                         }
                                         div { style: "flex: 1 1 240px; display: grid; gap: 0.2rem;",
@@ -788,25 +788,25 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         }
                                         div { style: "display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;",
                                             span {
-                                                style: "display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.75rem; border-radius: 999px; background: rgba(0,182,133,0.15); border: 1px solid rgba(0,182,133,0.35); color: var(--accent-green); font-weight: 700; font-size: 0.82rem;",
-                                                span { style: "width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--accent-green);" }
+                                                style: "display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.75rem; border-radius: 999px; background: rgba(0, 178, 252, 0.105); border: 1px solid rgba(0, 178, 252, 0.245); color: var(--accent-brand); font-weight: 700; font-size: 0.82rem;",
+                                                span { style: "width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--accent-brand);" }
                                                 "{tier_str}"
                                             }
                                             span {
                                                 style: format!(
                                                     "padding: 0.32rem 0.7rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; border: 1px solid {}; background: {}; color: {};",
-                                                    if email_ok { "rgba(0,182,133,0.32)" } else { "rgba(241,178,80,0.45)" },
-                                                    if email_ok { "rgba(0,182,133,0.12)" } else { "rgba(58,38,8,0.55)" },
-                                                    if email_ok { "var(--accent-green)" } else { "#f1b250" },
+                                                    if email_ok { "rgba(0, 178, 252, 0.224)" } else { "rgba(241,178,80,0.45)" },
+                                                    if email_ok { "rgba(0, 178, 252, 0.084)" } else { "rgba(58,38,8,0.55)" },
+                                                    if email_ok { "var(--accent-brand)" } else { "#f1b250" },
                                                 ),
                                                 { if email_ok { t(language, "profile.verified") } else { t(language, "profile.unverified") } }
                                             }
                                             span {
                                                 style: format!(
                                                     "padding: 0.32rem 0.7rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; border: 1px solid {}; background: {}; color: {};",
-                                                    if totp_on || email_2fa_on { "rgba(0,182,133,0.32)" } else { "rgba(248,113,113,0.45)" },
-                                                    if totp_on || email_2fa_on { "rgba(0,182,133,0.12)" } else { "rgba(64,12,12,0.55)" },
-                                                    if totp_on || email_2fa_on { "var(--accent-green)" } else { "#fecaca" },
+                                                    if totp_on || email_2fa_on { "rgba(0, 178, 252, 0.224)" } else { "rgba(248,113,113,0.45)" },
+                                                    if totp_on || email_2fa_on { "rgba(0, 178, 252, 0.084)" } else { "rgba(64,12,12,0.55)" },
+                                                    if totp_on || email_2fa_on { "var(--accent-brand)" } else { "#fecaca" },
                                                 ),
                                                 "2FA · "
                                                 { if totp_on || email_2fa_on { t(language, "profile.enabled") } else { t(language, "profile.disabled") } }
@@ -834,13 +834,15 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     onclick: move |_| active_tab.set("brokers".to_string()),
                                     { t(language, "profile.tab.brokers") }
                                 }
-                                button {
-                                    class: if *active_tab.read() == "upgrade" { "profile-tab active" } else { "profile-tab" },
-                                    role: "tab",
-                                    "aria-selected": (*active_tab.read() == "upgrade").to_string(),
-                                    onclick: move |_| active_tab.set("upgrade".to_string()),
-                                    { t(language, "profile.tab.upgrade") }
-                                }
+                                // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                // button {
+                                    // class: if *active_tab.read() == "upgrade" { "profile-tab active" } else { "profile-tab" },
+                                    // role: "tab",
+                                    // "aria-selected": (*active_tab.read() == "upgrade").to_string(),
+                                    // onclick: move |_| active_tab.set("upgrade".to_string()),
+                                    // { t(language, "profile.tab.upgrade") }
+                                // }
                             }
                     }
                     div { class: "card", style: "margin-bottom: 1.5rem; border: 1px solid rgba(255,255,255,0.06); background: rgba(13,16,22,0.55); border-radius: 20px;",
@@ -905,7 +907,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                             }
                                         } else if profile.read().admin_mfa_required && profile.read().totp_setup_pending {
                                             div { class: "alert alert-info",
-                                                style: "margin: 0 0 0.9rem; padding: 0.85rem 1rem; border-radius: 12px; border: 1px solid rgba(0, 182, 133, 0.4); background: rgba(8, 34, 28, 0.55); color: var(--text-light);",
+                                                style: "margin: 0 0 0.9rem; padding: 0.85rem 1rem; border-radius: 12px; border: 1px solid rgba(0, 178, 252, 0.28); background: rgba(8, 34, 28, 0.55); color: var(--text-light);",
                                                 div { style: "font-weight: 700; margin-bottom: 0.25rem;", { t(language, "security.totp_pending.title") } }
                                                 { t(language, "security.totp_pending.body") }
                                             }
@@ -947,12 +949,12 @@ pub fn ProfilePage(lang: Language) -> Element {
                                             }
                                         }
                                         if !totp_setup.read().secret.is_empty() {
-                                            div { style: "margin-top: 1rem; padding: 1rem; border-radius: 14px; border: 1px solid rgba(0,182,133,0.18); background: rgba(8,34,28,0.55);" ,
+                                            div { style: "margin-top: 1rem; padding: 1rem; border-radius: 14px; border: 1px solid rgba(0, 178, 252, 0.126); background: rgba(8,34,28,0.55);" ,
                                                 h5 { style: "margin: 0 0 0.75rem; color: var(--text-light);", { t(language, "security.totp.setup.title") } }
                                                 div { style: "margin-bottom: 0.85rem;",
                                                     div { style: "display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;",
                                                         span { class: "mfa-step-badge", "1" }
-                                                        div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem;", { t(language, "security.totp.setup.step1") } }
+                                                        div { style: "color: var(--accent-brand); font-weight: 700; font-size: 0.85rem;", { t(language, "security.totp.setup.step1") } }
                                                     }
                                                     p { style: "margin: 0 0 0.55rem; color: var(--text-muted); line-height: 1.5;", { t(language, "security.totp.setup.step1.body") } }
                                                     div { style: "display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.55rem;" ,
@@ -1018,7 +1020,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 div {
                                                     div { style: "display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;",
                                                         span { class: "mfa-step-badge", "2" }
-                                                        div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem;", { t(language, "security.totp.setup.step2") } }
+                                                        div { style: "color: var(--accent-brand); font-weight: 700; font-size: 0.85rem;", { t(language, "security.totp.setup.step2") } }
                                                     }
                                                     p { style: "margin: 0 0 0.55rem; color: var(--text-muted); line-height: 1.5;", { t(language, "security.totp.setup.step2.body") } }
                                                     div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end;" ,
@@ -1333,7 +1335,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                                     style: format!(
                                                                         "height: 100%; width: {:.1}%; border-radius: 999px; background: {};",
                                                                         fraction * 100.0,
-                                                                        if fraction >= 0.9 { "#f87171" } else if fraction >= 0.75 { "#fbbf24" } else { "var(--accent-green)" },
+                                                                        if fraction >= 0.9 { "#f87171" } else if fraction >= 0.75 { "#fbbf24" } else { "var(--accent-brand)" },
                                                                     ),
                                                                 }
                                                             }
@@ -1351,6 +1353,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     // free user is exactly who the promo is for.
                                     // The panel self-hides when the promo is off.
                                     crate::components::blofin_promo_panel::BlofinPromoPanel { lang: language }
+                                    crate::components::login_methods_panel::LoginMethodsPanel { lang: language }
                                     crate::components::developer_api_keys_panel::DeveloperApiKeysPanel { lang: language, paid: profile.read().tier > 0 }
                                     if profile.read().tier > 0 {
                                         div {
@@ -1460,27 +1463,29 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 }
                                             }
                                         }
-                                        if recent_invoices.read().is_empty() {
-                                            p { style: "margin: 0; color: var(--text-muted);", { t(language, "profile.section.billing.no_invoices") } }
-                                        } else {
-                                            div { style: "display: grid; gap: 0.7rem;" ,
-                                                for invoice in recent_invoices.read().iter() {
-                                                    a {
-                                                        href: format!("/{}/payment/crypto/{}", language.as_path(), invoice.invoice_id),
-                                                        style: "display: block; padding: 0.85rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); text-decoration: none;",
-                                                        div { style: "display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;" ,
-                                                            div {
-                                                                div { style: "color: var(--text-light); font-weight: 700;", "{invoice.token_symbol} on {invoice.chain}" }
-                                                                div { style: "color: var(--text-muted); margin-top: 0.2rem;", "{invoice.amount_display}" }
-                                                            }
-                                                            div { style: "color: var(--text-muted); font-size: 0.9rem;", "{invoice.invoice_id}" }
-                                                        }
-                                                        div { style: "color: var(--text-muted); margin-top: 0.45rem; font-size: 0.9rem;", { t(language, "profile.section.billing.recipient") } ": {invoice.recipient}" }
-                                                        div { style: "color: var(--text-muted); margin-top: 0.2rem; font-size: 0.9rem;", { t(language, "profile.section.billing.expires") } ": {invoice.expires_at}" }
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                        // if recent_invoices.read().is_empty() {
+                                            // p { style: "margin: 0; color: var(--text-muted);", { t(language, "profile.section.billing.no_invoices") } }
+                                        // } else {
+                                            // div { style: "display: grid; gap: 0.7rem;" ,
+                                                // for invoice in recent_invoices.read().iter() {
+                                                    // a {
+                                                        // href: format!("/{}/payment/crypto/{}", language.as_path(), invoice.invoice_id),
+                                                        // style: "display: block; padding: 0.85rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); text-decoration: none;",
+                                                        // div { style: "display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;" ,
+                                                            // div {
+                                                                // div { style: "color: var(--text-light); font-weight: 700;", "{invoice.token_symbol} on {invoice.chain}" }
+                                                                // div { style: "color: var(--text-muted); margin-top: 0.2rem;", "{invoice.amount_display}" }
+                                                            // }
+                                                            // div { style: "color: var(--text-muted); font-size: 0.9rem;", "{invoice.invoice_id}" }
+                                                        // }
+                                                        // div { style: "color: var(--text-muted); margin-top: 0.45rem; font-size: 0.9rem;", { t(language, "profile.section.billing.recipient") } ": {invoice.recipient}" }
+                                                        // div { style: "color: var(--text-muted); margin-top: 0.2rem; font-size: 0.9rem;", { t(language, "profile.section.billing.expires") } ": {invoice.expires_at}" }
+                                                    // }
+                                                // }
+                                            // }
+                                        // }
                                     }
                                     div {
                                         class: "card profile-section",
@@ -1531,8 +1536,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     let rotate_target = rotate_form.read().credential_id.clone();
                                     rsx! {
                                         div { style: "display: grid; gap: 1rem;",
+                                            crate::components::connect_to_trade::ConnectToTradePanel { lang: language }
                                             div {
-                                                style: "padding: 1.1rem 1.2rem; border-radius: 18px; border: 1px solid rgba(0,182,133,0.18); background: linear-gradient(135deg, rgba(0,182,133,0.10), rgba(13,16,22,0.9));",
+                                                style: "padding: 1.1rem 1.2rem; border-radius: 18px; border: 1px solid rgba(0, 178, 252, 0.126); background: linear-gradient(135deg, rgba(0, 178, 252, 0.07), rgba(13,16,22,0.9));",
                                                 div { style: "display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.85rem;",
                                                     div { style: "max-width: 620px;",
                                                         h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.brokers.title") } }
@@ -1542,7 +1548,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                         href: format!("/{}/broker-api-guide", language.as_path()),
                                                         target: "_blank",
                                                         rel: "noopener noreferrer",
-                                                        style: "color: var(--accent-green); font-weight: 700; text-decoration: none; font-size: 0.9rem; white-space: nowrap;",
+                                                        style: "color: var(--accent-brand); font-weight: 700; text-decoration: none; font-size: 0.9rem; white-space: nowrap;",
                                                         { t(language, "profile.brokers.guide_link") }
                                                     }
                                                 }
@@ -1681,7 +1687,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                                     div {
                                                                         style: format!(
                                                                             "padding: 0.85rem 1rem; border-radius: 14px; border: 1px solid {}; background: {};",
-                                                                            if is_rotating_target { "rgba(0,182,133,0.45)" } else { "rgba(255,255,255,0.08)" },
+                                                                            if is_rotating_target { "rgba(0, 178, 252, 0.315)" } else { "rgba(255,255,255,0.08)" },
                                                                             if is_rotating_target { "rgba(8,34,28,0.55)" } else { "rgba(255,255,255,0.02)" },
                                                                         ),
                                                                         div { style: "display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; justify-content: space-between;",
@@ -1691,9 +1697,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                                                     span {
                                                                                         style: format!(
                                                                                             "padding: 0.18rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid {}; background: {}; color: {};",
-                                                                                            if is_active { "rgba(0,182,133,0.32)" } else { "rgba(248,113,113,0.45)" },
-                                                                                            if is_active { "rgba(0,182,133,0.12)" } else { "rgba(64,12,12,0.55)" },
-                                                                                            if is_active { "var(--accent-green)" } else { "#fecaca" },
+                                                                                            if is_active { "rgba(0, 178, 252, 0.224)" } else { "rgba(248,113,113,0.45)" },
+                                                                                            if is_active { "rgba(0, 178, 252, 0.084)" } else { "rgba(64,12,12,0.55)" },
+                                                                                            if is_active { "var(--accent-brand)" } else { "#fecaca" },
                                                                                         ),
                                                                                         { if is_active { t(language, "profile.brokers.active") } else { t(language, "profile.brokers.revoked") } }
                                                                                     }
@@ -1743,8 +1749,8 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                                             }
                                                                         }
                                                                         if is_rotating_target {
-                                                                            div { style: "margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px dashed rgba(0,182,133,0.25);",
-                                                                                div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem; margin-bottom: 0.3rem;", { t(language, "profile.brokers.rotate_title") } }
+                                                                            div { style: "margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px dashed rgba(0, 178, 252, 0.175);",
+                                                                                div { style: "color: var(--accent-brand); font-weight: 700; font-size: 0.85rem; margin-bottom: 0.3rem;", { t(language, "profile.brokers.rotate_title") } }
                                                                                 p { style: "margin: 0 0 0.65rem; color: var(--text-muted); line-height: 1.5; font-size: 0.88rem;", { t(language, "profile.brokers.rotate_body") } }
                                                                                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.65rem;",
                                                                                     input {
@@ -1812,301 +1818,304 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         }
                                     }
                                 }
-                            } else {
-                                {
-                                    let cycle_str = billing_period.read().clone();
-                                    let payment_str = payment_method.read().clone();
-                                    let active_monthly = cycle_str == "monthly";
-                                    let active_annual = cycle_str == "annual";
-                                    let active_inst = cycle_str == "annual_installments";
-                                    let active_stripe = payment_str == "stripe";
-                                    let active_crypto = payment_str == "crypto";
-                                    // Performance-based payment method temporarily hidden in the UI.
-                                    let _active_perf = payment_str == "performance";
-                                    let cycle_label = match cycle_str.as_str() {
-                                        "annual" => "Yearly upfront",
-                                        "annual_installments" => "Yearly · monthly installments",
-                                        _ => "Monthly",
-                                    };
-                                    let payment_label = match payment_str.as_str() {
-                                        "crypto" => "Crypto",
-                                        "performance" => "Performance-based",
-                                        _ => "Credit or debit card",
-                                    };
-                                    let selected_id_opt = selected_upgrade_plan.read().clone();
-                                    let selected_plan_full: Option<UpgradePlan> = selected_id_opt
-                                        .as_ref()
-                                        .and_then(|id| plans.iter().find(|p| p.id == id.as_str()).copied());
-                                    let summary_price = selected_plan_full
-                                        .map(|p| display_upgrade_price(p, cycle_str.as_str(), current_pricing_region))
-                                        .unwrap_or_default();
-                                    let current_tier = profile.read().tier;
-                                    rsx! {
-                                        div { style: "display: grid; gap: 1.1rem;",
-                                            div {
-                                                style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;",
-                                                div {
-                                                    h4 { style: "margin: 0 0 0.2rem; color: var(--text-light);", { profile_text(language, "upgrade.title") } }
-                                                    p { style: "margin: 0; color: var(--text-muted);", { profile_text(language, "upgrade.body") } }
-                                                }
-                                                div { style: "display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.85rem; border-radius: 999px; background: rgba(0,182,133,0.12); border: 1px solid rgba(0,182,133,0.32); color: var(--accent-green); font-weight: 700; font-size: 0.86rem;",
-                                                    span { style: "width: 0.55rem; height: 0.55rem; border-radius: 999px; background: var(--accent-green);" }
-                                                    "Current plan: {tier_label(current_tier)}"
-                                                }
-                                            }
-
-                                            div {
-                                                style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                                div { style: "display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.85rem;",
-                                                    div {
-                                                        div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Step 1" }
-                                                        h5 { style: "margin: 0.15rem 0 0; color: var(--text-light);", "Choose billing cycle" }
-                                                    }
-                                                    span { style: "color: var(--text-muted); font-size: 0.88rem;", "Yearly options save ~17%." }
-                                                }
-                                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.7rem;",
-                                                    button {
-                                                        r#type: "button",
-                                                        onclick: move |_| billing_period.set("monthly".to_string()),
-                                                        style: select_card_style(active_monthly),
-                                                        div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;",
-                                                            strong { style: "color: var(--text-light);", "Monthly" }
-                                                            if active_monthly { span { style: "color: var(--accent-green); font-weight: 800;", "✓" } }
-                                                        }
-                                                        p { style: "margin: 0.3rem 0 0; color: var(--text-muted); font-size: 0.86rem; line-height: 1.4;", "Flexible. Cancel anytime." }
-                                                    }
-                                                    button {
-                                                        r#type: "button",
-                                                        onclick: move |_| billing_period.set("annual".to_string()),
-                                                        style: select_card_style(active_annual),
-                                                        div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;",
-                                                            strong { style: "color: var(--text-light);", "Yearly upfront" }
-                                                            span { style: "font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(0,182,133,0.18); color: var(--accent-green); border: 1px solid rgba(0,182,133,0.32);", "Save ~17%" }
-                                                        }
-                                                        p { style: "margin: 0.3rem 0 0; color: var(--text-muted); font-size: 0.86rem; line-height: 1.4;", "Pay 12 months upfront. Lowest total cost." }
-                                                        if active_annual { div { style: "margin-top: 0.4rem; color: var(--accent-green); font-size: 0.85rem;", "✓ Selected" } }
-                                                    }
-                                                    button {
-                                                        r#type: "button",
-                                                        onclick: move |_| billing_period.set("annual_installments".to_string()),
-                                                        style: select_card_style(active_inst),
-                                                        div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;",
-                                                            strong { style: "color: var(--text-light);", "Yearly · monthly" }
-                                                            span { style: "font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(0,182,133,0.18); color: var(--accent-green); border: 1px solid rgba(0,182,133,0.32);", "Save ~17%" }
-                                                        }
-                                                        p { style: "margin: 0.3rem 0 0; color: var(--text-muted); font-size: 0.86rem; line-height: 1.4;", "Same yearly discount, paid in 12 monthly installments." }
-                                                        if active_inst { div { style: "margin-top: 0.4rem; color: var(--accent-green); font-size: 0.85rem;", "✓ Selected" } }
-                                                    }
-                                                }
-                                            }
-
-                                            div {
-                                                style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                                div { style: "display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.85rem;",
-                                                    div {
-                                                        div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Step 2" }
-                                                        h5 { style: "margin: 0.15rem 0 0; color: var(--text-light);", "Choose payment method" }
-                                                    }
-                                                    span { style: "color: var(--text-muted); font-size: 0.88rem;", "Encrypted in transit and at rest." }
-                                                }
-                                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
-                                                    button {
-                                                        r#type: "button",
-                                                        onclick: move |_| payment_method.set("stripe".to_string()),
-                                                        style: select_card_style(active_stripe),
-                                                        div { style: "display: flex; align-items: center; gap: 0.65rem;",
-                                                            span { style: "display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: 12px; background: rgba(99,102,241,0.18); color: #a5b4fc; font-weight: 800;", "💳" }
-                                                            div { style: "display: grid; gap: 0.1rem;",
-                                                                strong { style: "color: var(--text-light);", "Credit or debit card" }
-                                                                span { style: "color: var(--text-muted); font-size: 0.82rem;", "Visa, Mastercard, Amex" }
-                                                            }
-                                                            if active_stripe { span { style: "margin-left: auto; color: var(--accent-green); font-weight: 800;", "✓" } }
-                                                        }
-                                                        p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Instant access. Apple Pay & Google Pay supported." }
-                                                    }
-                                                    button {
-                                                        r#type: "button",
-                                                        onclick: move |_| payment_method.set("crypto".to_string()),
-                                                        style: select_card_style(active_crypto),
-                                                        div { style: "display: flex; align-items: center; gap: 0.65rem;",
-                                                            span { style: "display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: 12px; background: rgba(245,158,11,0.18); color: #fbbf24; font-weight: 800;", "₿" }
-                                                            div { style: "display: grid; gap: 0.1rem;",
-                                                                strong { style: "color: var(--text-light);", "Crypto" }
-                                                                span { style: "color: var(--text-muted); font-size: 0.82rem;", "USDT, USDC, BTC, ETH" }
-                                                            }
-                                                            if active_crypto { span { style: "margin-left: auto; color: var(--accent-green); font-weight: 800;", "✓" } }
-                                                        }
-                                                        p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Pay from your wallet on multiple chains. Invoice-based." }
-                                                    }
-                                                    // Performance-based payment method temporarily removed from the
-                                                    // frontend. Re-enable this button to restore "pay only when your
-                                                    // bots make money" billing (backend "performance" path unchanged).
-                                                    /*
-                                                    button {
-                                                        r#type: "button",
-                                                        onclick: move |_| payment_method.set("performance".to_string()),
-                                                        style: select_card_style(active_perf),
-                                                        div { style: "display: flex; align-items: center; gap: 0.65rem;",
-                                                            span { style: "display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: 12px; background: rgba(0,182,133,0.18); color: var(--accent-green); font-weight: 800;", "📈" }
-                                                            div { style: "display: grid; gap: 0.1rem;",
-                                                                strong { style: "color: var(--text-light);", "Performance" }
-                                                                span { style: "color: var(--text-muted); font-size: 0.82rem;", "Tied to bot PnL" }
-                                                            }
-                                                            if active_perf { span { style: "margin-left: auto; color: var(--accent-green); font-weight: 800;", "✓" } }
-                                                        }
-                                                        p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Pay only when your bots make money. Capped at the plan price." }
-                                                    }
-                                                    */
-                                                }
-                                            }
-
-                                            if let Some(msg) = checkout_status.read().clone() {
-                                                div { class: "alert alert-info", style: "margin: 0;", "{msg}" }
-                                            }
-
-                                            div {
-                                                style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                                div { style: "display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.85rem;",
-                                                    div {
-                                                        div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Step 3" }
-                                                        h5 { style: "margin: 0.15rem 0 0; color: var(--text-light);", "Pick your tier" }
-                                                    }
-                                                    span { style: "color: var(--text-muted); font-size: 0.88rem;", "All plans include the public trading presets pool." }
-                                                }
-                                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;" ,
-                                                    for plan in plans.clone() {
-                                                        {
-                                                            let mut selected_upgrade_plan = selected_upgrade_plan;
-                                                            let cycle_str_inner = cycle_str.clone();
-                                                            let is_selected = selected_upgrade_plan
-                                                                .read()
-                                                                .as_ref()
-                                                                .map(|value| value == plan.id)
-                                                                .unwrap_or(false);
-                                                            let is_current = current_tier == plan.tier_value;
-                                                            let price_text = display_upgrade_price(plan, cycle_str_inner.as_str(), current_pricing_region);
-                                                            let show_savings = (cycle_str_inner == "annual" || cycle_str_inner == "annual_installments") && plan.id != "enterprise";
-                                                            rsx! {
-                                                                div {
-                                                                    onclick: move |_| selected_upgrade_plan.set(Some(plan.id.to_string())),
-                                                                    style: format!(
-                                                                        "position: relative; border-radius: 22px; padding: 1.05rem 1rem 1rem; min-height: 240px; border: 1.5px solid {}; background: {}; display: flex; flex-direction: column; gap: 0.55rem; cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease; {}",
-                                                                        if is_selected { "rgba(0,182,133,0.7)" } else if plan.featured { "rgba(0,182,133,0.45)" } else { "rgba(255,255,255,0.08)" },
-                                                                        if plan.featured { "linear-gradient(180deg, rgba(12,33,31,0.96), rgba(10,16,22,0.94))" } else { "rgba(13,16,22,0.82)" },
-                                                                        if is_selected { "box-shadow: 0 0 0 3px rgba(0,182,133,0.28); transform: translateY(-1px);" } else { "" },
-                                                                    ),
-                                                                    div { style: "position: absolute; top: 0.85rem; right: 0.9rem; display: flex; gap: 0.35rem; align-items: center;",
-                                                                        if show_savings {
-                                                                            span { style: "font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; border-radius: 999px; padding: 0.18rem 0.5rem; color: var(--accent-green); background: rgba(0,182,133,0.16); border: 1px solid rgba(0,182,133,0.32);", "Save ~17%" }
-                                                                        }
-                                                                        if plan.featured {
-                                                                            span { style: "font-size: 0.68rem; font-weight: 800; letter-spacing: 0.07em; border-radius: 999px; padding: 0.18rem 0.55rem; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24);", "MOST POPULAR" }
-                                                                        }
-                                                                        if is_selected {
-                                                                            span { style: "display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; border-radius: 999px; background: var(--accent-green); color: #04140f; font-weight: 800; font-size: 0.78rem;", "✓" }
-                                                                        }
-                                                                    }
-                                                                    div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em;", "Plan" }
-                                                                    h4 { style: "margin: 0; color: var(--text-light);", "{plan.name}" }
-                                                                    div { style: "font-size: 1.45rem; font-weight: 800; color: var(--accent-green); line-height: 1.1;", "{price_text}" }
-                                                                    if cycle_str_inner == "annual" && plan.id != "enterprise" {
-                                                                        p { style: "margin: 0; color: rgba(148,163,184,0.9); font-size: 0.86rem; line-height: 1.35;", "Yearly upfront — 12 months for the price of 10." }
-                                                                    } else if cycle_str_inner == "annual_installments" && plan.id != "enterprise" {
-                                                                        p { style: "margin: 0; color: rgba(148,163,184,0.9); font-size: 0.86rem; line-height: 1.35;", "Same yearly total split across 12 monthly installments." }
-                                                                    }
-                                                                    p { style: "margin: 0; color: var(--text-muted); line-height: 1.45;", "{plan.summary}" }
-                                                                    div { style: "margin-top: auto; display: flex; flex-direction: column; gap: 0.45rem;",
-                                                                        if is_current {
-                                                                            button { class: "btn btn-outline-custom", disabled: true, style: "width: 100%; opacity: 0.72;", "Current plan" }
-                                                                        } else if plan.id == "enterprise" {
-                                                                            a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), style: "width: 100%;", "Talk to sales" }
-                                                                        } else {
-                                                                            button {
-                                                                                class: if is_selected { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
-                                                                                disabled: *checkout_loading.read(),
-                                                                                style: "width: 100%;",
-                                                                                onclick: move |_| {
-                                                                                    selected_upgrade_plan.set(Some(plan.id.to_string()));
-                                                                                    let tier = plan.id.to_string();
-                                                                                    let billing = billing_period.read().clone();
-                                                                                    let payment = payment_method.read().clone();
-                                                                                    launch_profile_checkout(
-                                                                                        tier,
-                                                                                        billing,
-                                                                                        payment,
-                                                                                        language,
-                                                                                        checkout_loading,
-                                                                                        checkout_status,
-                                                                                        plan.name,
-                                                                                    );
-                                                                                },
-                                                                                {
-                                                                                    if *checkout_loading.read() { "Opening checkout..." }
-                                                                                    else if is_selected { "Continue to checkout →" }
-                                                                                    else if plan.tier_value > current_tier { "Select & upgrade" }
-                                                                                    else { "Select & switch" }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            {
-                                                if let Some(plan) = selected_plan_full {
-                                                    let plan_is_current = current_tier == plan.tier_value;
-                                                    rsx! {
-                                                        div { style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(0,182,133,0.32); background: linear-gradient(160deg, rgba(0,182,133,0.10), rgba(13,16,22,0.86)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.85rem;",
-                                                            div { style: "display: grid; gap: 0.25rem; min-width: 220px;",
-                                                                div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Order summary" }
-                                                                div { style: "color: var(--text-light); font-weight: 700;", "{plan.name} · {cycle_label} · {payment_label}" }
-                                                                div { style: "color: var(--accent-green); font-weight: 800; font-size: 1.15rem;", "{summary_price}" }
-                                                            }
-                                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-                                                                if plan.id == "enterprise" {
-                                                                    a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), "Talk to sales" }
-                                                                } else if plan_is_current {
-                                                                    button { class: "btn btn-outline-custom", disabled: true, "Already your plan" }
-                                                                } else {
-                                                                    button {
-                                                                        class: "btn btn-primary-custom",
-                                                                        disabled: *checkout_loading.read(),
-                                                                        onclick: move |_| {
-                                                                            let tier = plan.id.to_string();
-                                                                            let billing = billing_period.read().clone();
-                                                                            let payment = payment_method.read().clone();
-                                                                            launch_profile_checkout(
-                                                                                tier,
-                                                                                billing,
-                                                                                payment,
-                                                                                language,
-                                                                                checkout_loading,
-                                                                                checkout_status,
-                                                                                plan.name,
-                                                                            );
-                                                                        },
-                                                                        { if *checkout_loading.read() { "Opening checkout..." } else { "Continue to checkout" } }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                } else {
-                                                    rsx! {
-                                                        div { style: "padding: 0.9rem 1.1rem; border-radius: 18px; border: 1px dashed rgba(255,255,255,0.12); background: rgba(13,16,22,0.6); color: var(--text-muted); text-align: center; font-size: 0.92rem;",
-                                                            "Select a tier above to see your order summary."
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                             }
+                            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                            // } else {
+                                // {
+                                    // let cycle_str = billing_period.read().clone();
+                                    // let payment_str = payment_method.read().clone();
+                                    // let active_monthly = cycle_str == "monthly";
+                                    // let active_annual = cycle_str == "annual";
+                                    // let active_inst = cycle_str == "annual_installments";
+                                    // let active_stripe = payment_str == "stripe";
+                                    // let active_crypto = payment_str == "crypto";
+                                    // // Performance-based payment method temporarily hidden in the UI.
+                                    // let _active_perf = payment_str == "performance";
+                                    // let cycle_label = match cycle_str.as_str() {
+                                        // "annual" => "Yearly upfront",
+                                        // "annual_installments" => "Yearly · monthly installments",
+                                        // _ => "Monthly",
+                                    // };
+                                    // let payment_label = match payment_str.as_str() {
+                                        // "crypto" => "Crypto",
+                                        // "performance" => "Performance-based",
+                                        // _ => "Credit or debit card",
+                                    // };
+                                    // let selected_id_opt = selected_upgrade_plan.read().clone();
+                                    // let selected_plan_full: Option<UpgradePlan> = selected_id_opt
+                                        // .as_ref()
+                                        // .and_then(|id| plans.iter().find(|p| p.id == id.as_str()).copied());
+                                    // let summary_price = selected_plan_full
+                                        // .map(|p| display_upgrade_price(p, cycle_str.as_str(), current_pricing_region))
+                                        // .unwrap_or_default();
+                                    // let current_tier = profile.read().tier;
+                                    // rsx! {
+                                        // div { style: "display: grid; gap: 1.1rem;",
+                                            // div {
+                                                // style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;",
+                                                // div {
+                                                    // h4 { style: "margin: 0 0 0.2rem; color: var(--text-light);", { profile_text(language, "upgrade.title") } }
+                                                    // p { style: "margin: 0; color: var(--text-muted);", { profile_text(language, "upgrade.body") } }
+                                                // }
+                                                // div { style: "display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.85rem; border-radius: 999px; background: rgba(0, 178, 252, 0.084); border: 1px solid rgba(0, 178, 252, 0.224); color: var(--accent-brand); font-weight: 700; font-size: 0.86rem;",
+                                                    // span { style: "width: 0.55rem; height: 0.55rem; border-radius: 999px; background: var(--accent-brand);" }
+                                                    // "Current plan: {tier_label(current_tier)}"
+                                                // }
+                                            // }
+
+                                            // div {
+                                                // style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                                // div { style: "display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.85rem;",
+                                                    // div {
+                                                        // div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Step 1" }
+                                                        // h5 { style: "margin: 0.15rem 0 0; color: var(--text-light);", "Choose billing cycle" }
+                                                    // }
+                                                    // span { style: "color: var(--text-muted); font-size: 0.88rem;", "Yearly options save ~17%." }
+                                                // }
+                                                // div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.7rem;",
+                                                    // button {
+                                                        // r#type: "button",
+                                                        // onclick: move |_| billing_period.set("monthly".to_string()),
+                                                        // style: select_card_style(active_monthly),
+                                                        // div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;",
+                                                            // strong { style: "color: var(--text-light);", "Monthly" }
+                                                            // if active_monthly { span { style: "color: var(--accent-brand); font-weight: 800;", "✓" } }
+                                                        // }
+                                                        // p { style: "margin: 0.3rem 0 0; color: var(--text-muted); font-size: 0.86rem; line-height: 1.4;", "Flexible. Cancel anytime." }
+                                                    // }
+                                                    // button {
+                                                        // r#type: "button",
+                                                        // onclick: move |_| billing_period.set("annual".to_string()),
+                                                        // style: select_card_style(active_annual),
+                                                        // div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;",
+                                                            // strong { style: "color: var(--text-light);", "Yearly upfront" }
+                                                            // span { style: "font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(0, 178, 252, 0.126); color: var(--accent-brand); border: 1px solid rgba(0, 178, 252, 0.224);", "Save ~17%" }
+                                                        // }
+                                                        // p { style: "margin: 0.3rem 0 0; color: var(--text-muted); font-size: 0.86rem; line-height: 1.4;", "Pay 12 months upfront. Lowest total cost." }
+                                                        // if active_annual { div { style: "margin-top: 0.4rem; color: var(--accent-brand); font-size: 0.85rem;", "✓ Selected" } }
+                                                    // }
+                                                    // button {
+                                                        // r#type: "button",
+                                                        // onclick: move |_| billing_period.set("annual_installments".to_string()),
+                                                        // style: select_card_style(active_inst),
+                                                        // div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;",
+                                                            // strong { style: "color: var(--text-light);", "Yearly · monthly" }
+                                                            // span { style: "font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(0, 178, 252, 0.126); color: var(--accent-brand); border: 1px solid rgba(0, 178, 252, 0.224);", "Save ~17%" }
+                                                        // }
+                                                        // p { style: "margin: 0.3rem 0 0; color: var(--text-muted); font-size: 0.86rem; line-height: 1.4;", "Same yearly discount, paid in 12 monthly installments." }
+                                                        // if active_inst { div { style: "margin-top: 0.4rem; color: var(--accent-brand); font-size: 0.85rem;", "✓ Selected" } }
+                                                    // }
+                                                // }
+                                            // }
+
+                                            // div {
+                                                // style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                                // div { style: "display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.85rem;",
+                                                    // div {
+                                                        // div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Step 2" }
+                                                        // h5 { style: "margin: 0.15rem 0 0; color: var(--text-light);", "Choose payment method" }
+                                                    // }
+                                                    // span { style: "color: var(--text-muted); font-size: 0.88rem;", "Encrypted in transit and at rest." }
+                                                // }
+                                                // div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
+                                                    // button {
+                                                        // r#type: "button",
+                                                        // onclick: move |_| payment_method.set("stripe".to_string()),
+                                                        // style: select_card_style(active_stripe),
+                                                        // div { style: "display: flex; align-items: center; gap: 0.65rem;",
+                                                            // span { style: "display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: 12px; background: rgba(99,102,241,0.18); color: #a5b4fc; font-weight: 800;", "💳" }
+                                                            // div { style: "display: grid; gap: 0.1rem;",
+                                                                // strong { style: "color: var(--text-light);", "Credit or debit card" }
+                                                                // span { style: "color: var(--text-muted); font-size: 0.82rem;", "Visa, Mastercard, Amex" }
+                                                            // }
+                                                            // if active_stripe { span { style: "margin-left: auto; color: var(--accent-brand); font-weight: 800;", "✓" } }
+                                                        // }
+                                                        // p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Instant access. Apple Pay & Google Pay supported." }
+                                                    // }
+                                                    // button {
+                                                        // r#type: "button",
+                                                        // onclick: move |_| payment_method.set("crypto".to_string()),
+                                                        // style: select_card_style(active_crypto),
+                                                        // div { style: "display: flex; align-items: center; gap: 0.65rem;",
+                                                            // span { style: "display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: 12px; background: rgba(245,158,11,0.18); color: #fbbf24; font-weight: 800;", "₿" }
+                                                            // div { style: "display: grid; gap: 0.1rem;",
+                                                                // strong { style: "color: var(--text-light);", "Crypto" }
+                                                                // span { style: "color: var(--text-muted); font-size: 0.82rem;", "USDT, USDC, BTC, ETH" }
+                                                            // }
+                                                            // if active_crypto { span { style: "margin-left: auto; color: var(--accent-brand); font-weight: 800;", "✓" } }
+                                                        // }
+                                                        // p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Pay from your wallet on multiple chains. Invoice-based." }
+                                                    // }
+                                                    // // Performance-based payment method temporarily removed from the
+                                                    // // frontend. Re-enable this button to restore "pay only when your
+                                                    // // bots make money" billing (backend "performance" path unchanged).
+                                                    // /*
+                                                    // button {
+                                                        // r#type: "button",
+                                                        // onclick: move |_| payment_method.set("performance".to_string()),
+                                                        // style: select_card_style(active_perf),
+                                                        // div { style: "display: flex; align-items: center; gap: 0.65rem;",
+                                                            // span { style: "display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: 12px; background: rgba(0, 178, 252, 0.126); color: var(--accent-brand); font-weight: 800;", "📈" }
+                                                            // div { style: "display: grid; gap: 0.1rem;",
+                                                                // strong { style: "color: var(--text-light);", "Performance" }
+                                                                // span { style: "color: var(--text-muted); font-size: 0.82rem;", "Tied to bot PnL" }
+                                                            // }
+                                                            // if active_perf { span { style: "margin-left: auto; color: var(--accent-brand); font-weight: 800;", "✓" } }
+                                                        // }
+                                                        // p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Pay only when your bots make money. Capped at the plan price." }
+                                                    // }
+                                                    // */
+                                                // }
+                                            // }
+
+                                            // if let Some(msg) = checkout_status.read().clone() {
+                                                // div { class: "alert alert-info", style: "margin: 0;", "{msg}" }
+                                            // }
+
+                                            // div {
+                                                // style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                                // div { style: "display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.85rem;",
+                                                    // div {
+                                                        // div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Step 3" }
+                                                        // h5 { style: "margin: 0.15rem 0 0; color: var(--text-light);", "Pick your tier" }
+                                                    // }
+                                                    // span { style: "color: var(--text-muted); font-size: 0.88rem;", "All plans include the public trading presets pool." }
+                                                // }
+                                                // div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;" ,
+                                                    // for plan in plans.clone() {
+                                                        // {
+                                                            // let mut selected_upgrade_plan = selected_upgrade_plan;
+                                                            // let cycle_str_inner = cycle_str.clone();
+                                                            // let is_selected = selected_upgrade_plan
+                                                                // .read()
+                                                                // .as_ref()
+                                                                // .map(|value| value == plan.id)
+                                                                // .unwrap_or(false);
+                                                            // let is_current = current_tier == plan.tier_value;
+                                                            // let price_text = display_upgrade_price(plan, cycle_str_inner.as_str(), current_pricing_region);
+                                                            // let show_savings = (cycle_str_inner == "annual" || cycle_str_inner == "annual_installments") && plan.id != "enterprise";
+                                                            // rsx! {
+                                                                // div {
+                                                                    // onclick: move |_| selected_upgrade_plan.set(Some(plan.id.to_string())),
+                                                                    // style: format!(
+                                                                        // "position: relative; border-radius: 22px; padding: 1.05rem 1rem 1rem; min-height: 240px; border: 1.5px solid {}; background: {}; display: flex; flex-direction: column; gap: 0.55rem; cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease; {}",
+                                                                        // if is_selected { "rgba(0, 178, 252, 0.7)" } else if plan.featured { "rgba(0, 178, 252, 0.315)" } else { "rgba(255,255,255,0.08)" },
+                                                                        // if plan.featured { "linear-gradient(180deg, rgba(12,33,31,0.96), rgba(10,16,22,0.94))" } else { "rgba(13,16,22,0.82)" },
+                                                                        // if is_selected { "box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.196); transform: translateY(-1px);" } else { "" },
+                                                                    // ),
+                                                                    // div { style: "position: absolute; top: 0.85rem; right: 0.9rem; display: flex; gap: 0.35rem; align-items: center;",
+                                                                        // if show_savings {
+                                                                            // span { style: "font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; border-radius: 999px; padding: 0.18rem 0.5rem; color: var(--accent-brand); background: rgba(0, 178, 252, 0.112); border: 1px solid rgba(0, 178, 252, 0.224);", "Save ~17%" }
+                                                                        // }
+                                                                        // if plan.featured {
+                                                                            // span { style: "font-size: 0.68rem; font-weight: 800; letter-spacing: 0.07em; border-radius: 999px; padding: 0.18rem 0.55rem; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24);", "MOST POPULAR" }
+                                                                        // }
+                                                                        // if is_selected {
+                                                                            // span { style: "display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; border-radius: 999px; background: var(--accent-brand); color: #04140f; font-weight: 800; font-size: 0.78rem;", "✓" }
+                                                                        // }
+                                                                    // }
+                                                                    // div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em;", "Plan" }
+                                                                    // h4 { style: "margin: 0; color: var(--text-light);", "{plan.name}" }
+                                                                    // div { style: "font-size: 1.45rem; font-weight: 800; color: var(--accent-brand); line-height: 1.1;", "{price_text}" }
+                                                                    // if cycle_str_inner == "annual" && plan.id != "enterprise" {
+                                                                        // p { style: "margin: 0; color: rgba(148,163,184,0.9); font-size: 0.86rem; line-height: 1.35;", "Yearly upfront — 12 months for the price of 10." }
+                                                                    // } else if cycle_str_inner == "annual_installments" && plan.id != "enterprise" {
+                                                                        // p { style: "margin: 0; color: rgba(148,163,184,0.9); font-size: 0.86rem; line-height: 1.35;", "Same yearly total split across 12 monthly installments." }
+                                                                    // }
+                                                                    // p { style: "margin: 0; color: var(--text-muted); line-height: 1.45;", "{plan.summary}" }
+                                                                    // div { style: "margin-top: auto; display: flex; flex-direction: column; gap: 0.45rem;",
+                                                                        // if is_current {
+                                                                            // button { class: "btn btn-outline-custom", disabled: true, style: "width: 100%; opacity: 0.72;", "Current plan" }
+                                                                        // } else if plan.id == "enterprise" {
+                                                                            // a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), style: "width: 100%;", "Talk to sales" }
+                                                                        // } else {
+                                                                            // button {
+                                                                                // class: if is_selected { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
+                                                                                // disabled: *checkout_loading.read(),
+                                                                                // style: "width: 100%;",
+                                                                                // onclick: move |_| {
+                                                                                    // selected_upgrade_plan.set(Some(plan.id.to_string()));
+                                                                                    // let tier = plan.id.to_string();
+                                                                                    // let billing = billing_period.read().clone();
+                                                                                    // let payment = payment_method.read().clone();
+                                                                                    // launch_profile_checkout(
+                                                                                        // tier,
+                                                                                        // billing,
+                                                                                        // payment,
+                                                                                        // language,
+                                                                                        // checkout_loading,
+                                                                                        // checkout_status,
+                                                                                        // plan.name,
+                                                                                    // );
+                                                                                // },
+                                                                                // {
+                                                                                    // if *checkout_loading.read() { "Opening checkout..." }
+                                                                                    // else if is_selected { "Continue to checkout →" }
+                                                                                    // else if plan.tier_value > current_tier { "Select & upgrade" }
+                                                                                    // else { "Select & switch" }
+                                                                                // }
+                                                                            // }
+                                                                        // }
+                                                                    // }
+                                                                // }
+                                                            // }
+                                                        // }
+                                                    // }
+                                                // }
+                                            // }
+
+                                            // {
+                                                // if let Some(plan) = selected_plan_full {
+                                                    // let plan_is_current = current_tier == plan.tier_value;
+                                                    // rsx! {
+                                                        // div { style: "padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid rgba(0, 178, 252, 0.224); background: linear-gradient(160deg, rgba(0, 178, 252, 0.07), rgba(13,16,22,0.86)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.85rem;",
+                                                            // div { style: "display: grid; gap: 0.25rem; min-width: 220px;",
+                                                                // div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Order summary" }
+                                                                // div { style: "color: var(--text-light); font-weight: 700;", "{plan.name} · {cycle_label} · {payment_label}" }
+                                                                // div { style: "color: var(--accent-brand); font-weight: 800; font-size: 1.15rem;", "{summary_price}" }
+                                                            // }
+                                                            // div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                                                                // if plan.id == "enterprise" {
+                                                                    // a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), "Talk to sales" }
+                                                                // } else if plan_is_current {
+                                                                    // button { class: "btn btn-outline-custom", disabled: true, "Already your plan" }
+                                                                // } else {
+                                                                    // button {
+                                                                        // class: "btn btn-primary-custom",
+                                                                        // disabled: *checkout_loading.read(),
+                                                                        // onclick: move |_| {
+                                                                            // let tier = plan.id.to_string();
+                                                                            // let billing = billing_period.read().clone();
+                                                                            // let payment = payment_method.read().clone();
+                                                                            // launch_profile_checkout(
+                                                                                // tier,
+                                                                                // billing,
+                                                                                // payment,
+                                                                                // language,
+                                                                                // checkout_loading,
+                                                                                // checkout_status,
+                                                                                // plan.name,
+                                                                            // );
+                                                                        // },
+                                                                        // { if *checkout_loading.read() { "Opening checkout..." } else { "Continue to checkout" } }
+                                                                    // }
+                                                                // }
+                                                            // }
+                                                        // }
+                                                    // }
+                                                // } else {
+                                                    // rsx! {
+                                                        // div { style: "padding: 0.9rem 1.1rem; border-radius: 18px; border: 1px dashed rgba(255,255,255,0.12); background: rgba(13,16,22,0.6); color: var(--text-muted); text-align: center; font-size: 0.92rem;",
+                                                            // "Select a tier above to see your order summary."
+                                                        // }
+                                                    // }
+                                                // }
+                                            // }
+                                        // }
+                                    // }
+                                // }
+                            // }
                         }
                     }
 
@@ -3590,16 +3599,19 @@ fn launch_price_alert_delete(
 
 fn initial_profile_tab() -> String {
     query_param("tab")
-        .filter(|value| matches!(value.as_str(), "account" | "brokers" | "upgrade"))
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // .filter(|value| matches!(value.as_str(), "account" | "brokers" | "upgrade"))
+        .filter(|value| matches!(value.as_str(), "account" | "brokers"))
         .unwrap_or_else(|| "account".to_string())
 }
 
 fn select_card_style(active: bool) -> String {
     format!(
         "text-align: left; padding: 0.85rem 1rem; border-radius: 16px; border: 1.5px solid {}; background: {}; color: var(--text-light); cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease; display: block; width: 100%; {}",
-        if active { "rgba(0,182,133,0.7)" } else { "rgba(255,255,255,0.08)" },
-        if active { "linear-gradient(160deg, rgba(0,182,133,0.16), rgba(13,16,22,0.86))" } else { "rgba(13,16,22,0.86)" },
-        if active { "box-shadow: 0 0 0 3px rgba(0,182,133,0.25);" } else { "" },
+        if active { "rgba(0, 178, 252, 0.7)" } else { "rgba(255,255,255,0.08)" },
+        if active { "linear-gradient(160deg, rgba(0, 178, 252, 0.112), rgba(13,16,22,0.86))" } else { "rgba(13,16,22,0.86)" },
+        if active { "box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.175);" } else { "" },
     )
 }
 

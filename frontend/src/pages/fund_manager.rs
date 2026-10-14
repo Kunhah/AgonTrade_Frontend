@@ -42,8 +42,8 @@ const FUND_CSS: &str = r#"
     }
     .fund-btn {
         padding: 0.7rem 1.2rem; border-radius: 11px; cursor: pointer; font-weight: 700;
-        border: 1px solid rgba(63,207,155,0.65);
-        background: linear-gradient(135deg, rgba(63,207,155,0.95), rgba(46,170,125,0.95));
+        border: 1px solid rgba(0, 178, 252, 0.65);
+        background: linear-gradient(135deg, rgba(0, 178, 252, 0.95), rgba(46,170,125,0.95));
         color: #04140d;
     }
     .fund-btn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -56,7 +56,7 @@ const FUND_CSS: &str = r#"
     .fund-note { color: var(--text-muted); font-size: 0.8rem; line-height: 1.55; margin-top: 0.6rem; }
     .fund-alert { padding: 0.6rem 0.9rem; border-radius: 10px; margin: 0.6rem 0; }
     .fund-alert.err { background: rgba(255,71,87,0.12); color: #ff8b95; }
-    .fund-alert.ok  { background: rgba(63,207,155,0.12); color: #7fe3c0; }
+    .fund-alert.ok  { background: rgba(63, 207, 155,0.12); color: #7fe3c0; }
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -232,11 +232,13 @@ pub fn FundManagerPage(lang: Language) -> Element {
                         p { class: "fund-sub", style: "max-width:560px; margin:0.6rem auto 1.2rem;",
                             { t(lang, "fund_manager.gate_body") }
                         }
-                        Link {
-                            class: "fund-btn",
-                            to: Route::PricingRoute { lang },
-                            { t(lang, "fund_manager.gate_cta") }
-                        }
+                        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                        // Link {
+                            // class: "fund-btn",
+                            // to: Route::PricingRoute { lang },
+                            // { t(lang, "fund_manager.gate_cta") }
+                        // }
                     }
                 }
             }

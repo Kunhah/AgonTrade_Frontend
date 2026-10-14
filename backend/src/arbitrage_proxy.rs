@@ -28,24 +28,22 @@ use crate::extract_auth_token;
 
 /// Whether the arbitrage module is locked off for all clients.
 ///
-/// For contractual reasons we cannot expose the arbitrage module to clients
-/// yet, so this defaults to **locked**. Every `/api/arbitrage/*` call is
-/// rejected with `403` before the container is ever dialed. To re-enable the
-/// module (e.g. once the contract clears), set `ARBITRAGE_MODULE_LOCKED=false`
-/// (or `0`) in the environment.
-fn arbitrage_module_locked() -> bool {
+/// Arbitrage was gated for contractual reasons; it is open to clients since
+/// the arbitrage terminal (2026-10), so this defaults to **unlocked**. Set
+/// `ARBITRAGE_MODULE_LOCKED=true` (or `1`/`yes`) to reject every
+/// `/api/arbitrage/*` call with `403` before the container is dialed.
+pub(crate) fn arbitrage_module_locked() -> bool {
     std::env::var("ARBITRAGE_MODULE_LOCKED")
         .map(|v| {
             let v = v.trim();
-            // Anything explicitly falsy unlocks; otherwise stay locked (fail-safe).
-            !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("no"))
+            v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes")
         })
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 /// Base URL of the arbitrage container. Defaults to the in-network service name
 /// used by `docker-compose.dokploy.yml`.
-fn arbitrage_base_url() -> String {
+pub(crate) fn arbitrage_base_url() -> String {
     std::env::var("EPOCHALQUANT_ARBITRAGE_URL")
         .ok()
         .map(|v| v.trim_end_matches('/').to_string())
@@ -54,7 +52,7 @@ fn arbitrage_base_url() -> String {
 }
 
 /// Shared reqwest client (connection pool) for the proxy.
-fn http_client() -> &'static Client {
+pub(crate) fn http_client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(Client::new)
 }
@@ -77,9 +75,9 @@ pub async fn proxy(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    // Arbitrage is gated off for clients (contractual). When locked, reject
+    // Optional kill switch (ARBITRAGE_MODULE_LOCKED=true). When set, reject
     // every call here — this is the single chokepoint all browser arbitrage
-    // traffic flows through, so the container is never reachable from clients.
+    // traffic flows through, so the container is never reached from clients.
     if arbitrage_module_locked() {
         return (
             StatusCode::FORBIDDEN,

@@ -4,6 +4,7 @@
 
 pub mod home;
 pub mod dashboard;
+pub mod bot_wizard;
 pub mod solana_dashboard;
 pub mod evm_dashboard;
 pub mod options_dashboard;
@@ -21,9 +22,14 @@ pub mod fund_manager;
 pub mod profile;
 pub mod privacy;
 pub mod terms;
-pub mod pricing;
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// pub mod pricing;
+pub mod copyright;
 pub mod support;
-pub mod crypto_checkout;
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// pub mod crypto_checkout;
 pub mod marketplace;
 pub mod backtest;
 pub mod scanner;
@@ -44,7 +50,9 @@ pub mod tools;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod affiliate;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub mod reseller;
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// pub mod reseller;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod business;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

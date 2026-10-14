@@ -47,7 +47,7 @@ pub fn CandleGraph(
                     div {
                         style: "display: flex; align-items: center; gap: 0.85rem;",
                         div {
-                            style: "width: 42px; height: 42px; border-radius: 14px; background: linear-gradient(135deg, #19d79b 0%, #0f6f54 100%); display: grid; place-items: center; color: #071015; font-weight: 700; font-size: 0.92rem;",
+                            style: "width: 42px; height: 42px; border-radius: 14px; background: linear-gradient(135deg, #7fd3ff 0%, #00b2fc 100%); display: grid; place-items: center; color: #04101f; font-weight: 700; font-size: 0.92rem;",
                             {pair.chars().filter(|ch| ch.is_alphanumeric()).take(3).collect::<String>()}
                         }
                         div {
@@ -139,7 +139,7 @@ pub fn CandleGraph(
                 div {
                     style: "display: flex; align-items: center; gap: 0.85rem;",
                     div {
-                        style: "width: 42px; height: 42px; border-radius: 14px; background: linear-gradient(135deg, #19d79b 0%, #0f6f54 100%); display: grid; place-items: center; color: #071015; font-weight: 700; font-size: 0.92rem;",
+                        style: "width: 42px; height: 42px; border-radius: 14px; background: linear-gradient(135deg, #7fd3ff 0%, #00b2fc 100%); display: grid; place-items: center; color: #04101f; font-weight: 700; font-size: 0.92rem;",
                         {pair.chars().filter(|ch| ch.is_alphanumeric()).take(3).collect::<String>()}
                     }
                     div {
@@ -158,7 +158,7 @@ pub fn CandleGraph(
                         {format!("{:+.4} ({:+.2}%)", delta, delta_pct)}
                     }
                     span {
-                        style: "padding: 0.36rem 0.62rem; border-radius: 999px; background: rgba(29,210,155,0.12); color: #86f1c7; font-size: 0.74rem; font-weight: 700;",
+                        style: "padding: 0.36rem 0.62rem; border-radius: 999px; background: rgba(29,210,155,0.12); color: #8fd8ff; font-size: 0.74rem; font-weight: 700;",
                         { t(lang, "chart.candle.live") }
                     }
                 }

@@ -306,7 +306,7 @@ pub fn OrgBrandingPanel(lang: Language, org_id: String) -> Element {
                                 }
                             }
                             if let Some(msg) = save_message.read().clone() {
-                                span { style: "font-size: 0.85rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                                span { style: "font-size: 0.85rem; color: var(--eq-cyan, #a6e1ff);", "{msg}" }
                             }
                         }
                         if let Some(err) = save_error.read().clone() {
@@ -373,7 +373,7 @@ fn BrandingColorField(
                 input {
                     r#type: "color",
                     style: "width: 2.5rem; height: 2.2rem; padding: 0; border: 1px solid var(--eq-line, rgba(255,255,255,0.08)); background: transparent;",
-                    value: if is_hex_color(&preview) { preview.clone() } else { "#3fcf9b".to_string() },
+                    value: if is_hex_color(&preview) { preview.clone() } else { "#00b2fc".to_string() },
                     oninput: move |evt| value.set(evt.value()),
                     disabled: *clear.read(),
                 }
@@ -504,7 +504,7 @@ mod tests {
         let v = build_patch(
             "  Acme Markets  ",
             false,
-            "#3fcf9b",
+            "#00b2fc",
             false,
             "",
             false,
@@ -516,7 +516,7 @@ mod tests {
             false,
         );
         assert_eq!(v["brand_name"], serde_json::json!("Acme Markets"));
-        assert_eq!(v["accent_color"], serde_json::json!("#3fcf9b"));
+        assert_eq!(v["accent_color"], serde_json::json!("#00b2fc"));
         assert_eq!(v["logo_url"], serde_json::json!("https://cdn/example/logo.svg"));
         assert_eq!(v["theme_mode"], serde_json::json!("dark"));
         assert!(v.get("secondary_color").is_none());
@@ -536,8 +536,8 @@ mod tests {
     fn is_hex_color_accepts_well_formed_hex() {
         assert!(is_hex_color("#000000"));
         assert!(is_hex_color("#ffffff"));
-        assert!(is_hex_color("#3FCF9B"));
-        assert!(is_hex_color("#3fcf9b"));
+        assert!(is_hex_color("#00b2fc"));
+        assert!(is_hex_color("#00b2fc"));
     }
 
     #[test]

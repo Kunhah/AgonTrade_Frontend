@@ -2932,63 +2932,65 @@ pub fn VaultPage(lang: Language) -> Element {
         }
     };
 
-    let save_reseller_pricing = {
-        to_owned![
-            reseller_basic_price,
-            reseller_pro_price,
-            reseller_advanced_price,
-            reseller_vip_price,
-            reseller_fund_price,
-            reseller_enterprise_price,
-            reseller_discount_tiers,
-            reseller_pricing,
-            reseller_pricing_error,
-            reseller_pricing_status
-        ];
-        move |_| {
-            #[cfg(target_arch = "wasm32")]
-            {
-                reseller_pricing_error.set(None);
-                reseller_pricing_status.set(None);
-                let tiers = match parse_discount_tiers_input(&reseller_discount_tiers.read()) {
-                    Ok(tiers) => tiers,
-                    Err(err) => {
-                        reseller_pricing_error.set(Some(err));
-                        return;
-                    }
-                };
-                let tier_pricing = match parse_reseller_tier_pricing_inputs([
-                    ("basic", reseller_basic_price.read().as_str()),
-                    ("pro", reseller_pro_price.read().as_str()),
-                    ("advanced", reseller_advanced_price.read().as_str()),
-                    ("vip", reseller_vip_price.read().as_str()),
-                    ("fund", reseller_fund_price.read().as_str()),
-                    ("enterprise", reseller_enterprise_price.read().as_str()),
-                ], &tiers) {
-                    Ok(value) => value,
-                    Err(err) => {
-                        reseller_pricing_error.set(Some(err));
-                        return;
-                    }
-                };
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // let save_reseller_pricing = {
+        // to_owned![
+            // reseller_basic_price,
+            // reseller_pro_price,
+            // reseller_advanced_price,
+            // reseller_vip_price,
+            // reseller_fund_price,
+            // reseller_enterprise_price,
+            // reseller_discount_tiers,
+            // reseller_pricing,
+            // reseller_pricing_error,
+            // reseller_pricing_status
+        // ];
+        // move |_| {
+            // #[cfg(target_arch = "wasm32")]
+            // {
+                // reseller_pricing_error.set(None);
+                // reseller_pricing_status.set(None);
+                // let tiers = match parse_discount_tiers_input(&reseller_discount_tiers.read()) {
+                    // Ok(tiers) => tiers,
+                    // Err(err) => {
+                        // reseller_pricing_error.set(Some(err));
+                        // return;
+                    // }
+                // };
+                // let tier_pricing = match parse_reseller_tier_pricing_inputs([
+                    // ("basic", reseller_basic_price.read().as_str()),
+                    // ("pro", reseller_pro_price.read().as_str()),
+                    // ("advanced", reseller_advanced_price.read().as_str()),
+                    // ("vip", reseller_vip_price.read().as_str()),
+                    // ("fund", reseller_fund_price.read().as_str()),
+                    // ("enterprise", reseller_enterprise_price.read().as_str()),
+                // ], &tiers) {
+                    // Ok(value) => value,
+                    // Err(err) => {
+                        // reseller_pricing_error.set(Some(err));
+                        // return;
+                    // }
+                // };
 
-                spawn_local(async move {
-                    match update_reseller_pricing_config(ResellerPricingConfigUpdatePayload {
-                        tier_pricing,
-                    })
-                    .await
-                    {
-                        Ok(updated) => {
-                            reseller_pricing.set(Some(updated));
-                            reseller_pricing_status
-                                .set(Some(t(language, "vault.toast.reseller_pricing_updated").to_string()));
-                        }
-                        Err(err) => reseller_pricing_error.set(Some(err)),
-                    }
-                });
-            }
-        }
-    };
+                // spawn_local(async move {
+                    // match update_reseller_pricing_config(ResellerPricingConfigUpdatePayload {
+                        // tier_pricing,
+                    // })
+                    // .await
+                    // {
+                        // Ok(updated) => {
+                            // reseller_pricing.set(Some(updated));
+                            // reseller_pricing_status
+                                // .set(Some(t(language, "vault.toast.reseller_pricing_updated").to_string()));
+                        // }
+                        // Err(err) => reseller_pricing_error.set(Some(err)),
+                    // }
+                // });
+            // }
+        // }
+    // };
 
     let refresh_reseller_whitelist = {
         to_owned![reseller_whitelist, reseller_whitelist_error];
@@ -4264,7 +4266,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     height: 22rem;
                     border-radius: 32px;
                     background:
-                        radial-gradient(circle at top left, rgba(45, 212, 191, 0.18), transparent 34%),
+                        radial-gradient(circle at top left, rgba(0, 178, 252, 0.126), transparent 34%),
                         radial-gradient(circle at top right, rgba(96, 165, 250, 0.18), transparent 30%);
                     pointer-events: none;
                     z-index: 0;
@@ -4309,7 +4311,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     right: -5rem;
                     top: -8rem;
                     border-radius: 50%;
-                    background: rgba(45, 212, 191, 0.12);
+                    background: rgba(0, 178, 252, 0.084);
                     filter: blur(2px);
                     pointer-events: none;
                 }
@@ -4372,27 +4374,27 @@ pub fn VaultPage(lang: Language) -> Element {
                     place-items: center;
                     border-radius: 0.5rem;
                     color: #99f6e4;
-                    background: rgba(45, 212, 191, 0.1);
+                    background: rgba(0, 178, 252, 0.07);
                     font-size: 0.72rem;
                     font-weight: 800;
                 }
 
                 .vault-jumpbar button:hover {
-                    border-color: rgba(45, 212, 191, 0.36);
-                    background: rgba(45, 212, 191, 0.08);
+                    border-color: rgba(0, 178, 252, 0.252);
+                    background: rgba(0, 178, 252, 0.056);
                     transform: translateY(-1px);
                 }
 
                 .vault-jumpbar button:focus-visible {
-                    outline: 2px solid #5eead4;
+                    outline: 2px solid #7fd3ff;
                     outline-offset: 2px;
                 }
 
                 .vault-jumpbar .is-active {
                     color: #06131b;
-                    border-color: #5eead4;
-                    background: linear-gradient(135deg, #5eead4, #67e8f9);
-                    box-shadow: 0 8px 18px rgba(45, 212, 191, 0.2);
+                    border-color: #7fd3ff;
+                    background: linear-gradient(135deg, #7fd3ff, #67e8f9);
+                    box-shadow: 0 8px 18px rgba(0, 178, 252, 0.14);
                 }
 
                 .vault-jumpbar .is-active .vault-tab-icon {
@@ -4408,7 +4410,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     padding: 0.9rem 1.1rem;
                     border: 1px solid rgba(103, 232, 249, 0.13);
                     border-radius: 16px;
-                    background: linear-gradient(90deg, rgba(45, 212, 191, 0.09), rgba(59, 130, 246, 0.05));
+                    background: linear-gradient(90deg, rgba(0, 178, 252, 0.063), rgba(59, 130, 246, 0.05));
                 }
 
                 .vault-workspace-symbol {
@@ -4419,7 +4421,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     height: 2.35rem;
                     border-radius: 0.75rem;
                     color: #a5f3fc;
-                    background: rgba(45, 212, 191, 0.12);
+                    background: rgba(0, 178, 252, 0.084);
                     font-weight: 800;
                 }
 
@@ -4486,7 +4488,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     position: absolute;
                     inset: 0 auto 0 0;
                     width: 3px;
-                    background: #5eead4;
+                    background: #7fd3ff;
                 }
 
                 .vault-stat-card:nth-child(2)::before { background: #60a5fa; }
@@ -4527,8 +4529,8 @@ pub fn VaultPage(lang: Language) -> Element {
                 .vault-console .form-control:focus,
                 .vault-console select:focus,
                 .vault-console textarea:focus {
-                    border-color: rgba(45, 212, 191, 0.45);
-                    box-shadow: 0 0 0 0.2rem rgba(45, 212, 191, 0.12);
+                    border-color: rgba(0, 178, 252, 0.315);
+                    box-shadow: 0 0 0 0.2rem rgba(0, 178, 252, 0.084);
                     background: rgba(7, 14, 27, 0.98);
                 }
 
@@ -4572,11 +4574,11 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
 
                 .vault-row-selected > td {
-                    background: rgba(45, 212, 191, 0.1) !important;
+                    background: rgba(0, 178, 252, 0.07) !important;
                 }
 
                 .vault-console input[type=\"checkbox\"] {
-                    accent-color: #2dd4bf;
+                    accent-color: #00b2fc;
                     width: 1rem;
                     height: 1rem;
                 }
@@ -4638,32 +4640,32 @@ pub fn VaultPage(lang: Language) -> Element {
                 _ => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "01" } div { h2 { "Platform overview" } p { "A concise view of account health, current workload, and time-sensitive access approvals." } } } },
             }}
 
-            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "communications" { "" } else { "display: none;" },
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "communications",
                 AdminBroadcastPanel { lang: language }
                 AnnouncementsPanel { lang: language }
                 ComplianceAuditPanel { lang: language }
             }
 
-            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "overview" { "" } else { "display: none;" },
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "overview",
             div { class: "row", id: "overview",
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                         span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "console.stat.users") } }
-                        h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{total_users}" }
+                        h3 { style: "color: var(--accent-brand); margin: 0.25rem 0 0;", "{total_users}" }
                         small { style: "color: var(--text-muted);", { t(language, "vault.stat.users_caption") } }
                     }
                 }
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                         span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "vault.stat.active_users") } }
-                        h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{active_users}" }
+                        h3 { style: "color: var(--accent-brand); margin: 0.25rem 0 0;", "{active_users}" }
                         small { style: "color: var(--text-muted);", { t(language, "vault.stat.active_users_caption") } }
                     }
                 }
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                         span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "vault.stat.selected_user_bots") } }
-                        h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{total_bots}" }
+                        h3 { style: "color: var(--accent-brand); margin: 0.25rem 0 0;", "{total_bots}" }
                         small { style: "color: var(--text-muted);", {format!("{} {}", verified_users, t(language, "vault.stat.verified_emails_suffix"))} }
                     }
                 }
@@ -4681,7 +4683,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 class: "card vault-section-card",
                 id: "vault-admin-login-approvals",
                 style: if !has_pending {
-                    "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1.1rem; border: 1px solid rgba(45,212,191,0.16); margin-top: 1rem;"
+                    "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1.1rem; border: 1px solid rgba(0, 178, 252, 0.112); margin-top: 1rem;"
                 } else {
                     "background: linear-gradient(160deg, rgba(30,22,8,0.98), rgba(34,24,10,0.96)); padding: 1.1rem; border: 1px solid rgba(251,191,36,0.5); margin-top: 1rem; box-shadow: 0 0 0 2px rgba(251,191,36,0.16), 0 18px 38px rgba(0,0,0,0.22);"
                 },
@@ -4691,7 +4693,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             style: if has_pending {
                                 "display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 10px; background: rgba(251,191,36,0.16); border: 1px solid rgba(251,191,36,0.5); font-size: 1rem;"
                             } else {
-                                "display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 10px; background: rgba(45,212,191,0.12); border: 1px solid rgba(45,212,191,0.3); font-size: 1rem;"
+                                "display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 10px; background: rgba(0, 178, 252, 0.084); border: 1px solid rgba(0, 178, 252, 0.21); font-size: 1rem;"
                             },
                             if has_pending { "🛡️" } else { "🔒" }
                         }
@@ -4833,7 +4835,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
-            div { class: "card vault-section-card", style: "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1rem; border: 1px solid rgba(45,212,191,0.16); margin-top: 1rem;",
+            div { class: "card vault-section-card", style: "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1rem; border: 1px solid rgba(0, 178, 252, 0.112); margin-top: 1rem;",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.snapshot.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.snapshot.description") } }
                 match selected_managed_user.clone() {
@@ -4907,8 +4909,8 @@ pub fn VaultPage(lang: Language) -> Element {
 
             }
 
-            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "users" { "" } else { "display: none;" },
-            div { class: "card vault-section-card", id: "users", style: "background: linear-gradient(160deg, rgba(7,16,24,0.98), rgba(16,24,34,0.95)); padding: 1.1rem; border: 1px solid rgba(45,212,191,0.14); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.18);",
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "users",
+            div { class: "card vault-section-card", id: "users", style: "background: linear-gradient(160deg, rgba(7,16,24,0.98), rgba(16,24,34,0.95)); padding: 1.1rem; border: 1px solid rgba(0, 178, 252, 0.098); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.18);",
                 div { style: "display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(340px, 0.95fr); gap: 1rem; align-items: start;",
                     div {
                         div { style: "display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.85rem; gap: 1rem; flex-wrap: wrap;",
@@ -4917,7 +4919,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", { t(language, "vault.workspace.description") } }
                             }
                             div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end;",
-                                span { id: "vault-user-count", style: "color: #d9fff5; font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.2);", {format!("{} {}", filtered_users.len(), t(language, "vault.workspace.shown_suffix"))} }
+                                span { id: "vault-user-count", style: "color: #d9fff5; font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(0, 178, 252, 0.098); border: 1px solid rgba(0, 178, 252, 0.14);", {format!("{} {}", filtered_users.len(), t(language, "vault.workspace.shown_suffix"))} }
                                 span { style: "color: var(--text-muted); font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", {format!("{} {}", total_users, t(language, "vault.workspace.total_suffix"))} }
                                 span { style: "color: var(--text-muted); font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", {format!("{} {}", verified_users, t(language, "vault.workspace.verified_suffix"))} }
                             }
@@ -4953,7 +4955,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                         move |_| action(user.clone(), None)
                                     },
                                     style: if *managed_selected_user_id.read() == user.user_id {
-                                        "cursor: pointer; padding: 0.8rem; border-radius: 20px; border: 1px solid rgba(45,212,191,0.28); background: linear-gradient(145deg, rgba(12,27,31,0.98), rgba(13,17,26,0.98)); box-shadow: 0 18px 34px rgba(0,0,0,0.2), inset 3px 0 0 #2dd4bf, inset 0 0 0 1px rgba(45,212,191,0.06);"
+                                        "cursor: pointer; padding: 0.8rem; border-radius: 20px; border: 1px solid rgba(0, 178, 252, 0.196); background: linear-gradient(145deg, rgba(12,27,31,0.98), rgba(13,17,26,0.98)); box-shadow: 0 18px 34px rgba(0,0,0,0.2), inset 3px 0 0 #00b2fc, inset 0 0 0 1px rgba(0, 178, 252, 0.042);"
                                     } else {
                                         "cursor: pointer; padding: 0.8rem; border-radius: 20px; border: 1px solid rgba(255,255,255,0.08); background: linear-gradient(145deg, rgba(17,18,20,0.98), rgba(15,16,18,0.98)); box-shadow: 0 12px 28px rgba(0,0,0,0.14), inset 3px 0 0 rgba(148,163,184,0.18);"
                                     },
@@ -5014,7 +5016,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                             }
                                             button {
                                                 class: "btn btn-sm",
-                                                style: "padding: 0.38rem 0.58rem; border-radius: 999px; border: 1px solid rgba(45,212,191,0.24); background: linear-gradient(180deg, rgba(45,212,191,0.22), rgba(15,118,110,0.22)); color: #ddfff8; font-size: 0.72rem; font-weight: 800; width: 100%; letter-spacing: 0.02em;",
+                                                style: "padding: 0.38rem 0.58rem; border-radius: 999px; border: 1px solid rgba(0, 178, 252, 0.168); background: linear-gradient(180deg, rgba(0, 178, 252, 0.154), rgba(15,118,110,0.22)); color: #ddfff8; font-size: 0.72rem; font-weight: 800; width: 100%; letter-spacing: 0.02em;",
                                                 onclick: {
                                                     let action = select_user_for_workspace.clone();
                                                     let user = user.clone();
@@ -5057,7 +5059,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                             if let Some(user) = selected_managed_user.clone() {
                                 div { style: "display: flex; gap: 0.42rem; flex-wrap: wrap; justify-content: flex-end;" ,
-                                    span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(45,212,191,0.12); border: 1px solid rgba(45,212,191,0.18); color: #d9fff5; font-size: 0.78rem;", "{user.username.clone().unwrap_or_else(|| user.user_id.clone())}" }
+                                    span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(0, 178, 252, 0.084); border: 1px solid rgba(0, 178, 252, 0.126); color: #d9fff5; font-size: 0.78rem;", "{user.username.clone().unwrap_or_else(|| user.user_id.clone())}" }
                                     if user_has_admin_role(&user) {
                                         span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(251,191,36,0.16); border: 1px solid rgba(251,191,36,0.55); color: #fde68a; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;", { t(language, "vault.badge.admin") } }
                                     }
@@ -5090,7 +5092,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 // server-side, so a Save right after pressing this is
                 // already coherent.
                 if !managed_selected_user_id.read().is_empty() {
-                    div { style: "margin-bottom: 0.75rem; padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(120,198,162,0.08); border: 1px solid rgba(120,198,162,0.28); display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;",
+                    div { style: "margin-bottom: 0.75rem; padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(120, 180, 230,0.08); border: 1px solid rgba(120, 180, 230,0.28); display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;",
                         span { style: "color: var(--text-muted); font-size: 0.85rem;",
                             { t(language, "vault.editor.enterprise_preset_hint") }
                         }
@@ -5383,7 +5385,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     } else {
                         div { style: "display: grid; gap: 0.4rem;",
                             div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.25rem;",
-                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.22);", {format!("{} {}", hot_leads.read().users.len(), t(language, "vault.leads.registered_suffix"))} }
+                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(0, 178, 252, 0.098); border: 1px solid rgba(0, 178, 252, 0.154);", {format!("{} {}", hot_leads.read().users.len(), t(language, "vault.leads.registered_suffix"))} }
                                 span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.22);", {format!("{} {}", hot_leads.read().emails.len(), t(language, "vault.leads.email_prospects_suffix"))} }
                                 span { style: "color: var(--text-muted); font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", { t(language, "vault.leads.buckets_note") } }
                             }
@@ -5608,7 +5610,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
             }
 
-            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "revenue" { "" } else { "display: none;" },
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "revenue",
             div { class: "card vault-section-card", id: "coupons", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "console.section.coupons") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.coupons.description") } }
@@ -5932,98 +5934,100 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
-            div { class: "card vault-section-card", id: "resellers", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.reseller_pricing.title") } }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.reseller_pricing.description") } }
-                if let Some(err) = reseller_pricing_error.read().clone() {
-                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
-                }
-                if let Some(status) = reseller_pricing_status.read().clone() {
-                    div { class: "alert alert-success", style: "margin-bottom: 0.75rem;", "{status}" }
-                }
-                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; align-items: end;",
-                    div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.basic") } }
-                        input {
-                            class: "form-control",
-                            r#type: "number",
-                            min: "1",
-                            value: "{reseller_basic_price.read()}",
-                            oninput: move |evt| reseller_basic_price.set(evt.value()),
-                        }
-                    }
-                    div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.pro") } }
-                        input {
-                            class: "form-control",
-                            r#type: "number",
-                            min: "1",
-                            value: "{reseller_pro_price.read()}",
-                            oninput: move |evt| reseller_pro_price.set(evt.value()),
-                        }
-                    }
-                    div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.advanced") } }
-                        input {
-                            class: "form-control",
-                            r#type: "number",
-                            min: "1",
-                            value: "{reseller_advanced_price.read()}",
-                            oninput: move |evt| reseller_advanced_price.set(evt.value()),
-                        }
-                    }
-                    div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.vip") } }
-                        input {
-                            class: "form-control",
-                            r#type: "number",
-                            min: "1",
-                            value: "{reseller_vip_price.read()}",
-                            oninput: move |evt| reseller_vip_price.set(evt.value()),
-                        }
-                    }
-                    div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.fund") } }
-                        input {
-                            class: "form-control",
-                            r#type: "number",
-                            min: "1",
-                            value: "{reseller_fund_price.read()}",
-                            oninput: move |evt| reseller_fund_price.set(evt.value()),
-                        }
-                    }
-                    div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.enterprise") } }
-                        input {
-                            class: "form-control",
-                            r#type: "number",
-                            min: "1",
-                            value: "{reseller_enterprise_price.read()}",
-                            oninput: move |evt| reseller_enterprise_price.set(evt.value()),
-                        }
-                    }
-                    div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.bulk_tiers") } }
-                        input {
-                            class: "form-control",
-                            r#type: "text",
-                            placeholder: "5:5,10:10,25:15,50:20",
-                            value: "{reseller_discount_tiers.read()}",
-                            oninput: move |evt| reseller_discount_tiers.set(evt.value()),
-                        }
-                    }
-                    div { style: "display: flex; gap: 0.5rem; padding-top: 1.5rem;",
-                        button {
-                            class: "btn btn-primary-custom",
-                            onclick: save_reseller_pricing,
-                            { t(language, "vault.reseller_pricing.save") }
-                        }
-                    }
-                }
-                if let Some(config) = reseller_pricing.read().clone() {
-                    p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", {format!("{} {}", t(language, "vault.common.last_updated"), config.updated_at.clone().unwrap_or_else(|| "-".to_string()))} }
-                }
-            }
+            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+            // div { class: "card vault-section-card", id: "resellers", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                // h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.reseller_pricing.title") } }
+                // p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.reseller_pricing.description") } }
+                // if let Some(err) = reseller_pricing_error.read().clone() {
+                    // div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                // }
+                // if let Some(status) = reseller_pricing_status.read().clone() {
+                    // div { class: "alert alert-success", style: "margin-bottom: 0.75rem;", "{status}" }
+                // }
+                // div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; align-items: end;",
+                    // div {
+                        // label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.basic") } }
+                        // input {
+                            // class: "form-control",
+                            // r#type: "number",
+                            // min: "1",
+                            // value: "{reseller_basic_price.read()}",
+                            // oninput: move |evt| reseller_basic_price.set(evt.value()),
+                        // }
+                    // }
+                    // div {
+                        // label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.pro") } }
+                        // input {
+                            // class: "form-control",
+                            // r#type: "number",
+                            // min: "1",
+                            // value: "{reseller_pro_price.read()}",
+                            // oninput: move |evt| reseller_pro_price.set(evt.value()),
+                        // }
+                    // }
+                    // div {
+                        // label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.advanced") } }
+                        // input {
+                            // class: "form-control",
+                            // r#type: "number",
+                            // min: "1",
+                            // value: "{reseller_advanced_price.read()}",
+                            // oninput: move |evt| reseller_advanced_price.set(evt.value()),
+                        // }
+                    // }
+                    // div {
+                        // label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.vip") } }
+                        // input {
+                            // class: "form-control",
+                            // r#type: "number",
+                            // min: "1",
+                            // value: "{reseller_vip_price.read()}",
+                            // oninput: move |evt| reseller_vip_price.set(evt.value()),
+                        // }
+                    // }
+                    // div {
+                        // label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.fund") } }
+                        // input {
+                            // class: "form-control",
+                            // r#type: "number",
+                            // min: "1",
+                            // value: "{reseller_fund_price.read()}",
+                            // oninput: move |evt| reseller_fund_price.set(evt.value()),
+                        // }
+                    // }
+                    // div {
+                        // label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.enterprise") } }
+                        // input {
+                            // class: "form-control",
+                            // r#type: "number",
+                            // min: "1",
+                            // value: "{reseller_enterprise_price.read()}",
+                            // oninput: move |evt| reseller_enterprise_price.set(evt.value()),
+                        // }
+                    // }
+                    // div {
+                        // label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.bulk_tiers") } }
+                        // input {
+                            // class: "form-control",
+                            // r#type: "text",
+                            // placeholder: "5:5,10:10,25:15,50:20",
+                            // value: "{reseller_discount_tiers.read()}",
+                            // oninput: move |evt| reseller_discount_tiers.set(evt.value()),
+                        // }
+                    // }
+                    // div { style: "display: flex; gap: 0.5rem; padding-top: 1.5rem;",
+                        // button {
+                            // class: "btn btn-primary-custom",
+                            // onclick: save_reseller_pricing,
+                            // { t(language, "vault.reseller_pricing.save") }
+                        // }
+                    // }
+                // }
+                // if let Some(config) = reseller_pricing.read().clone() {
+                    // p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", {format!("{} {}", t(language, "vault.common.last_updated"), config.updated_at.clone().unwrap_or_else(|| "-".to_string()))} }
+                // }
+            // }
 
             div { class: "card vault-section-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.reseller_perf.title") } }
@@ -6165,7 +6169,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
             }
 
-            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "operations" { "" } else { "display: none;" },
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "operations",
             div { class: "card vault-section-card", id: "content", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.blog.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.blog.description") } }
@@ -6309,8 +6313,8 @@ pub fn VaultPage(lang: Language) -> Element {
                                             class: "btn",
                                             style: format!(
                                                 "text-align: left; border-radius: 14px; padding: 0.85rem 0.95rem; border: 1px solid {}; background: {};",
-                                                if is_selected { "rgba(45,212,191,0.35)" } else { "var(--border-color)" },
-                                                if is_selected { "rgba(45,212,191,0.10)" } else { "rgba(255,255,255,0.015)" },
+                                                if is_selected { "rgba(0, 178, 252, 0.245)" } else { "var(--border-color)" },
+                                                if is_selected { "rgba(0, 178, 252, 0.07)" } else { "rgba(255,255,255,0.015)" },
                                             ),
                                             onclick: {
                                                 to_owned![selected_blog_slug];
@@ -6540,7 +6544,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
             }
 
-            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "subscriptions" { "" } else { "display: none;" },
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "subscriptions",
             div { class: "card vault-section-card vault-subscription-dashboard", id: "analytics", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.analytics.description") } }
@@ -6935,7 +6939,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
             }
 
-            div { class: "vault-tab-panel", role: "tabpanel", style: if *active_console_tab.read() == "growth" { "" } else { "display: none;" },
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "growth",
             div { class: "card vault-section-card", id: "qr_codes", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.qr.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.qr.description") } }

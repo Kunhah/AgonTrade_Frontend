@@ -31,6 +31,7 @@ use crate::{
     },
     pages::{
         agent_chat::AgentChatPage,
+        bot_wizard::BotWizardPage,
         vault::VaultPage,
         analytics::AnalyticsPage,
         affiliate_earnings::AffiliateEarningsPage,
@@ -48,9 +49,14 @@ use crate::{
         reset_password::ResetPasswordPage,
         privacy::PrivacyPage,
         terms::TermsPage,
-        pricing::PricingPage,
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // pricing::PricingPage,
         support::SupportPage,
-        crypto_checkout::CryptoCheckoutPage,
+        copyright::CopyrightPage,
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // crypto_checkout::CryptoCheckoutPage,
         marketplace::MarketplacePage,
         backtest::BacktestPage,
         markets::MarketsPage,
@@ -80,7 +86,9 @@ use crate::pages::{
         journal_analyzer::JournalAnalyzerToolPage, portfolio_backtest::PortfolioBacktestToolPage,
         risk_card::RiskCardToolPage,
     },
-    reseller::ResellerPage,
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // reseller::ResellerPage,
     trading_presets::TradingPresetsPage,
     beginner_guide::BeginnerGuidePage,
     broker_api_guide::BrokerApiGuidePage,
@@ -161,7 +169,9 @@ fn web_only_more_links_c(language: Language) -> Element {
         Link { class: "nav-link", to: Route::FreebiesRoute { lang: language }, { t(language, "nav.freebies") } }
         Link { class: "nav-link", to: Route::ToolsHubRoute { lang: language }, { t(language, "nav.tools") } }
         Link { class: "nav-link", to: Route::AffiliateRoute { lang: language }, { t(language, "nav.affiliate") } }
-        Link { class: "nav-link", to: Route::ResellerRoute { lang: language }, { t(language, "nav.reseller") } }
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // Link { class: "nav-link", to: Route::ResellerRoute { lang: language }, { t(language, "nav.reseller") } }
         Link { class: "nav-link", to: Route::BusinessRoute { lang: language }, { t(language, "nav.business") } }
     }
 }
@@ -667,6 +677,8 @@ pub enum Route {
 
     #[route("/agent")]
     AgentAuto {},
+    #[route("/bots/new")]
+    BotWizardAuto {},
 
     #[route("/vault-9f3c7b")]
     VaultAuto {},
@@ -716,9 +728,11 @@ pub enum Route {
     #[route("/affiliate/earnings")]
     AffiliateEarningsAuto {},
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[route("/reseller")]
-    ResellerAuto {},
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    // #[route("/reseller")]
+    // ResellerAuto {},
 
     #[route("/reseller/earnings")]
     ResellerEarningsAuto {},
@@ -740,8 +754,10 @@ pub enum Route {
     #[route("/terms")]
     TermsAuto {},
 
-    #[route("/pricing")]
-    PricingAuto {},
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // #[route("/pricing")]
+    // PricingAuto {},
 
     #[route("/support")]
     SupportAuto {},
@@ -781,6 +797,8 @@ pub enum Route {
 
     #[route("/:lang/agent")]
     AgentRoute { lang: Language },
+    #[route("/:lang/bots/new")]
+    BotWizardRoute { lang: Language },
 
     #[route("/:lang/dashboard")]
     DashboardRoute { lang: Language },
@@ -846,9 +864,11 @@ pub enum Route {
     #[route("/:lang/affiliate/earnings")]
     AffiliateEarningsRoute { lang: Language },
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[route("/:lang/reseller")]
-    ResellerRoute { lang: Language },
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    // #[route("/:lang/reseller")]
+    // ResellerRoute { lang: Language },
 
     #[route("/:lang/reseller/earnings")]
     ResellerEarningsRoute { lang: Language },
@@ -870,14 +890,21 @@ pub enum Route {
     #[route("/:lang/terms")]
     TermsRoute { lang: Language },
 
-    #[route("/:lang/pricing")]
-    PricingRoute { lang: Language },
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // #[route("/:lang/pricing")]
+    // PricingRoute { lang: Language },
 
     #[route("/:lang/support")]
     SupportRoute { lang: Language },
 
-    #[route("/:lang/payment/crypto/:invoice_id")]
-    CryptoCheckoutRoute { lang: Language, invoice_id: String },
+    #[route("/:lang/copyright")]
+    CopyrightRoute { lang: Language },
+
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // #[route("/:lang/payment/crypto/:invoice_id")]
+    // CryptoCheckoutRoute { lang: Language, invoice_id: String },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/blog")]
@@ -1064,12 +1091,12 @@ fn OptionsDashboardRoute(lang: Language) -> Element {
 
 /// Whether the arbitrage module is exposed in the client UI.
 ///
-/// Kept off for now for contractual reasons (we cannot offer arbitrage to
-/// clients yet). The real enforcement is the backend `ARBITRAGE_MODULE_LOCKED`
-/// env gate on the `/api/arbitrage/*` proxy; this just hides the nav entry so
-/// the page isn't advertised. Flip to `true` (and unlock the backend env) when
-/// the module is cleared for clients.
-const ARBITRAGE_UI_ENABLED: bool = false;
+/// Enabled with the arbitrage terminal (2026-10). The real enforcement is the
+/// backend `ARBITRAGE_MODULE_LOCKED` env gate on the `/api/arbitrage/*` proxy;
+/// this only shows the nav entry. It was previously kept off for contractual
+/// reasons (arbitrage not yet offered to clients): set it back to `false`, and
+/// lock the backend env, if that still applies.
+pub(crate) const ARBITRAGE_UI_ENABLED: bool = true;
 
 #[component]
 fn ArbitrageRoute(lang: Language) -> Element {
@@ -1118,11 +1145,13 @@ fn AffiliateEarningsRoute(lang: Language) -> Element {
     rsx!( AffiliateEarningsPage { lang } )
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[component]
-fn ResellerRoute(lang: Language) -> Element {
-    rsx!( ResellerPage { lang } )
-}
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// #[cfg(not(any(target_os = "android", target_os = "ios")))]
+// #[component]
+// fn ResellerRoute(lang: Language) -> Element {
+    // rsx!( ResellerPage { lang } )
+// }
 
 #[component]
 fn ResellerEarningsRoute(lang: Language) -> Element {
@@ -1156,10 +1185,12 @@ fn TermsRoute(lang: Language) -> Element {
     rsx!( TermsPage { lang } )
 }
 
-#[component]
-fn PricingRoute(lang: Language) -> Element {
-    rsx!( PricingPage { lang } )
-}
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// #[component]
+// fn PricingRoute(lang: Language) -> Element {
+    // rsx!( PricingPage { lang } )
+// }
 
 #[component]
 fn SupportRoute(lang: Language) -> Element {
@@ -1167,9 +1198,16 @@ fn SupportRoute(lang: Language) -> Element {
 }
 
 #[component]
-fn CryptoCheckoutRoute(lang: Language, invoice_id: String) -> Element {
-    rsx!( CryptoCheckoutPage { lang, invoice_id } )
+fn CopyrightRoute(lang: Language) -> Element {
+    rsx!( CopyrightPage { lang } )
 }
+
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// #[component]
+// fn CryptoCheckoutRoute(lang: Language, invoice_id: String) -> Element {
+    // rsx!( CryptoCheckoutPage { lang, invoice_id } )
+// }
 
 #[component]
 fn MarketplaceRoute(lang: Language) -> Element {
@@ -1602,29 +1640,34 @@ fn AppShell() -> Element {
                                         { t(language, "home.nav.features") }
                                     }
                                 }
-                                li { class: "nav-item",
-                                    a {
-                                        class: "nav-link",
-                                        href: format!("/{}/#pricing", lang_path),
-                                        onclick: move |evt| {
-                                            // See the Features link above: do not cancel navigation
-                                            // when the target section is on a different route.
-                                            if on_home {
-                                                evt.prevent_default();
-                                                scroll_to_anchor("pricing");
-                                            }
-                                        },
-                                        { t(language, "home.nav.pricing") }
-                                    }
-                                }
+                                // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                // li { class: "nav-item",
+                                    // a {
+                                        // class: "nav-link",
+                                        // href: format!("/{}/#pricing", lang_path),
+                                        // onclick: move |evt| {
+                                            // // See the Features link above: do not cancel navigation
+                                            // // when the target section is on a different route.
+                                            // if on_home {
+                                                // evt.prevent_default();
+                                                // scroll_to_anchor("pricing");
+                                            // }
+                                        // },
+                                        // { t(language, "home.nav.pricing") }
+                                    // }
+                                // }
                             } else {
                                 li { class: "nav-item", Link { class: "nav-link", to: Route::HomeRoute { lang: language }, { t(language, "nav.home") } } }
                             }
                             { blog_nav_item(language) }
                             { news_nav_item(language) }
+                            // Options nav entry hidden for now (route and page still live);
+                            // Arbitrage takes its slot so it sits early in the scrollable
+                            // primary nav instead of being clipped off the end.
                             li { class: "nav-item",
-                                if header_user.read().is_some() {
-                                    Link { class: "nav-link", to: Route::OptionsDashboardRoute { lang: language }, { t(language, "nav.options") } }
+                                if ARBITRAGE_UI_ENABLED && header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::ArbitrageRoute { lang: language }, { t(language, "nav.arbitrage") } }
                                 }
                             }
                             // Market scanner + automation hub — shown to any
@@ -1647,11 +1690,6 @@ fn AppShell() -> Element {
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::AutomationRoute { lang: language }, "Automation" }
-                                }
-                            }
-                            li { class: "nav-item",
-                                if ARBITRAGE_UI_ENABLED && header_user.read().is_some() {
-                                    Link { class: "nav-link", to: Route::ArbitrageRoute { lang: language }, "Arbitrage" }
                                 }
                             }
                             li { class: "nav-item",
@@ -1683,7 +1721,9 @@ fn AppShell() -> Element {
                                         Link { class: "nav-link", to: Route::BacktestRoute { lang: language }, { t(language, "nav.backtest") } }
                                         { web_only_more_links_b(language) }
                                         { download_nav_link(language) }
-                                        Link { class: "nav-link", to: Route::PricingRoute { lang: language }, { t(language, "nav.pricing") } }
+                                        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                        // Link { class: "nav-link", to: Route::PricingRoute { lang: language }, { t(language, "nav.pricing") } }
                                         Link { class: "nav-link", to: Route::RegisterRoute { lang: language }, { t(language, "nav.register") } }
                                         { web_only_more_links_c(language) }
                                         Link { class: "nav-link", to: Route::SupportRoute { lang: language }, { t(language, "nav.support") } }
@@ -1693,6 +1733,16 @@ fn AppShell() -> Element {
                             }
                         }
                         div { class: "nav-actions",
+                            if header_user.read().is_some() {
+                                Link {
+                                    class: "btn btn-primary-custom nav-cta nav-create-bot",
+                                    to: Route::BotWizardRoute { lang: language },
+                                    "aria-label": t(language, "nav.create_bot"),
+                                    "+ "
+                                    { t(language, "nav.create_bot") }
+                                }
+                                crate::components::notification_bell::NotificationBell { lang: language }
+                            }
                             if let Some(user) = header_user.read().clone() {
                                 HeaderAccountMenu {
                                     lang: language,
@@ -1781,7 +1831,7 @@ fn AppShell() -> Element {
                             // route chunk loading instead of reading silence.
                             role: "status",
                             "aria-live": "polite",
-                            style: "display:flex;align-items:center;justify-content:center;min-height:50vh;color:#7fe9c4;font-size:0.95rem;letter-spacing:0.02em;",
+                            style: "display:flex;align-items:center;justify-content:center;min-height:50vh;color:#8fd8ff;font-size:0.95rem;letter-spacing:0.02em;",
                             "Loading\u{2026}"
                         }
                     },
@@ -1817,6 +1867,27 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
         email.clone()
     };
     let settings_label = t(language, "nav.settings");
+    // The wallet the user trades from, shown so they can see which one is
+    // connected without opening the dashboard.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+    let mut wallet_address = use_signal(|| Option::<String>::None);
+    #[cfg(target_arch = "wasm32")]
+    use_effect(move || {
+        spawn_local(async move {
+            if let Ok(value) =
+                crate::utils::http::rest_json::<serde_json::Value>("GET", "/api/wallet/me", None).await
+            {
+                if value.get("linked").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    wallet_address.set(
+                        value
+                            .get("wallet_address")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string),
+                    );
+                }
+            }
+        });
+    });
     let logout_label = if props.logout_pending {
         t(language, "nav.logout_pending")
     } else {
@@ -1829,7 +1900,7 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                 class: "btn btn-outline-custom nav-account-summary",
                 style: "display: inline-flex; align-items: center; gap: 0.55rem; min-height: 2.65rem; max-width: 17rem; padding: 0.45rem 0.7rem; list-style: none;",
                 span {
-                    style: "display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border-radius: 999px; background: rgba(0, 182, 133, 0.18); color: var(--accent-green); font-weight: 800; font-size: 0.74rem; flex: 0 0 auto;",
+                    style: "display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border-radius: 999px; background: rgba(0, 178, 252, 0.126); color: var(--accent-brand); font-weight: 800; font-size: 0.74rem; flex: 0 0 auto;",
                     "{initials}"
                 }
                 span { style: "display: flex; flex-direction: column; min-width: 0; text-align: left;",
@@ -1843,7 +1914,7 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                 style: "position: absolute; right: 0; top: calc(100% + 0.55rem); z-index: 1100; width: min(19rem, calc(100vw - 1.5rem)); padding: 0.85rem; border: 1px solid var(--glass-border); border-radius: 8px; background: rgba(8, 17, 27, 0.98); box-shadow: 0 18px 42px rgba(0,0,0,0.28); display: grid; gap: 0.65rem;",
                 div { style: "display: flex; align-items: center; gap: 0.7rem; min-width: 0; padding-bottom: 0.65rem; border-bottom: 1px solid rgba(255,255,255,0.08);",
                     span {
-                        style: "display: inline-flex; align-items: center; justify-content: center; width: 2.35rem; height: 2.35rem; border-radius: 999px; background: rgba(0, 182, 133, 0.18); color: var(--accent-green); font-weight: 800; flex: 0 0 auto;",
+                        style: "display: inline-flex; align-items: center; justify-content: center; width: 2.35rem; height: 2.35rem; border-radius: 999px; background: rgba(0, 178, 252, 0.126); color: var(--accent-brand); font-weight: 800; flex: 0 0 auto;",
                         "{initials}"
                     }
                     span { style: "display: flex; flex-direction: column; min-width: 0;",
@@ -1858,6 +1929,21 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                 Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::ProfileRoute { lang: language },
                     Icon { name: "settings", size: 15 }
                     "{settings_label}"
+                }
+                a {
+                    class: "btn btn-outline-custom",
+                    style: "justify-content: flex-start; width: 100%; display: flex; gap: 0.5rem;",
+                    href: format!("/{}/dashboard?tab=connections", language.as_path()),
+                    Icon { name: "key", size: 15 }
+                    span { style: "display: flex; flex-direction: column; text-align: left; min-width: 0;",
+                        { t(language, "nav.connections") }
+                        span { style: "color: var(--text-muted); font-size: 0.76rem; font-family: 'IBM Plex Mono', monospace;",
+                            match wallet_address.read().as_deref() {
+                                Some(addr) => crate::utils::wallet_auth::short_address(addr),
+                                None => t(language, "nav.wallet_not_connected").to_string(),
+                            }
+                        }
+                    }
                 }
                 if props.user.is_admin {
                     Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::VaultRoute { lang: language },
@@ -2104,6 +2190,21 @@ fn AnalyticsAuto() -> Element {
 }
 
 #[component]
+fn BotWizardAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::BotWizardRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[component]
+fn BotWizardRoute(lang: Language) -> Element {
+    rsx!( BotWizardPage { lang } )
+}
+
+#[component]
 fn AgentAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -2123,7 +2224,7 @@ fn DebugOverlay(route: Route, lang: Language) -> Element {
     rsx! {
         div {
             class: "router-debug-overlay",
-            style: "position: fixed; bottom: 12px; left: 12px; z-index: 9999; background: rgba(10,10,10,0.85); color: #9ef8c7; padding: 10px 12px; border: 1px solid rgba(0,182,133,0.35); border-radius: 8px; font-family: monospace; font-size: 12px; max-width: 320px; word-break: break-all;",
+            style: "position: fixed; bottom: 12px; left: 12px; z-index: 9999; background: rgba(10,10,10,0.85); color: #a6e1ff; padding: 10px 12px; border: 1px solid rgba(0, 178, 252, 0.245); border-radius: 8px; font-family: monospace; font-size: 12px; max-width: 320px; word-break: break-all;",
             div { "route: {route:?}" }
             div { "route string: {route_str}" }
             div { "lang: {lang:?}" }
@@ -2463,18 +2564,20 @@ fn AffiliateEarningsAuto() -> Element {
     rsx!( div {} )
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[component]
-fn ResellerAuto() -> Element {
-    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    let navigator = use_navigator();
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// #[cfg(not(any(target_os = "android", target_os = "ios")))]
+// #[component]
+// fn ResellerAuto() -> Element {
+    // let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    // let navigator = use_navigator();
 
-    use_effect(move || {
-        navigator.replace(Route::ResellerRoute { lang: preferred });
-    });
+    // use_effect(move || {
+        // navigator.replace(Route::ResellerRoute { lang: preferred });
+    // });
 
-    rsx!( div {} )
-}
+    // rsx!( div {} )
+// }
 
 #[component]
 fn ResellerEarningsAuto() -> Element {
@@ -2550,17 +2653,19 @@ fn TermsAuto() -> Element {
     rsx!( div {} )
 }
 
-#[component]
-fn PricingAuto() -> Element {
-    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    let navigator = use_navigator();
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// #[component]
+// fn PricingAuto() -> Element {
+    // let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    // let navigator = use_navigator();
 
-    use_effect(move || {
-        navigator.replace(Route::PricingRoute { lang: preferred });
-    });
+    // use_effect(move || {
+        // navigator.replace(Route::PricingRoute { lang: preferred });
+    // });
 
-    rsx!( div {} )
-}
+    // rsx!( div {} )
+// }
 
 #[component]
 fn SupportAuto() -> Element {
@@ -2691,7 +2796,9 @@ mod tests {
             assert!(matches!(Route::from_str("/blog/example-post"), Ok(Route::BlogPostAuto { slug }) if slug == "example-post"));
             assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
             assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
-            assert!(matches!(Route::from_str("/reseller"), Ok(Route::ResellerAuto {})));
+            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+            // assert!(matches!(Route::from_str("/reseller"), Ok(Route::ResellerAuto {})));
             assert!(matches!(Route::from_str("/business"), Ok(Route::BusinessAuto {})));
             assert!(matches!(Route::from_str("/business/request"), Ok(Route::BusinessRequestAuto {})));
             assert!(matches!(Route::from_str("/trading-presets"), Ok(Route::TradingPresetsAuto {})));
@@ -2746,11 +2853,13 @@ mod tests {
             Route::from_str("/en-us/freebies"),
             Ok(Route::FreebiesRoute { lang }) if lang == Language::EnUs
         ));
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        assert!(matches!(
-            Route::from_str("/en-us/reseller"),
-            Ok(Route::ResellerRoute { lang }) if lang == Language::EnUs
-        ));
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        // assert!(matches!(
+            // Route::from_str("/en-us/reseller"),
+            // Ok(Route::ResellerRoute { lang }) if lang == Language::EnUs
+        // ));
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         assert!(matches!(
             Route::from_str("/en-us/affiliate"),
@@ -2811,10 +2920,12 @@ mod tests {
         assert!(!super::shows_site_banner(&Route::RegisterRoute {
             lang: Language::EnUs,
         }));
-        assert!(!super::shows_site_banner(&Route::CryptoCheckoutRoute {
-            lang: Language::EnUs,
-            invoice_id: "invoice-123".to_string(),
-        }));
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // assert!(!super::shows_site_banner(&Route::CryptoCheckoutRoute {
+            // lang: Language::EnUs,
+            // invoice_id: "invoice-123".to_string(),
+        // }));
     }
 }
 
@@ -2840,6 +2951,7 @@ fn current_language(route: &Route) -> Language {
         Route::HomeRoute { lang }
         | Route::AnalyticsRoute { lang }
         | Route::AgentRoute { lang }
+        | Route::BotWizardRoute { lang }
         | Route::DashboardRoute { lang }
         | Route::SolanaDashboardRoute { lang }
         | Route::EvmDashboardRoute { lang }
@@ -2856,9 +2968,14 @@ fn current_language(route: &Route) -> Language {
         | Route::ProfileRoute { lang }
         | Route::PrivacyRoute { lang }
         | Route::TermsRoute { lang }
-        | Route::PricingRoute { lang }
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // | Route::PricingRoute { lang }
         | Route::SupportRoute { lang }
-        | Route::CryptoCheckoutRoute { lang, .. }
+        | Route::CopyrightRoute { lang }
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // | Route::CryptoCheckoutRoute { lang, .. }
         | Route::MarketplaceRoute { lang }
         | Route::BacktestRoute { lang }
         | Route::ScannerRoute { lang }
@@ -2877,7 +2994,9 @@ fn current_language(route: &Route) -> Language {
         | Route::PortfolioBacktestToolRoute { lang }
         | Route::ChartReaderToolRoute { lang }
         | Route::AffiliateRoute { lang }
-        | Route::ResellerRoute { lang }
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // | Route::ResellerRoute { lang }
         | Route::BusinessRoute { lang }
         | Route::BusinessRequestRoute { lang }
         | Route::TradingPresetsRoute { lang }
@@ -2901,6 +3020,7 @@ fn current_language(route: &Route) -> Language {
         | Route::ArbitrageAuto {}
         | Route::AnalyticsAuto {}
         | Route::AgentAuto {}
+        | Route::BotWizardAuto {}
         | Route::VaultAuto {}
         | Route::RegisterAuto {}
         | Route::RegisterSuccessAuto {}
@@ -2911,7 +3031,9 @@ fn current_language(route: &Route) -> Language {
         | Route::ProfileAuto {}
         | Route::PrivacyAuto {}
         | Route::TermsAuto {}
-        | Route::PricingAuto {}
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // | Route::PricingAuto {}
         | Route::SupportAuto {}
         | Route::MarketplaceAuto {}
         | Route::FundsManagerAuto {}
@@ -2929,7 +3051,9 @@ fn current_language(route: &Route) -> Language {
         | Route::PortfolioBacktestToolAuto {}
         | Route::ChartReaderToolAuto {}
         | Route::AffiliateAuto {}
-        | Route::ResellerAuto {}
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // | Route::ResellerAuto {}
         | Route::BusinessAuto {}
         | Route::BusinessRequestAuto {}
         | Route::TradingPresetsAuto {}
@@ -3000,7 +3124,9 @@ fn shows_site_banner(route: &Route) -> bool {
             | Route::RegisterSuccessRoute { .. }
             | Route::ResetPasswordAuto {}
             | Route::ResetPasswordRoute { .. }
-            | Route::CryptoCheckoutRoute { .. }
+            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+            // | Route::CryptoCheckoutRoute { .. }
     )
 }
 
@@ -3023,6 +3149,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::ArbitrageAuto {} | Route::ArbitrageRoute { .. } => Route::ArbitrageRoute { lang: language },
         Route::AnalyticsAuto {} | Route::AnalyticsRoute { .. } => Route::AnalyticsRoute { lang: language },
         Route::AgentAuto {} | Route::AgentRoute { .. } => Route::AgentRoute { lang: language },
+        Route::BotWizardAuto {} | Route::BotWizardRoute { .. } => Route::BotWizardRoute { lang: language },
         Route::VaultAuto {} | Route::VaultRoute { .. } => Route::VaultRoute { lang: language },
         Route::RegisterAuto {} | Route::RegisterRoute { .. } => Route::RegisterRoute { lang: language },
         Route::RegisterSuccessAuto {} | Route::RegisterSuccessRoute { .. } => {
@@ -3055,8 +3182,10 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::AffiliateAuto {} | Route::AffiliateRoute { .. } => Route::AffiliateRoute { lang: language },
         Route::AffiliateEarningsAuto {} | Route::AffiliateEarningsRoute { .. } => Route::AffiliateEarningsRoute { lang: language },
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        Route::ResellerAuto {} | Route::ResellerRoute { .. } => Route::ResellerRoute { lang: language },
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        // Route::ResellerAuto {} | Route::ResellerRoute { .. } => Route::ResellerRoute { lang: language },
         Route::ResellerEarningsAuto {} | Route::ResellerEarningsRoute { .. } => Route::ResellerEarningsRoute { lang: language },
         Route::ProfileAuto {} | Route::ProfileRoute { .. } => Route::ProfileRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -3065,9 +3194,14 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::BusinessRequestAuto {} | Route::BusinessRequestRoute { .. } => Route::BusinessRequestRoute { lang: language },
         Route::PrivacyAuto {} | Route::PrivacyRoute { .. } => Route::PrivacyRoute { lang: language },
         Route::TermsAuto {} | Route::TermsRoute { .. } => Route::TermsRoute { lang: language },
-        Route::PricingAuto {} | Route::PricingRoute { .. } => Route::PricingRoute { lang: language },
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // Route::PricingAuto {} | Route::PricingRoute { .. } => Route::PricingRoute { lang: language },
         Route::SupportAuto {} | Route::SupportRoute { .. } => Route::SupportRoute { lang: language },
-        Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
+        Route::CopyrightRoute { .. } => Route::CopyrightRoute { lang: language },
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
         Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
         Route::BacktestAuto {} | Route::BacktestRoute { .. } => Route::BacktestRoute { lang: language },
         Route::ScannerRoute { .. } => Route::ScannerRoute { lang: language },

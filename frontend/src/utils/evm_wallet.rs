@@ -167,3 +167,11 @@ pub async fn personal_sign(message: &str) -> Result<SignatureResult, String> {
     let promise_val = call_with_value("personalSign", &JsValue::from_str(message))?;
     await_promise(promise_val, "personalSign").await
 }
+
+/// Sign EIP-712 typed data (`eth_signTypedData_v4`) with the connected
+/// account. `typed_data_json` is the full `{types, domain, primaryType,
+/// message}` object as a JSON string. Returns the 65-byte 0x-hex signature.
+pub async fn sign_typed_data(typed_data_json: &str) -> Result<SignatureResult, String> {
+    let promise_val = call_with_value("signTypedData", &JsValue::from_str(typed_data_json))?;
+    await_promise(promise_val, "signTypedData").await
+}

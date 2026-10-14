@@ -840,11 +840,13 @@ async fn request_withdrawal(language: Language, payload: &serde_json::Value) -> 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn back_to_reseller_link(language: Language) -> Element {
     rsx! {
-        Link {
-            class: "btn btn-outline-custom",
-            to: Route::ResellerRoute { lang: language },
-            { t(language, "back") }
-        }
+        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+        // Link {
+            // class: "btn btn-outline-custom",
+            // to: Route::ResellerRoute { lang: language },
+            // { t(language, "back") }
+        // }
     }
 }
 

@@ -421,7 +421,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
 
     rsx! {
         div { class: "auth-form",
-            h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;",
+            h2 { style: "color: var(--accent-brand); margin-bottom: 1.5rem; text-align: center;",
                 if in_verify_step {
                     { t(language, "auth.verify.title") }
                 } else {
@@ -470,9 +470,9 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     }
                 } else {
                     div { class: "form-group",
-                        style: "padding: 0.85rem 0.95rem; border-radius: 12px; background: rgba(0,182,133,0.08); border: 1px solid rgba(0,182,133,0.28); color: var(--text-light); display: flex; align-items: flex-start; gap: 0.7rem;",
+                        style: "padding: 0.85rem 0.95rem; border-radius: 12px; background: rgba(0, 178, 252, 0.056); border: 1px solid rgba(0, 178, 252, 0.196); color: var(--text-light); display: flex; align-items: flex-start; gap: 0.7rem;",
                         span {
-                            style: "flex: 0 0 auto; display: inline-flex; width: 1.6rem; height: 1.6rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(0,182,133,0.18); color: var(--accent-green); font-weight: 700;",
+                            style: "flex: 0 0 auto; display: inline-flex; width: 1.6rem; height: 1.6rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(0, 178, 252, 0.126); color: var(--accent-brand); font-weight: 700;",
                             "2"
                         }
                         div {
@@ -1061,35 +1061,34 @@ fn session_from_login_payload(value: &Value) -> Option<AuthSession> {
     })
 }
 
+/// Device identifier sent with logins. Only inputs that stay fixed for a given
+/// browser on a given machine go in: the admin approval gate treats a changed
+/// fingerprint plus a changed IP as a new device, so anything that drifts on
+/// its own (browser version, zoom level / pixel ratio, which monitor the window
+/// is on, DST offset) would lock the admin out of their own machine. It is
+/// derived rather than stored so both brand sites (different origins, same
+/// backend) report the same value.
 #[cfg(target_arch = "wasm32")]
 fn machine_fingerprint() -> String {
     let mut parts = Vec::new();
     if let Some(win) = window() {
         let nav = win.navigator();
-        parts.push(nav.user_agent().unwrap_or_default());
+        let user_agent: String = nav
+            .user_agent()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect();
+        parts.push(user_agent);
         parts.push(nav.language().unwrap_or_default());
         parts.push(format!("hw:{}", nav.hardware_concurrency()));
         parts.push(format!("touch:{}", nav.max_touch_points()));
-        let cookie_enabled = js_sys::Reflect::get(&nav, &"cookieEnabled".into())
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-        parts.push(format!("cookie:{cookie_enabled}"));
         if let Some(platform) = js_sys::Reflect::get(&nav, &"platform".into())
             .ok()
             .and_then(|v| v.as_string())
         {
             parts.push(platform);
         }
-        if let Ok(screen) = win.screen() {
-            parts.push(format!(
-                "{}x{}x{}",
-                screen.width().unwrap_or_default(),
-                screen.height().unwrap_or_default(),
-                screen.color_depth().unwrap_or_default()
-            ));
-        }
-        parts.push(format!("dpr:{:.2}", win.device_pixel_ratio()));
         let resolved =
             js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
                 .resolved_options();
@@ -1098,8 +1097,6 @@ fn machine_fingerprint() -> String {
             .and_then(|v| v.as_string())
             .unwrap_or_else(|| "unknown".to_string());
         parts.push(tz);
-        let offset_min = js_sys::Date::new_0().get_timezone_offset();
-        parts.push(format!("tz_offset:{offset_min}"));
     }
     if parts.is_empty() {
         "unknown-device".to_string()
@@ -1108,7 +1105,7 @@ fn machine_fingerprint() -> String {
         let mut hasher = Sha256::new();
         hasher.update(raw.as_bytes());
         let digest = hasher.finalize();
-        format!("v2:{}", hex::encode(digest))
+        format!("v3:{}", hex::encode(digest))
     }
 }
 

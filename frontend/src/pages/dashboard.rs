@@ -58,7 +58,7 @@ const DASHBOARD_CSS: &str = r#"
                         margin: 0 auto;
                         padding: 0 clamp(0.55rem, 2.6vw, 1.15rem) 4.25rem;
                         background:
-                            radial-gradient(circle at top right, rgba(0, 200, 150, 0.08), transparent 32%),
+                            radial-gradient(circle at top right, rgba(0, 178, 252, 0.056), transparent 32%),
                             radial-gradient(circle at top left, rgba(77, 208, 225, 0.08), transparent 30%),
                             linear-gradient(180deg, rgba(4, 8, 18, 0.98), rgba(2, 4, 10, 0.99));
                         border: 1px solid rgba(255,255,255,0.05);
@@ -87,7 +87,7 @@ const DASHBOARD_CSS: &str = r#"
                         left: 1.2rem;
                         right: 1.2rem;
                         height: 1px;
-                        background: linear-gradient(90deg, transparent, rgba(0, 200, 150, 0.35), transparent);
+                        background: linear-gradient(90deg, transparent, rgba(0, 178, 252, 0.245), transparent);
                         pointer-events: none;
                     }
 
@@ -99,7 +99,7 @@ const DASHBOARD_CSS: &str = r#"
                         margin-bottom: 1.2rem;
                         background:
                             linear-gradient(135deg, rgba(8, 14, 26, 0.98), rgba(10, 20, 36, 0.96)),
-                            radial-gradient(circle at top right, rgba(0, 200, 150, 0.09), transparent 40%);
+                            radial-gradient(circle at top right, rgba(0, 178, 252, 0.063), transparent 40%);
                         border: 1px solid rgba(255,255,255,0.07);
                         border-radius: clamp(18px, 4vw, 22px);
                         backdrop-filter: blur(16px);
@@ -126,11 +126,11 @@ const DASHBOARD_CSS: &str = r#"
                         width: 54px;
                         height: 54px;
                         border-radius: 18px;
-                        border: 1px solid rgba(0, 200, 150, 0.22);
+                        border: 1px solid rgba(0, 178, 252, 0.154);
                         background:
-                            linear-gradient(135deg, rgba(0, 200, 150, 0.18), rgba(0, 200, 150, 0.06)),
+                            linear-gradient(135deg, rgba(0, 178, 252, 0.126), rgba(0, 178, 252, 0.042)),
                             linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
-                        color: #00c896;
+                        color: #00b2fc;
                         display: grid;
                         place-items: center;
                         font-size: 1.1rem;
@@ -191,7 +191,7 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-tier {
-                        color: #00c896;
+                        color: #00b2fc;
                         font-size: 0.72rem;
                         font-weight: 600;
                         letter-spacing: 0.04em;
@@ -232,7 +232,7 @@ const DASHBOARD_CSS: &str = r#"
                     .dex-topbar-link:hover {
                         transform: translateY(-1px);
                         color: #f8fafc;
-                        border-color: rgba(0, 200, 150, 0.22);
+                        border-color: rgba(0, 178, 252, 0.154);
                         box-shadow: 0 10px 24px rgba(0,0,0,0.16);
                     }
 
@@ -247,7 +247,7 @@ const DASHBOARD_CSS: &str = r#"
                         border: 1px solid rgba(255,255,255,0.07);
                         background:
                             linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02)),
-                            radial-gradient(circle at top right, rgba(0, 200, 150, 0.1), transparent 45%);
+                            radial-gradient(circle at top right, rgba(0, 178, 252, 0.07), transparent 45%);
                         display: flex;
                         flex-direction: column;
                         justify-content: space-between;
@@ -318,7 +318,7 @@ const DASHBOARD_CSS: &str = r#"
                             linear-gradient(135deg, rgba(10, 18, 32, 0.95), rgba(6, 12, 22, 0.98)),
                             linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
                         border: 1px solid rgba(255,255,255,0.06);
-                        border-left: 3px solid rgba(0, 200, 150, 0.45);
+                        border-left: 3px solid rgba(0, 178, 252, 0.315);
                         border-radius: 18px;
                         position: relative;
                         overflow: hidden;
@@ -326,9 +326,9 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-stat:hover {
-                        border-color: rgba(0, 200, 150, 0.35);
-                        border-left-color: rgba(0, 200, 150, 0.8);
-                        box-shadow: 0 4px 20px rgba(0, 200, 150, 0.08), 0 0 0 1px rgba(0,200,150,0.08);
+                        border-color: rgba(0, 178, 252, 0.245);
+                        border-left-color: rgba(0, 178, 252, 0.8);
+                        box-shadow: 0 4px 20px rgba(0, 178, 252, 0.056), 0 0 0 1px rgba(0, 178, 252, 0.056);
                         transform: translateY(-1px);
                     }
 
@@ -336,7 +336,7 @@ const DASHBOARD_CSS: &str = r#"
                         content: '';
                         position: absolute;
                         inset: 0;
-                        background: linear-gradient(135deg, rgba(0,200,150,0.04) 0%, transparent 60%);
+                        background: linear-gradient(135deg, rgba(0, 178, 252, 0.028) 0%, transparent 60%);
                         pointer-events: none;
                     }
 
@@ -372,8 +372,8 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-stat-change.up {
-                        color: #00c896;
-                        background: rgba(0, 200, 150, 0.1);
+                        color: #00b2fc;
+                        background: rgba(0, 178, 252, 0.07);
                     }
 
                     .dex-stat-change.down {
@@ -399,7 +399,7 @@ const DASHBOARD_CSS: &str = r#"
                         max-height: calc(100vh - 2.5rem);
                         overflow-y: auto;
                         scrollbar-width: thin;
-                        scrollbar-color: rgba(0,200,150,0.3) transparent;
+                        scrollbar-color: rgba(0, 178, 252, 0.21) transparent;
                     }
 
                     .dex-create-btn {
@@ -410,9 +410,9 @@ const DASHBOARD_CSS: &str = r#"
                         width: 100%;
                         padding: 1rem 1.05rem;
                         background:
-                            linear-gradient(135deg, rgba(0, 200, 150, 0.22), rgba(0, 200, 150, 0.08)),
+                            linear-gradient(135deg, rgba(0, 178, 252, 0.154), rgba(0, 178, 252, 0.056)),
                             linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
-                        border: 1px solid rgba(0, 200, 150, 0.28);
+                        border: 1px solid rgba(0, 178, 252, 0.196);
                         border-radius: 22px;
                         color: #f8fafc;
                         font-weight: 700;
@@ -420,22 +420,22 @@ const DASHBOARD_CSS: &str = r#"
                         cursor: pointer;
                         transition: opacity 150ms ease, transform 100ms ease, box-shadow 150ms ease, border-color 150ms ease;
                         text-align: left;
-                        box-shadow: inset 0 0 0 1px rgba(0, 200, 150, 0.08), 0 12px 28px rgba(0,0,0,0.2);
+                        box-shadow: inset 0 0 0 1px rgba(0, 178, 252, 0.056), 0 12px 28px rgba(0,0,0,0.2);
                     }
 
                     .dex-create-btn:hover {
                         transform: translateY(-1px);
-                        border-color: rgba(0, 200, 150, 0.42);
-                        box-shadow: inset 0 0 0 1px rgba(0, 200, 150, 0.12), 0 16px 34px rgba(0,0,0,0.24);
+                        border-color: rgba(0, 178, 252, 0.294);
+                        box-shadow: inset 0 0 0 1px rgba(0, 178, 252, 0.084), 0 16px 34px rgba(0,0,0,0.24);
                     }
 
                     .dex-create-plus {
                         width: 42px;
                         height: 42px;
                         border-radius: 14px;
-                        border: 1px solid rgba(0, 200, 150, 0.26);
+                        border: 1px solid rgba(0, 178, 252, 0.182);
                         background: rgba(255,255,255,0.06);
-                        color: #00c896;
+                        color: #00b2fc;
                         display: grid;
                         place-items: center;
                         font-size: 1.3rem;
@@ -476,21 +476,21 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-bot-card:hover {
-                        border-color: rgba(0, 200, 150, 0.25);
-                        border-left-color: rgba(0, 200, 150, 0.5);
-                        background: rgba(0, 200, 150, 0.04);
+                        border-color: rgba(0, 178, 252, 0.175);
+                        border-left-color: rgba(0, 178, 252, 0.5);
+                        background: rgba(0, 178, 252, 0.028);
                         transform: translateX(2px);
                     }
 
                     .dex-bot-card.is-selected {
-                        border-color: rgba(0, 200, 150, 0.4);
-                        border-left-color: #00c896;
-                        background: rgba(0, 200, 150, 0.07);
-                        box-shadow: 0 2px 16px rgba(0, 200, 150, 0.1), inset 0 0 0 1px rgba(0,200,150,0.12);
+                        border-color: rgba(0, 178, 252, 0.28);
+                        border-left-color: #00b2fc;
+                        background: rgba(0, 178, 252, 0.049);
+                        box-shadow: 0 2px 16px rgba(0, 178, 252, 0.07), inset 0 0 0 1px rgba(0, 178, 252, 0.084);
                     }
 
                     .dex-bot-card.is-active-bot {
-                        border-left-color: rgba(0, 200, 150, 0.7);
+                        border-left-color: rgba(0, 178, 252, 0.7);
                     }
 
                     .dex-bot-card-top {
@@ -525,8 +525,8 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-status-dot.active {
-                        background: #00c896;
-                        box-shadow: 0 0 6px #00c896;
+                        background: #00b2fc;
+                        box-shadow: 0 0 6px #00b2fc;
                         animation: pulse-dot 2s ease-in-out infinite;
                     }
 
@@ -601,7 +601,7 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-bot-actions-toggle:focus-visible {
-                        outline: 2px solid rgba(0, 200, 150, 0.55);
+                        outline: 2px solid rgba(0, 178, 252, 0.55);
                         outline-offset: 2px;
                     }
 
@@ -670,7 +670,7 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-bot-action-btn:focus-visible {
-                        outline: 2px solid rgba(0, 200, 150, 0.55);
+                        outline: 2px solid rgba(0, 178, 252, 0.55);
                         outline-offset: 2px;
                     }
 
@@ -684,17 +684,17 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-bot-toggle.start {
-                        background: linear-gradient(180deg, rgba(0, 200, 150, 0.22), rgba(0, 200, 150, 0.12));
-                        color: #00e6a8;
-                        border-color: rgba(0, 200, 150, 0.42);
+                        background: linear-gradient(180deg, rgba(0, 178, 252, 0.154), rgba(0, 178, 252, 0.084));
+                        color: #00b2fc;
+                        border-color: rgba(0, 178, 252, 0.294);
                         box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
                     }
 
                     .dex-bot-toggle.start:hover {
-                        background: linear-gradient(180deg, rgba(0, 200, 150, 0.32), rgba(0, 200, 150, 0.18));
+                        background: linear-gradient(180deg, rgba(0, 178, 252, 0.224), rgba(0, 178, 252, 0.126));
                         color: #5cf2c4;
-                        border-color: rgba(0, 200, 150, 0.6);
-                        box-shadow: 0 4px 14px rgba(0, 200, 150, 0.18),
+                        border-color: rgba(0, 178, 252, 0.6);
+                        box-shadow: 0 4px 14px rgba(0, 178, 252, 0.126),
                                     inset 0 1px 0 rgba(255,255,255,0.08);
                     }
 
@@ -739,7 +739,7 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-mode-switch:focus-visible {
-                        outline: 2px solid rgba(0, 200, 150, 0.55);
+                        outline: 2px solid rgba(0, 178, 252, 0.55);
                         outline-offset: 2px;
                     }
 
@@ -763,8 +763,8 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-mode-switch.is-live .dex-mode-switch__knob {
                         transform: translateX(100%);
-                        background: linear-gradient(180deg, rgba(0, 200, 150, 0.32), rgba(0, 200, 150, 0.16));
-                        box-shadow: 0 2px 10px rgba(0, 200, 150, 0.24), inset 0 1px 0 rgba(255,255,255,0.08);
+                        background: linear-gradient(180deg, rgba(0, 178, 252, 0.224), rgba(0, 178, 252, 0.112));
+                        box-shadow: 0 2px 10px rgba(0, 178, 252, 0.168), inset 0 1px 0 rgba(255,255,255,0.08);
                     }
 
                     .dex-mode-switch__opt {
@@ -810,16 +810,16 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-bot-research {
-                        background: rgba(63, 207, 155, 0.08);
+                        background: rgba(0, 178, 252, 0.056);
                         color: rgba(140, 235, 195, 0.95);
-                        border: 1px solid rgba(63, 207, 155, 0.28);
+                        border: 1px solid rgba(0, 178, 252, 0.196);
                     }
 
                     .dex-bot-research:hover {
-                        background: rgba(63, 207, 155, 0.2);
+                        background: rgba(0, 178, 252, 0.14);
                         color: #aef5d2;
-                        border-color: rgba(63, 207, 155, 0.5);
-                        box-shadow: 0 4px 14px rgba(63, 207, 155, 0.12);
+                        border-color: rgba(0, 178, 252, 0.5);
+                        box-shadow: 0 4px 14px rgba(0, 178, 252, 0.084);
                     }
 
                     .dex-bot-research.montecarlo {
@@ -878,7 +878,7 @@ const DASHBOARD_CSS: &str = r#"
                         margin-right: 0.45rem;
                         vertical-align: -0.15em;
                         border: 2px solid rgba(255, 255, 255, 0.25);
-                        border-top-color: #3fcf9b;
+                        border-top-color: #00b2fc;
                         border-radius: 50%;
                         animation: dex-bot-spin 0.7s linear infinite;
                     }
@@ -963,7 +963,7 @@ const DASHBOARD_CSS: &str = r#"
                         width: 42px;
                         height: 42px;
                         border-radius: 12px;
-                        background: linear-gradient(135deg, #00c896, #006b50);
+                        background: linear-gradient(135deg, #00b2fc, #006b50);
                         display: grid;
                         place-items: center;
                         color: #051510;
@@ -996,10 +996,10 @@ const DASHBOARD_CSS: &str = r#"
                         font-family: "IBM Plex Mono", monospace;
                         letter-spacing: -0.03em;
                         line-height: 1;
-                        text-shadow: 0 0 20px rgba(0, 200, 150, 0.2);
+                        text-shadow: 0 0 20px rgba(0, 178, 252, 0.14);
                     }
 
-                    .dex-live-price.positive { color: #00c896; }
+                    .dex-live-price.positive { color: #3fcf9b; }
                     .dex-live-price.negative { color: #ff7070; }
 
                     .dex-header-chips {
@@ -1069,10 +1069,10 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-tab-btn.active {
-                        background: linear-gradient(135deg, rgba(0, 200, 150, 0.16), rgba(0, 200, 150, 0.08));
-                        color: #00c896;
-                        border-color: rgba(0, 200, 150, 0.3);
-                        box-shadow: 0 1px 8px rgba(0, 200, 150, 0.12);
+                        background: linear-gradient(135deg, rgba(0, 178, 252, 0.112), rgba(0, 178, 252, 0.056));
+                        color: #00b2fc;
+                        border-color: rgba(0, 178, 252, 0.21);
+                        box-shadow: 0 1px 8px rgba(0, 178, 252, 0.084);
                     }
 
                     .dex-chart-wrap {
@@ -1220,8 +1220,8 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-ind-chip.bullish {
-                        border-color: rgba(0, 200, 150, 0.2);
-                        background: rgba(0, 200, 150, 0.04);
+                        border-color: rgba(63, 207, 155, 0.2);
+                        background: rgba(63, 207, 155, 0.04);
                     }
 
                     .dex-ind-chip.bearish {
@@ -1251,7 +1251,7 @@ const DASHBOARD_CSS: &str = r#"
                         text-overflow: ellipsis;
                     }
 
-                    .dex-ind-val.bullish { color: #00c896; }
+                    .dex-ind-val.bullish { color: #3fcf9b; }
                     .dex-ind-val.bearish { color: #ff7070; }
                     .dex-ind-val.neutral { color: #60a5fa; }
 
@@ -1279,8 +1279,8 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-big-ind.bullish {
-                        border-color: rgba(0, 200, 150, 0.2);
-                        background: rgba(0, 200, 150, 0.04);
+                        border-color: rgba(63, 207, 155, 0.2);
+                        background: rgba(63, 207, 155, 0.04);
                     }
 
                     .dex-big-ind.bearish {
@@ -1306,7 +1306,7 @@ const DASHBOARD_CSS: &str = r#"
                         line-height: 1;
                     }
 
-                    .dex-big-ind-val.bullish { color: #00c896; }
+                    .dex-big-ind-val.bullish { color: #3fcf9b; }
                     .dex-big-ind-val.bearish { color: #ff7070; }
 
                     .dex-big-ind-sub {
@@ -1369,9 +1369,9 @@ const DASHBOARD_CSS: &str = r#"
                         align-items: center;
                     }
 
-                    .dex-history-row span.profit-pos { color: #00c896; }
+                    .dex-history-row span.profit-pos { color: #3fcf9b; }
                     .dex-history-row span.profit-neg { color: #ff7070; }
-                    .dex-history-row span.side-buy { color: #00c896; font-weight: 700; }
+                    .dex-history-row span.side-buy { color: #3fcf9b; font-weight: 700; }
                     .dex-history-row span.side-sell { color: #ff7070; font-weight: 700; }
 
                     /* ── Historic view: performance summary strip ───────── */
@@ -1405,7 +1405,7 @@ const DASHBOARD_CSS: &str = r#"
                         font-family: "IBM Plex Mono", monospace;
                     }
 
-                    .dex-hist-stat-val.pos { color: #00c896; }
+                    .dex-hist-stat-val.pos { color: #00b2fc; }
                     .dex-hist-stat-val.neg { color: #ff7070; }
                     .dex-hist-stat-val.warn { color: #f5b14c; }
 
@@ -1472,8 +1472,8 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-event-badge.ok {
-                        color: #00c896;
-                        background: rgba(0, 200, 150, 0.12);
+                        color: #00b2fc;
+                        background: rgba(0, 178, 252, 0.084);
                     }
 
                     .dex-event-badge.err {
@@ -1529,7 +1529,7 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-trade-card.buy {
-                        border-color: rgba(0, 200, 150, 0.18);
+                        border-color: rgba(0, 178, 252, 0.126);
                     }
 
                     .dex-trade-card.sell {
@@ -1542,7 +1542,7 @@ const DASHBOARD_CSS: &str = r#"
                         margin-bottom: 1rem;
                     }
 
-                    .dex-trade-title.buy { color: #00c896; }
+                    .dex-trade-title.buy { color: #00b2fc; }
                     .dex-trade-title.sell { color: #ff7070; }
 
                     .dex-trade-input {
@@ -1560,7 +1560,7 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-trade-input:focus {
                         outline: none;
-                        border-color: rgba(0, 200, 150, 0.4);
+                        border-color: rgba(0, 178, 252, 0.28);
                     }
 
                     .dex-trade-btn {
@@ -1584,7 +1584,7 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-trade-btn.buy {
-                        background: linear-gradient(135deg, #00c896, #00a07a);
+                        background: linear-gradient(135deg, #00b2fc, #00a07a);
                         color: #051510;
                     }
 
@@ -1643,7 +1643,7 @@ const DASHBOARD_CSS: &str = r#"
                     .dex-research-fill {
                         height: 10px;
                         border-radius: 999px;
-                        background: linear-gradient(90deg, rgba(0, 200, 150, 0.45), rgba(77, 208, 225, 0.9));
+                        background: linear-gradient(90deg, rgba(0, 178, 252, 0.315), rgba(77, 208, 225, 0.9));
                     }
 
                     /* Research tab action buttons — medium pill style with a
@@ -1678,15 +1678,15 @@ const DASHBOARD_CSS: &str = r#"
                         transform: translateY(0);
                     }
                     .dex-research-action.backtest {
-                        background: rgba(0, 200, 150, 0.08);
+                        background: rgba(0, 178, 252, 0.056);
                         color: rgba(140, 235, 195, 0.95);
-                        border: 1px solid rgba(0, 200, 150, 0.28);
+                        border: 1px solid rgba(0, 178, 252, 0.196);
                     }
                     .dex-research-action.backtest:hover {
-                        background: rgba(0, 200, 150, 0.16);
+                        background: rgba(0, 178, 252, 0.112);
                         color: #aef5d2;
-                        border-color: rgba(0, 200, 150, 0.5);
-                        box-shadow: 0 6px 16px rgba(0, 200, 150, 0.14);
+                        border-color: rgba(0, 178, 252, 0.5);
+                        box-shadow: 0 6px 16px rgba(0, 178, 252, 0.098);
                     }
                     .dex-research-action.montecarlo {
                         background: rgba(140, 130, 255, 0.08);
@@ -1741,7 +1741,7 @@ const DASHBOARD_CSS: &str = r#"
                         position: absolute;
                         left: 0; top: 0; bottom: 0;
                         width: 4px;
-                        background: linear-gradient(180deg, rgba(0, 200, 150, 0.7), rgba(77, 208, 225, 0.4));
+                        background: linear-gradient(180deg, rgba(0, 178, 252, 0.7), rgba(77, 208, 225, 0.4));
                         opacity: 0.65;
                     }
                     .dex-research-skeleton__head {
@@ -1753,7 +1753,7 @@ const DASHBOARD_CSS: &str = r#"
                         width: 1.05em;
                         height: 1.05em;
                         border: 2px solid rgba(255, 255, 255, 0.18);
-                        border-top-color: #3fcf9b;
+                        border-top-color: #00b2fc;
                         border-radius: 50%;
                         animation: dex-research-spin 0.8s linear infinite;
                     }
@@ -1793,7 +1793,7 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-workspace {
                         background:
-                            radial-gradient(circle at top right, rgba(0, 200, 150, 0.05), transparent 28%),
+                            radial-gradient(circle at top right, rgba(0, 178, 252, 0.035), transparent 28%),
                             linear-gradient(180deg, rgba(8, 14, 26, 0.97), rgba(5, 10, 20, 0.99));
                         border: 1px solid rgba(255,255,255,0.07);
                         border-radius: 22px;
@@ -1831,7 +1831,7 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-workspace-tab:hover {
-                        border-color: rgba(0, 200, 150, 0.22);
+                        border-color: rgba(0, 178, 252, 0.154);
                         background: rgba(255,255,255,0.04);
                         color: #e2e8f0;
                         transform: translateY(-1px);
@@ -1839,15 +1839,15 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-workspace-tab:focus-visible {
                         outline: none;
-                        border-color: rgba(0, 200, 150, 0.55);
-                        box-shadow: 0 0 0 3px rgba(0, 200, 150, 0.18);
+                        border-color: rgba(0, 178, 252, 0.55);
+                        box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.126);
                     }
 
                     .dex-workspace-tab.active {
-                        border-color: rgba(0, 200, 150, 0.42);
-                        background: linear-gradient(135deg, rgba(0, 200, 150, 0.20), rgba(0, 200, 150, 0.08));
-                        color: #9ef8c7;
-                        box-shadow: 0 4px 18px rgba(0, 200, 150, 0.18), inset 0 0 0 1px rgba(0, 200, 150, 0.10);
+                        border-color: rgba(0, 178, 252, 0.294);
+                        background: linear-gradient(135deg, rgba(0, 178, 252, 0.14), rgba(0, 178, 252, 0.056));
+                        color: #a6e1ff;
+                        box-shadow: 0 4px 18px rgba(0, 178, 252, 0.126), inset 0 0 0 1px rgba(0, 178, 252, 0.07);
                     }
 
                     .dex-workspace-tab.active::after {
@@ -1858,7 +1858,7 @@ const DASHBOARD_CSS: &str = r#"
                         bottom: -4px;
                         height: 2px;
                         border-radius: 2px;
-                        background: linear-gradient(90deg, transparent, #00c896, transparent);
+                        background: linear-gradient(90deg, transparent, #00b2fc, transparent);
                     }
 
                     .dex-subtab-bar {
@@ -1883,9 +1883,9 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-subtab.active {
-                        border-color: rgba(0, 200, 150, 0.35);
-                        background: rgba(0, 200, 150, 0.08);
-                        color: #00c896;
+                        border-color: rgba(0, 178, 252, 0.245);
+                        background: rgba(0, 178, 252, 0.056);
+                        color: #00b2fc;
                     }
 
                     .dex-empty-state {
@@ -1941,9 +1941,9 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-form-control:focus {
                         outline: none;
-                        border-color: rgba(0, 200, 150, 0.45);
-                        box-shadow: 0 0 0 3px rgba(0, 200, 150, 0.08);
-                        background: rgba(0, 200, 150, 0.03);
+                        border-color: rgba(0, 178, 252, 0.315);
+                        box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.056);
+                        background: rgba(0, 178, 252, 0.021);
                     }
 
                     .dex-form-control::placeholder {
@@ -1996,9 +1996,9 @@ const DASHBOARD_CSS: &str = r#"
                         overflow-y: auto;
                         padding: 1.6rem;
                         background: linear-gradient(180deg, rgba(10, 18, 34, 0.99), rgba(6, 12, 24, 1));
-                        border: 1px solid rgba(0,200,150,0.2);
+                        border: 1px solid rgba(0, 178, 252, 0.14);
                         border-radius: 22px;
-                        box-shadow: 0 32px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,200,150,0.08);
+                        box-shadow: 0 32px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(0, 178, 252, 0.056);
                     }
 
                     .dex-upsell-title {
@@ -2024,8 +2024,8 @@ const DASHBOARD_CSS: &str = r#"
                         align-items: center;
                         padding: 0.2rem 0.55rem;
                         border-radius: 999px;
-                        background: rgba(0, 200, 150, 0.12);
-                        color: #00c896;
+                        background: rgba(0, 178, 252, 0.084);
+                        color: #00b2fc;
                         font-size: 0.7rem;
                         font-weight: 700;
                         letter-spacing: 0.04em;
@@ -2045,10 +2045,10 @@ const DASHBOARD_CSS: &str = r#"
                     .dex-alert {
                         padding: 0.7rem 0.95rem 0.7rem 1.1rem;
                         border-radius: 10px;
-                        background: rgba(0, 200, 150, 0.07);
-                        border: 1px solid rgba(0, 200, 150, 0.2);
-                        border-left: 3px solid #00c896;
-                        color: #86f1c7;
+                        background: rgba(0, 178, 252, 0.049);
+                        border: 1px solid rgba(0, 178, 252, 0.14);
+                        border-left: 3px solid #00b2fc;
+                        color: #8fd8ff;
                         font-size: 0.84rem;
                         margin-bottom: 0.85rem;
                         animation: slide-in-down 0.25s ease;
@@ -2590,6 +2590,18 @@ struct Bot {
     credential_label: Option<String>,
 }
 
+/// Venue name for a bot. Wallet venues (the DEX route or perps protocol the
+/// engine picked) all read as "Your wallet".
+fn venue_display(language: Language, broker: Option<&str>) -> String {
+    match broker.map(str::trim).filter(|b| !b.is_empty()) {
+        None => "—".to_string(),
+        Some(b) if crate::components::bot_form::is_wallet_venue(b) => {
+            t(language, "wizard.venue.wallet").to_string()
+        }
+        Some(b) => crate::pages::bot_wizard::exchange_label(b),
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 struct BrokerInfo {
     slug: String,
@@ -3014,71 +3026,6 @@ struct MarketDataState {
     change_24h: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-struct DashboardMarketOverview {
-    #[serde(default)]
-    success: bool,
-    #[serde(default)]
-    window_minutes: u64,
-    #[serde(default)]
-    symbols: Vec<DashboardMarketSymbol>,
-    #[serde(default)]
-    disclaimer: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-struct DashboardMarketSymbol {
-    #[serde(default)]
-    symbol: String,
-    open_interest: Option<DashboardOpenInterest>,
-    funding: Option<DashboardFunding>,
-    microstructure: Option<DashboardMicrostructure>,
-    #[serde(default)]
-    liquidations: DashboardLiquidations,
-    #[serde(default)]
-    coverage: DashboardMarketCoverage,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-struct DashboardOpenInterest {
-    value: f64,
-    change_24h_pct: Option<f64>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-struct DashboardFunding {
-    rate_bps: f64,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-struct DashboardMicrostructure {
-    spread_bps: Option<f64>,
-    top_imbalance: Option<f64>,
-    order_flow_imbalance: Option<f64>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-struct DashboardLiquidations {
-    #[serde(default)]
-    long_usd: f64,
-    #[serde(default)]
-    short_usd: f64,
-    #[serde(default)]
-    events: usize,
-    #[serde(default)]
-    window_partial: bool,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-struct DashboardMarketCoverage {
-    #[serde(default)]
-    open_interest_available: bool,
-    #[serde(default)]
-    liquidations_available: bool,
-    open_interest_age_seconds: Option<i64>,
-    liquidation_age_seconds: Option<i64>,
-}
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 struct CopySource {
     #[serde(default)]
@@ -3421,6 +3368,12 @@ pub fn DashboardPage(lang: Language) -> Element {
     let expanded_actions = use_signal(std::collections::HashSet::<String>::new);
     // Bot ids with an in-flight start/stop request, so the toggle can't be double-fired.
     let toggling_bots = use_signal(std::collections::HashSet::<String>::new);
+    // Last start/stop failure per bot, shown on its card until the next try.
+    // A bot that silently stays stopped is worse than a visible reason.
+    let bot_errors = use_signal(std::collections::HashMap::<String, String>::new);
+    // Live bot whose Stop was clicked: stopping never closes positions, so the
+    // card asks first and offers the Sell form.
+    let stop_confirm = use_signal(|| Option::<String>::None);
     // Per-bot research progress. When `Some((bot_id, kind))` the sidebar shows
     // a spinner inside that specific button and disables both research
     // buttons on the card. `saved_bot_research_status` carries the last
@@ -3451,6 +3404,28 @@ pub fn DashboardPage(lang: Language) -> Element {
     let mut publish_bot_risk = use_signal(|| "medium".to_string());
     let publish_bot_busy = use_signal(|| false);
     let mut active_workspace = use_signal(|| "build".to_string());
+    // Deep links: `?tab=connections|build|markets|…` opens that workspace tab,
+    // `?bot=<id>` selects a bot (the wizard lands here after creating one).
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut selected_bot_id = selected_bot_id;
+        let mut active_workspace = active_workspace;
+        use_hook(move || {
+            if let Some(tab) = crate::utils::navigation::decoded_query_param("tab") {
+                let key = match tab.as_str() {
+                    "connections" | "brokers" => "brokers",
+                    "build" | "builder" => "build",
+                    other => other,
+                };
+                active_workspace.set(key.to_string());
+            }
+            if let Some(bot) = crate::utils::navigation::decoded_query_param("bot") {
+                if !bot.trim().is_empty() {
+                    selected_bot_id.set(Some(bot));
+                }
+            }
+        });
+    }
     // Strategy-template id chosen from the "Strategies" workspace's
     // "Use this strategy" button; passed to the build-workspace BotForm, which
     // applies it. None until the user picks one.
@@ -4018,9 +3993,6 @@ pub fn DashboardPage(lang: Language) -> Element {
             ("mexc", "MEXC"),
             ("coinex", "CoinEx"),
             ("coinw", "CoinW"),
-            ("pancakeswap", "PancakeSwap (on-chain)"),
-            ("sushiswap", "SushiSwap (on-chain)"),
-            ("gmx_v2", "GMX V2 (on-chain perps)"),
         ]
         .iter()
         .map(|(slug, label)| SupportedBrokerOption {
@@ -4031,6 +4003,19 @@ pub fn DashboardPage(lang: Language) -> Element {
     } else {
         broker_options.clone()
     };
+    // The wallet is one venue to the user. Which DEX or perps protocol fills
+    // a wallet order is decided by the trading engine, so those names never
+    // appear in a picker; "Your wallet" stands for all of them.
+    let displayed_broker_options: Vec<SupportedBrokerOption> = std::iter::once(SupportedBrokerOption {
+        slug: "wallet".to_string(),
+        label: t(language, "wizard.venue.wallet_default").to_string(),
+    })
+    .chain(
+        displayed_broker_options
+            .into_iter()
+            .filter(|opt| !crate::components::bot_form::is_wallet_venue(&opt.slug)),
+    )
+    .collect();
     let credential_options = credentials
         .read()
         .iter()
@@ -4989,7 +4974,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     };
 
     let on_toggle_bot = {
-        to_owned![bots, stats, selected_bot_id, show_allowance, toggling_bots];
+        to_owned![bots, stats, selected_bot_id, show_allowance, toggling_bots, bot_errors];
         move |(bot_id, start): (String, bool)| {
             // Ignore repeat clicks while this bot's start/stop is already in flight.
             if toggling_bots.read().contains(&bot_id) {
@@ -5013,9 +4998,20 @@ pub fn DashboardPage(lang: Language) -> Element {
                         } else {
                             grpc::stop_bot(&bot_id).await
                         };
-                        if let Err(err) = result {
-                            if start && looks_like_allowance_error(&err) {
-                                show_allowance.set(true);
+                        match result {
+                            Err(err) => {
+                                if start && looks_like_allowance_error(&err) {
+                                    show_allowance.set(true);
+                                }
+                                let msg = crate::utils::http::friendly_error_message(&err);
+                                bot_errors.with_mut(|m| {
+                                    m.insert(bot_id.clone(), msg);
+                                });
+                            }
+                            Ok(()) => {
+                                bot_errors.with_mut(|m| {
+                                    m.remove(&bot_id);
+                                });
                             }
                         }
                         let bot_list = fetch_bots().await.unwrap_or_default();
@@ -5639,6 +5635,24 @@ pub fn DashboardPage(lang: Language) -> Element {
     let workspace_panel = if workspace_key == "build" {
         rsx! {
             div {
+                if !*loading.read() && bots.read().is_empty() {
+                    div { class: "eq-panel eq-panel--accent eq-panel--no-crosshair", style: "display: grid; gap: 0.75rem; margin-bottom: 1.25rem;",
+                        h2 { class: "eq-display eq-display--md", style: "margin: 0;", { t(language, "dashboard.empty.title") } }
+                        p { style: "margin: 0; color: var(--text-muted); max-width: 60ch;", { t(language, "dashboard.empty.body") } }
+                        div { style: "display: flex; flex-wrap: wrap; gap: 0.6rem;",
+                            Link { class: "btn btn-primary", to: Route::BotWizardRoute { lang: language }, { t(language, "dashboard.empty.create_first") } }
+                            button {
+                                r#type: "button",
+                                class: "btn btn-outline-custom",
+                                onclick: {
+                                    let mut active_workspace = active_workspace;
+                                    move |_| active_workspace.set("brokers".to_string())
+                                },
+                                { t(language, "dashboard.empty.connect_wallet") }
+                            }
+                        }
+                    }
+                }
                 div { class: "dex-section-title", style: "margin-bottom: 0.65rem;", { t(language, "dashboard.workspace.build_new_bot") } }
                 // Profit/risk disclaimer kept in-context, directly above the form
                 // (compact variant) so it stays visible at the point of creation.
@@ -5881,20 +5895,22 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                             button { r#type: "button", class: "dex-workspace-tab active", onclick: open_billing_portal_action, disabled: *billing_portal_loading.read(), { if *billing_portal_loading.read() { t(language, "dashboard.security.opening_billing") } else { t(language, "dashboard.security.open_billing") } } }
                         }
-                        div { style: "margin-top: 1rem; display: grid; gap: 0.65rem;" ,
-                            for invoice in recent_invoices.read().iter() {
-                                a {
-                                    href: format!("/{}/payment/crypto/{}", language.as_path(), invoice.invoice_id),
-                                    style: "display: block; padding: 0.75rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.02); text-decoration: none;",
-                                    div { style: "color: #f8fafc; font-weight: 700;", "{invoice.token_symbol} on {invoice.chain}" }
-                                    div { style: "color: rgba(148,163,184,0.7); margin-top: 0.25rem;", "{invoice.amount_display}" }
-                                    div { style: "color: rgba(148,163,184,0.55); margin-top: 0.2rem; font-size: 0.8rem;", "{invoice.invoice_id} | {t(language, \"dashboard.security.expires\")} {invoice.expires_at}" }
-                                }
-                            }
-                            if recent_invoices.read().is_empty() {
-                                div { style: "color: rgba(148,163,184,0.6); font-size: 0.82rem;", { t(language, "dashboard.security.no_invoices") } }
-                            }
-                        }
+                        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                        // div { style: "margin-top: 1rem; display: grid; gap: 0.65rem;" ,
+                            // for invoice in recent_invoices.read().iter() {
+                                // a {
+                                    // href: format!("/{}/payment/crypto/{}", language.as_path(), invoice.invoice_id),
+                                    // style: "display: block; padding: 0.75rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.02); text-decoration: none;",
+                                    // div { style: "color: #f8fafc; font-weight: 700;", "{invoice.token_symbol} on {invoice.chain}" }
+                                    // div { style: "color: rgba(148,163,184,0.7); margin-top: 0.25rem;", "{invoice.amount_display}" }
+                                    // div { style: "color: rgba(148,163,184,0.55); margin-top: 0.2rem; font-size: 0.8rem;", "{invoice.invoice_id} | {t(language, \"dashboard.security.expires\")} {invoice.expires_at}" }
+                                // }
+                            // }
+                            // if recent_invoices.read().is_empty() {
+                                // div { style: "color: rgba(148,163,184,0.6); font-size: 0.82rem;", { t(language, "dashboard.security.no_invoices") } }
+                            // }
+                        // }
                     }
                 } else if operation_key == "lifecycle" {
                     div { class: "dex-indicator-panel",
@@ -5972,6 +5988,9 @@ pub fn DashboardPage(lang: Language) -> Element {
         // this panel.
         rsx! {
             div {
+                div { style: "margin-bottom: 1.25rem;",
+                    crate::components::connect_to_trade::ConnectToTradePanel { lang: language }
+                }
                 div { class: "dex-section-title", style: "margin-bottom: 0.4rem;", { t(language, "dashboard.brokers.title") } }
                 div { style: "color: rgba(148,163,184,0.78); font-size: 0.9rem; margin-bottom: 0.95rem; line-height: 1.55; max-width: 60ch;",
                     { t(language, "dashboard.brokers.description") } " "
@@ -5990,7 +6009,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                         let style = if is_error {
                             "padding: 0.65rem 0.8rem; border-radius: 10px; border: 1px solid rgba(255, 71, 87, 0.32); background: rgba(255, 71, 87, 0.08); color: #ffb3ba; font-size: 0.86rem; line-height: 1.5; margin-bottom: 0.7rem;"
                         } else {
-                            "padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid rgba(63, 207, 155, 0.22); background: rgba(63, 207, 155, 0.06); color: var(--accent-green-light); font-size: 0.86rem; line-height: 1.5; margin-bottom: 0.7rem;"
+                            "padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid rgba(63, 207, 155, 0.22); background: rgba(63, 207, 155, 0.06); color: var(--gain-light); font-size: 0.86rem; line-height: 1.5; margin-bottom: 0.7rem;"
                         };
                         rsx! { div { style: "{style}", "{status}" } }
                     }
@@ -6019,7 +6038,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         value: "{selected_broker}",
                                         onchange: move |evt| credential_broker.set(evt.value()),
                                         option { value: "", disabled: true, { t(language, "dashboard.brokers.select_broker") } }
-                                        for opt in displayed_broker_options.iter() {
+                                        for opt in displayed_broker_options.iter().filter(|o| o.slug != "wallet") {
                                             option { value: "{opt.slug}", "{opt.label}" }
                                         }
                                     }
@@ -6225,7 +6244,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             // the network's block explorer so users can verify the
                             // code (and the "transfer back" guarantee) themselves.
                             if is_onchain {
-                                div { style: "margin-top: 1rem; padding: 0.95rem 1.05rem; border-radius: 12px; border: 1px solid rgba(63, 207, 155, 0.18); background: rgba(63, 207, 155, 0.05);",
+                                div { style: "margin-top: 1rem; padding: 0.95rem 1.05rem; border-radius: 12px; border: 1px solid rgba(0, 178, 252, 0.126); background: rgba(0, 178, 252, 0.035);",
                                     div { style: "color: var(--text-light); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.4rem;",
                                         "{t(language, \"dashboard.brokers.verify_contract_title\")} " { chain_explorer.display_name } }
                                     p { style: "color: rgba(148,163,184,0.85); font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.65rem;",
@@ -6240,7 +6259,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                         href: "{explorer_link}",
                                                         target: "_blank",
                                                         rel: "noopener noreferrer",
-                                                        style: "color: var(--accent-green-light); text-decoration: underline; word-break: break-all;",
+                                                        style: "color: var(--accent-brand-light); text-decoration: underline; word-break: break-all;",
                                                         "{spender}"
                                                     }
                                                 }
@@ -6286,7 +6305,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                         div { style: "color: rgba(148,163,184,0.6); font-size: 0.78rem; margin-top: 0.15rem;", "{broker_label} · {cid_label}" }
                                                     }
                                                     span {
-                                                        style: if is_active { "padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(0,182,133,0.32); background: rgba(0,182,133,0.12); color: var(--accent-green);" } else { "padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(248,113,113,0.45); background: rgba(64,12,12,0.55); color: #fecaca;" },
+                                                        style: if is_active { "padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(0, 178, 252, 0.224); background: rgba(0, 178, 252, 0.084); color: var(--accent-brand);" } else { "padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(248,113,113,0.45); background: rgba(64,12,12,0.55); color: #fecaca;" },
                                                         { if is_active { t(language, "dashboard.brokers.active") } else { t(language, "dashboard.brokers.revoked") } }
                                                     }
                                                     if is_active {
@@ -6348,7 +6367,7 @@ pub fn DashboardPage(lang: Language) -> Element {
 
                 // ── Rotate (advanced) ─────────────────────────────────────────
                 details { class: "dex-indicator-panel", style: "padding: 1.15rem 1.2rem;",
-                    summary { style: "cursor: pointer; color: var(--accent-green-light); font-weight: 700; font-size: 0.92rem;", { t(language, "dashboard.brokers.rotate_keys") } }
+                    summary { style: "cursor: pointer; color: var(--accent-brand-light); font-weight: 700; font-size: 0.92rem;", { t(language, "dashboard.brokers.rotate_keys") } }
                     p { style: "margin: 0.55rem 0 0.85rem; color: rgba(148,163,184,0.78); font-size: 0.84rem; line-height: 1.5;",
                         { t(language, "dashboard.brokers.rotate_help") } }
                     {
@@ -6445,7 +6464,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     div { style: "color: rgba(148,163,184,0.52); font-size: 0.78rem; margin-top: 0.35rem;", "{pack.metrics}" }
                                 }
                                 span {
-                                    style: if pack.unlocked { "color: #00c896;" } else { "color: rgba(148,163,184,0.4);" },
+                                    style: if pack.unlocked { "color: #00b2fc;" } else { "color: rgba(148,163,184,0.4);" },
                                     { if pack.unlocked { format!("Included | {}", pack.badge) } else { format!("Locked | {}", pack.badge) } }
                                 }
                             }
@@ -6490,12 +6509,19 @@ pub fn DashboardPage(lang: Language) -> Element {
 
     let bot_sidebar = rsx! {
         div { class: "dex-bot-sidebar",
-            button { r#type: "button", class: "dex-create-btn", onclick: open_create,
+            Link { class: "dex-create-btn", to: Route::BotWizardRoute { lang: language },
                 span { class: "dex-create-plus", "+" }
                 span { class: "dex-create-copy",
                     span { class: "dex-create-title", { t(language, "dashboard.sidebar.create_bot") } }
-                    span { class: "dex-create-subtitle", { t(language, "dashboard.sidebar.launch_new_strategy") } }
+                    span { class: "dex-create-subtitle", { t(language, "dashboard.sidebar.wizard_subtitle") } }
                 }
+            }
+            button {
+                r#type: "button",
+                class: "dex-create-advanced",
+                style: "background: none; border: 0; color: var(--text-muted); font-size: 0.8rem; text-decoration: underline; cursor: pointer; padding: 0.25rem 0; justify-self: start;",
+                onclick: open_create,
+                { t(language, "wizard.advanced_link") }
             }
             // Per-bot research progress banner. Shown while a backtest/MC is
             // in flight (Info), or for ~the next render after it finishes
@@ -6533,8 +6559,9 @@ pub fn DashboardPage(lang: Language) -> Element {
             if *loading.read() {
                 div { style: "color: rgba(148,163,184,0.6); font-size: 0.83rem; text-align: center; padding: 0.5rem;", { t(language, "dashboard.sidebar.loading") } }
             } else if bots.read().is_empty() {
-                div { style: "color: rgba(148,163,184,0.5); font-size: 0.82rem; text-align: center; padding: 1rem 0;",
-                    { t(language, "dashboard.sidebar.no_bots_yet") }
+                div { style: "color: rgba(148,163,184,0.7); font-size: 0.85rem; text-align: center; padding: 1rem 0; display: grid; gap: 0.6rem;",
+                    { t(language, "dashboard.empty.no_bots") }
+                    Link { class: "btn btn-primary", to: Route::BotWizardRoute { lang: language }, { t(language, "dashboard.empty.create_first") } }
                 }
             } else {
                 for bot in bots.read().iter().cloned() {
@@ -6559,7 +6586,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             .unwrap_or_else(|| "--".to_string());
                         let pnl_str = format!("${:.2}", bot.profit.unwrap_or(0.0));
                         let win_str = bot_win_rate(&bot);
-                        let broker_str = bot.broker.clone().unwrap_or_else(|| "—".to_string());
+                        let broker_str = venue_display(language, bot.broker.as_deref());
                         let credential_label = bot.credential_label.clone();
                         let actions_open = expanded_actions.read().contains(&bot.id);
                         rsx! {
@@ -6657,9 +6684,15 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         onclick: {
                                             let bot_id_toggle = bot.id.clone();
                                             let is_active = bot.is_active;
+                                            let is_live = !bot.simulation_mode;
+                                            let mut stop_confirm = stop_confirm;
                                             move |evt: MouseEvent| {
                                                 evt.stop_propagation();
-                                                on_toggle_bot((bot_id_toggle.clone(), !is_active));
+                                                if is_active && is_live {
+                                                    stop_confirm.set(Some(bot_id_toggle.clone()));
+                                                } else {
+                                                    on_toggle_bot((bot_id_toggle.clone(), !is_active));
+                                                }
                                             }
                                         },
                                         i { class: if toggling_bots.read().contains(&bot.id) { "fas fa-spinner fa-spin" } else if bot.is_active { "fas fa-stop" } else { "fas fa-play" } }
@@ -6741,6 +6774,76 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         i { class: "fas fa-store" }
                                         span { { t(language, "dashboard.bot.publish_marketplace") } }
                                     }
+                                    if stop_confirm.read().as_deref() == Some(bot.id.as_str()) {
+                                        div { role: "alertdialog", style: "flex-basis: 100%; display: grid; gap: 0.4rem; padding: 0.6rem; border-radius: 10px; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.35);",
+                                            span { style: "font-size: 0.8rem; color: var(--text-light); line-height: 1.4;", { t(language, "dashboard.bot.stop_confirm") } }
+                                            div { style: "display: flex; flex-wrap: wrap; gap: 0.4rem;",
+                                                button {
+                                                    r#type: "button",
+                                                    class: "dex-bot-action-btn",
+                                                    onclick: {
+                                                        let id = bot.id.clone();
+                                                        let mut stop_confirm = stop_confirm;
+                                                        move |evt: MouseEvent| {
+                                                            evt.stop_propagation();
+                                                            stop_confirm.set(None);
+                                                            on_toggle_bot((id.clone(), false));
+                                                        }
+                                                    },
+                                                    { t(language, "dashboard.bot.stop_keep") }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "dex-bot-action-btn",
+                                                    onclick: {
+                                                        let id = bot.id.clone();
+                                                        let mut stop_confirm = stop_confirm;
+                                                        let mut selected_bot_id = selected_bot_id;
+                                                        let mut active_bot_tab = active_bot_tab;
+                                                        move |evt: MouseEvent| {
+                                                            evt.stop_propagation();
+                                                            stop_confirm.set(None);
+                                                            on_toggle_bot((id.clone(), false));
+                                                            selected_bot_id.set(Some(id.clone()));
+                                                            active_bot_tab.set("trade".to_string());
+                                                        }
+                                                    },
+                                                    { t(language, "dashboard.bot.stop_and_sell") }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "dex-bot-action-btn",
+                                                    onclick: {
+                                                        let mut stop_confirm = stop_confirm;
+                                                        move |evt: MouseEvent| {
+                                                            evt.stop_propagation();
+                                                            stop_confirm.set(None);
+                                                        }
+                                                    },
+                                                    { t(language, "common.cancel") }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if let Some(err) = bot_errors.read().get(&bot.id).cloned() {
+                                        div { role: "alert", style: "flex-basis: 100%; color: #ffb3ba; font-size: 0.78rem; line-height: 1.4;",
+                                            { t(language, "dashboard.bot.start_failed") } " " "{err}"
+                                        }
+                                    }
+                                    if bot.simulation_mode {
+                                        a {
+                                            class: "dex-bot-action-btn",
+                                            style: "flex-basis: 100%; justify-content: center; text-decoration: none;",
+                                            href: format!(
+                                                "/{}/bots/new?asset={}&mode=live",
+                                                language.as_path(),
+                                                crate::pages::bot_wizard::normalize_asset(&bot.symbol),
+                                            ),
+                                            onclick: move |evt: MouseEvent| evt.stop_propagation(),
+                                            i { class: "fas fa-bolt" }
+                                            span { { t(language, "dashboard.bot.promote_live") } }
+                                        }
+                                    }
                                     // Row 2: one Research entry point. The
                                     // individual tools (report, walk-forward,
                                     // backtest, Monte Carlo) live in the
@@ -6809,7 +6912,7 @@ pub fn DashboardPage(lang: Language) -> Element {
         let change_color = market_data
             .read()
             .change_24h
-            .map(|v| if v >= 0.0 { "#00c896" } else { "#ff7070" })
+            .map(|v| if v >= 0.0 { "#3fcf9b" } else { "#ff7070" })
             .unwrap_or("#94a3b8");
         let vol_str = market_data
             .read()
@@ -6824,7 +6927,7 @@ pub fn DashboardPage(lang: Language) -> Element {
         } else {
             t(language, "dashboard.header.live")
         };
-        let broker_label = bot.broker.clone().unwrap_or_else(|| "—".to_string());
+        let broker_label = venue_display(language, bot.broker.as_deref());
         rsx! {
             div { class: "dex-bot-header",
                 div { style: "display: flex; align-items: center; gap: 0.9rem;",
@@ -6867,9 +6970,10 @@ pub fn DashboardPage(lang: Language) -> Element {
     } else {
         rsx! {
             div { class: "dex-bot-header",
-                div { class: "dex-empty-state", style: "min-height: 80px;",
+                div { class: "dex-empty-state", style: "min-height: 80px; display: grid; gap: 0.6rem; justify-items: center;",
                     div { class: "dex-empty-icon", { t(language, "dashboard.header.select_icon") } }
                     span { { t(language, "dashboard.header.select_prompt") } }
+                    Link { class: "btn btn-outline-custom", to: Route::BotWizardRoute { lang: language }, "+ " { t(language, "nav.create_bot") } }
                 }
             }
         }
@@ -6897,12 +7001,12 @@ pub fn DashboardPage(lang: Language) -> Element {
     // nav link being commented out); the panel code is retained so it can
     // be re-enabled by restoring the `{_copy_trading_panel}` render below.
     let _copy_trading_panel = rsx! {
-                div { class: "dex-indicator-panel", style: "margin-top: 0.9rem; border: 1px solid rgba(0,182,133,0.30); background: linear-gradient(180deg, rgba(0,182,133,0.04) 0%, rgba(15,23,42,0.55) 100%);",
+                div { class: "dex-indicator-panel", style: "margin-top: 0.9rem; border: 1px solid rgba(0, 178, 252, 0.21); background: linear-gradient(180deg, rgba(0, 178, 252, 0.028) 0%, rgba(15,23,42,0.55) 100%);",
                     div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
                         div { style: "display: flex; align-items: center; gap: 0.65rem;",
                             button {
                                 r#type: "button",
-                                style: "appearance: none; cursor: pointer; background: rgba(0,182,133,0.12); border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; width: 1.9rem; height: 1.9rem; border-radius: 8px; font-weight: 700; font-size: 1rem; line-height: 1; padding: 0;",
+                                style: "appearance: none; cursor: pointer; background: rgba(0, 178, 252, 0.084); border: 1px solid rgba(0, 178, 252, 0.315); color: #a6e1ff; width: 1.9rem; height: 1.9rem; border-radius: 8px; font-weight: 700; font-size: 1rem; line-height: 1; padding: 0;",
                                 title: if *copy_panel_open.read() { t(language, "dashboard.copy.hide") } else { t(language, "dashboard.copy.show") },
                                 onclick: {
                                     let mut copy_panel_open = copy_panel_open.clone();
@@ -6917,7 +7021,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 div { style: "display: flex; align-items: center; gap: 0.5rem;",
                                     span { style: "font-size: 1.2rem;", "👥" }
                                     div { class: "dex-section-title", style: "margin: 0;", { t(language, "dashboard.copy.title") } }
-                                    span { style: "padding: 0.15rem 0.55rem; background: rgba(0,182,133,0.18); color: #9ef8c7; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;",
+                                    span { style: "padding: 0.15rem 0.55rem; background: rgba(0, 178, 252, 0.126); color: #a6e1ff; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;",
                                         {
                                             // Count comes from the public
                                             // leaders fetch; empty means
@@ -6939,7 +7043,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
                         a { href: "/trading-presets",
-                            style: "padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; text-decoration: none; font-size: 0.88rem; white-space: nowrap;",
+                            style: "padding: 0.55rem 1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; text-decoration: none; font-size: 0.88rem; white-space: nowrap;",
                             { t(language, "dashboard.copy.browse_all") }
                         }
                     }
@@ -6995,9 +7099,9 @@ pub fn DashboardPage(lang: Language) -> Element {
                         if let Some(status) = copytrade_status.read().clone() {
                             {
                                 let is_warning = status.starts_with("⚠");
-                                let bg = if is_warning { "rgba(252,165,165,0.10)" } else { "rgba(0,182,133,0.10)" };
-                                let border = if is_warning { "rgba(252,165,165,0.45)" } else { "rgba(0,182,133,0.45)" };
-                                let color = if is_warning { "#fca5a5" } else { "#9ef8c7" };
+                                let bg = if is_warning { "rgba(252,165,165,0.10)" } else { "rgba(0, 178, 252, 0.07)" };
+                                let border = if is_warning { "rgba(252,165,165,0.45)" } else { "rgba(0, 178, 252, 0.315)" };
+                                let color = if is_warning { "#fca5a5" } else { "#a6e1ff" };
                                 rsx! {
                                     div { style: "display: flex; align-items: center; gap: 0.6rem; margin-top: 0.85rem; padding: 0.7rem 0.9rem; border: 1px solid {border}; background: {bg}; border-radius: 10px; color: {color}; font-size: 0.88rem; line-height: 1.5;",
                                         span { style: "flex: 1;", "{status}" }
@@ -7120,7 +7224,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                             }
                                                             // Headline monthly return + tooltip
                                                             div { style: "display: flex; align-items: baseline; gap: 0.45rem;",
-                                                                span { style: "color: #9ef8c7; font-size: 1.35rem; font-weight: 700; line-height: 1;",
+                                                                span { style: "color: #a6e1ff; font-size: 1.35rem; font-weight: 700; line-height: 1;",
                                                                     "{return_str}"
                                                                 }
                                                                 span {
@@ -7254,7 +7358,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                             // follow_public_source flow (POST /api/copy-trading/follow).
                                                             button {
                                                                 r#type: "button",
-                                                                style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.88rem;",
+                                                                style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; font-size: 0.88rem;",
                                                                 onclick: {
                                                                     let follow_public_source = follow_public_source.clone();
                                                                     let bot_id_capture = bot_id_for_click.clone();
@@ -7318,7 +7422,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 class: if is_sel { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
                                 style: "display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.4rem 0.75rem; font-size: 0.82rem;",
                                 onclick: move |_| sel.set(Some(bot_id_click.clone())),
-                                span { style: "width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #00c896;" }
+                                span { style: "width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #00b2fc;" }
                                 span { "{label}" }
                                 span { style: "color: rgba(148,163,184,0.72); font-size: 0.74rem;", "{symbol}" }
                             }
@@ -7456,7 +7560,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                         div { class: "dex-ind-val",
                             style: {
                                 let rec = indicators.read().recommendation.clone().unwrap_or_default();
-                                if rec.to_lowercase().contains("buy") { "color: #00c896;" }
+                                if rec.to_lowercase().contains("buy") { "color: #00b2fc;" }
                                 else if rec.to_lowercase().contains("sell") { "color: #ff7070;" }
                                 else { "" }
                             },
@@ -7523,10 +7627,10 @@ pub fn DashboardPage(lang: Language) -> Element {
                     // === Status ===
                     if let Some(bot) = selected_bot.as_ref() {
                         div { class: "dex-research-card", style: "margin-bottom: 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.65rem;",
-                            { analytics_metric(t(language, "dashboard.analytics.status"), if bot.is_active { t(language, "dashboard.analytics.running").to_string() } else { t(language, "dashboard.analytics.paused").to_string() }, if bot.is_active { "color: #00c896;" } else { "color: #ffb86b;" }, t(language, "dashboard.analytics.status_hint")) }
+                            { analytics_metric(t(language, "dashboard.analytics.status"), if bot.is_active { t(language, "dashboard.analytics.running").to_string() } else { t(language, "dashboard.analytics.paused").to_string() }, if bot.is_active { "color: #00b2fc;" } else { "color: #ffb86b;" }, t(language, "dashboard.analytics.status_hint")) }
                             { analytics_metric(t(language, "dashboard.analytics.mode"), if bot.simulation_mode { t(language, "dashboard.header.simulation").to_string() } else { t(language, "dashboard.header.live").to_string() }, "", t(language, "dashboard.analytics.mode_hint")) }
                             { analytics_metric(t(language, "dashboard.analytics.symbol"), bot.symbol.clone(), "", t(language, "dashboard.analytics.symbol_hint")) }
-                            { analytics_metric(t(language, "dashboard.analytics.broker"), bot.broker.clone().unwrap_or_else(|| "—".to_string()), "", t(language, "dashboard.analytics.broker_hint")) }
+                            { analytics_metric(t(language, "dashboard.analytics.broker"), venue_display(language, bot.broker.as_deref()), "", t(language, "dashboard.analytics.broker_hint")) }
                             { analytics_metric(t(language, "dashboard.analytics.bot_age"), bot_age_days.map(|d| format!("{} {}", d, t(language, "dashboard.analytics.days"))).unwrap_or_else(|| "--".to_string()), "", t(language, "dashboard.analytics.bot_age_hint")) }
                             { analytics_metric(t(language, "dashboard.analytics.last_trade"), days_since_last.map(|d| if d == 0 { t(language, "dashboard.analytics.today").to_string() } else { format!("{d}{}", t(language, "dashboard.analytics.days_ago_suffix")) }).unwrap_or_else(|| "--".to_string()), "", t(language, "dashboard.analytics.last_trade_hint")) }
                         }
@@ -7536,7 +7640,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                     div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", { t(language, "dashboard.analytics.performance") } }
                     div { class: "dex-research-metrics", style: "margin-bottom: 1rem;",
                         { analytics_metric("Total trades", summary.total_trades.to_string(), "", "All recorded trades") }
-                        { analytics_metric("Wins", analytics.win_count.to_string(), "color: #00c896;", "Closed trades with positive P&L") }
+                        { analytics_metric("Wins", analytics.win_count.to_string(), "color: #3fcf9b;", "Closed trades with positive P&L") }
                         { analytics_metric("Losses", analytics.loss_count.to_string(), "color: #ff7070;", "Closed trades with negative P&L") }
                         { analytics_metric("Open positions", analytics.open_positions.to_string(), "", "Trades without realized P&L yet") }
                         { analytics_metric("Win rate", format!("{:.2}%", summary.win_rate), "", "Wins / closed trades") }
@@ -7546,13 +7650,13 @@ pub fn DashboardPage(lang: Language) -> Element {
                     // === Returns ===
                     div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", { t(language, "dashboard.analytics.returns") } }
                     div { class: "dex-research-metrics", style: "margin-bottom: 1rem;",
-                        { analytics_metric("Total P&L", signed_currency(summary.total_profit_loss), if summary.total_profit_loss >= 0.0 { "color: #00c896;" } else { "color: #ff7070;" }, "Realized profit net of losses") }
-                        { analytics_metric("Average trade", signed_currency(summary.average_profit_loss), if summary.average_profit_loss >= 0.0 { "color: #00c896;" } else { "color: #ff7070;" }, "Mean P&L across all closed trades") }
-                        { analytics_metric("Average win", format!("+${:.2}", analytics.avg_win), "color: #00c896;", "Mean of positive trades") }
+                        { analytics_metric("Total P&L", signed_currency(summary.total_profit_loss), if summary.total_profit_loss >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }, "Realized profit net of losses") }
+                        { analytics_metric("Average trade", signed_currency(summary.average_profit_loss), if summary.average_profit_loss >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }, "Mean P&L across all closed trades") }
+                        { analytics_metric("Average win", format!("+${:.2}", analytics.avg_win), "color: #3fcf9b;", "Mean of positive trades") }
                         { analytics_metric("Average loss", format!("-${:.2}", analytics.avg_loss), "color: #ff7070;", "Mean of negative trades (absolute)") }
-                        { analytics_metric("Best trade", signed_currency(summary.best_trade), "color: #00c896;", "Largest realized winner") }
+                        { analytics_metric("Best trade", signed_currency(summary.best_trade), "color: #3fcf9b;", "Largest realized winner") }
                         { analytics_metric("Worst trade", signed_currency(summary.worst_trade), "color: #ff7070;", "Largest realized loss") }
-                        { analytics_metric("Gross profit", format!("+${:.2}", analytics.gross_profit), "color: #00c896;", "Sum of all winning trades") }
+                        { analytics_metric("Gross profit", format!("+${:.2}", analytics.gross_profit), "color: #3fcf9b;", "Sum of all winning trades") }
                         { analytics_metric("Gross loss", format!("-${:.2}", analytics.gross_loss), "color: #ff7070;", "Sum of all losing trades (absolute)") }
                     }
 
@@ -7561,12 +7665,12 @@ pub fn DashboardPage(lang: Language) -> Element {
                     div { class: "dex-research-metrics", style: "margin-bottom: 1rem;",
                         { analytics_metric("Profit factor", format_profit_factor(analytics.profit_factor), "", "Gross wins / gross losses (>1 is profitable)") }
                         { analytics_metric("Risk/Reward", format_risk_reward(analytics.risk_reward), "", "Average win vs average loss") }
-                        { analytics_metric("Expectancy", signed_currency(analytics.expectancy), if analytics.expectancy >= 0.0 { "color: #00c896;" } else { "color: #ff7070;" }, "Expected P&L per future trade") }
+                        { analytics_metric("Expectancy", signed_currency(analytics.expectancy), if analytics.expectancy >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }, "Expected P&L per future trade") }
                         { analytics_metric("Max drawdown", format!("${:.2}", analytics.max_drawdown), "color: #ff7070;", "Worst peak-to-trough equity drop") }
                         { analytics_metric("Max DD %", format!("{:.2}%", analytics.max_drawdown_pct), "color: #ff7070;", "Drawdown as % of peak equity") }
-                        { analytics_metric("Max win streak", analytics.max_win_streak.to_string(), "color: #00c896;", "Longest run of consecutive wins") }
+                        { analytics_metric("Max win streak", analytics.max_win_streak.to_string(), "color: #3fcf9b;", "Longest run of consecutive wins") }
                         { analytics_metric("Max loss streak", analytics.max_loss_streak.to_string(), "color: #ff7070;", "Longest run of consecutive losses") }
-                        { analytics_metric("Current streak", format_streak(language, analytics.current_streak), if analytics.current_streak > 0 { "color: #00c896;" } else if analytics.current_streak < 0 { "color: #ff7070;" } else { "" }, "Active win/loss run") }
+                        { analytics_metric("Current streak", format_streak(language, analytics.current_streak), if analytics.current_streak > 0 { "color: #3fcf9b;" } else if analytics.current_streak < 0 { "color: #ff7070;" } else { "" }, "Active win/loss run") }
                     }
 
                     // === Activity ===
@@ -7574,7 +7678,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                     div { class: "dex-research-metrics", style: "margin-bottom: 1rem;",
                         { analytics_metric("Total notional", format!("${:.2}", analytics.total_notional), "", "Sum of qty × price across trades") }
                         { analytics_metric("Average size", format!("${:.2}", analytics.avg_notional), "", "Average notional per trade") }
-                        { analytics_metric("Buys", format!("{} ({:.0}%)", analytics.buy_count, buy_pct), "color: #00c896;", "Count of buy-side trades") }
+                        { analytics_metric("Buys", format!("{} ({:.0}%)", analytics.buy_count, buy_pct), "color: #00b2fc;", "Count of buy-side trades") }
                         { analytics_metric("Sells", format!("{} ({:.0}%)", analytics.sell_count, sell_pct), "color: #ff7070;", "Count of sell-side trades") }
                         { analytics_metric("Trades/day", trades_day.map(|v| format!("{v:.2}")).unwrap_or_else(|| "--".to_string()), "", "Average trades per active day") }
                         { analytics_metric("First trade", analytics.first_trade_ts.as_deref().map(short_timestamp).unwrap_or_else(|| "--".to_string()), "", "Earliest recorded trade") }
@@ -7601,8 +7705,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                             for (idx, item) in trade_history.read().iter().take(30).enumerate() {
                                 {
                                     let failed = item.is_failed();
-                                    let side_color = if failed { "color: #ff7070;" } else if item.order_type.eq_ignore_ascii_case("buy") { "color: #00c896;" } else { "color: #ff7070;" };
-                                    let pnl_style = item.profit_loss.map(|value| if value >= 0.0 { "color: #00c896;" } else { "color: #ff7070;" }).unwrap_or("color: rgba(148,163,184,0.55);");
+                                    let side_color = if failed { "color: #ff7070;" } else if item.order_type.eq_ignore_ascii_case("buy") { "color: #3fcf9b;" } else { "color: #ff7070;" };
+                                    let pnl_style = item.profit_loss.map(|value| if value >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }).unwrap_or("color: rgba(148,163,184,0.55);");
                                     let error_reason = item.error_message.clone().unwrap_or_else(|| "Rejected".to_string());
                                     rsx! {
                                         div { class: "dex-history-row",
@@ -7750,7 +7854,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             style: {
                                 let rsi = indicators.read().rsi.unwrap_or(50.0);
                                 if rsi > 70.0 { "color: #ff7070;" }
-                                else if rsi < 30.0 { "color: #00c896;" }
+                                else if rsi < 30.0 { "color: #00b2fc;" }
                                 else { "" }
                             },
                             { indicators.read().rsi.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) }
@@ -7792,7 +7896,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                     div { class: "dex-big-ind",
                         div { class: "dex-big-ind-lbl", "Buy Strength" }
-                        div { class: "dex-big-ind-val", style: "color: #00c896;",
+                        div { class: "dex-big-ind-val", style: "color: #00b2fc;",
                             { indicators.read().buy_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) }
                         }
                         div { class: "dex-big-ind-sub", "Aggregated buy signals" }
@@ -7810,7 +7914,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             class: "dex-big-ind-val",
                             style: {
                                 let rec = indicators.read().recommendation.clone().unwrap_or_default();
-                                if rec.to_lowercase().contains("buy") { "color: #00c896;" }
+                                if rec.to_lowercase().contains("buy") { "color: #00b2fc;" }
                                 else if rec.to_lowercase().contains("sell") { "color: #ff7070;" }
                                 else { "color: #94a3b8;" }
                             },
@@ -7824,7 +7928,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             class: "dex-big-ind-val",
                             style: {
                                 match ml_signal.read().clone() {
-                                    Some(1) => "color: #00c896;",
+                                    Some(1) => "color: #00b2fc;",
                                     Some(-1) => "color: #ff7070;",
                                     _ => "color: #94a3b8;",
                                 }
@@ -8038,7 +8142,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                     for (idx, item) in trade_history.read().iter().take(50).enumerate() {
                         {
                             let failed = item.is_failed();
-                            let side_color = if failed { "color: #ff7070;" } else if item.order_type.eq_ignore_ascii_case("buy") { "color: #00c896;" } else { "color: #ff7070;" };
+                            let side_color = if failed { "color: #ff7070;" } else if item.order_type.eq_ignore_ascii_case("buy") { "color: #00b2fc;" } else { "color: #ff7070;" };
                             // On a FAILED attempt the P&L column carries the broker/risk
                             // rejection reason so the operator can see *why* it didn't fill.
                             let error_reason = item.error_message.clone().unwrap_or_else(|| "Rejected".to_string());
@@ -8055,7 +8159,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         span { style: "color: #ff7070;", title: "{error_reason}", "{error_reason}" }
                                     } else {
                                         span {
-                                            style: item.profit_loss.map(|value| if value >= 0.0 { "color: #00c896;" } else { "color: #ff7070;" }).unwrap_or("color: rgba(148,163,184,0.55);"),
+                                            style: item.profit_loss.map(|value| if value >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }).unwrap_or("color: rgba(148,163,184,0.55);"),
                                             { item.profit_loss.map(signed_money).unwrap_or_else(|| "Open".to_string()) }
                                         }
                                     }
@@ -8430,7 +8534,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                             div { style: "color: rgba(148,163,184,0.64); font-size: 0.74rem;", {short_timestamp(&run.created_at)} }
                                         }
                                         div { style: "text-align: right;",
-                                            div { style: if run.profit_loss >= 0.0 { "color: #00c896; font-weight: 700;" } else { "color: #ff7070; font-weight: 700;" }, {signed_currency(run.profit_loss)} }
+                                            div { style: if run.profit_loss >= 0.0 { "color: #3fcf9b; font-weight: 700;" } else { "color: #ff7070; font-weight: 700;" }, {signed_currency(run.profit_loss)} }
                                             div { style: "color: rgba(148,163,184,0.64); font-size: 0.74rem;", {signed_percent(run.return_pct)} }
                                         }
                                     }
@@ -8782,7 +8886,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                         div { style: "display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.3rem;",
                                                             div { style: "min-width: 110px; color: #cbd5e1; font-size: 0.8rem;", "{name}" }
                                                             div { style: "flex: 1; background: rgba(148,163,184,0.18); height: 8px; border-radius: 4px; overflow: hidden;",
-                                                                div { style: "height: 100%; width: {pct}%; background: linear-gradient(90deg, #00b685, #00c896);" }
+                                                                div { style: "height: 100%; width: {pct}%; background: linear-gradient(90deg, #00b2fc, #00b2fc);" }
                                                             }
                                                             div { style: "min-width: 80px; text-align: right; color: rgba(148,163,184,0.75); font-size: 0.75rem; font-family: 'IBM Plex Mono', monospace;", "{imp:.6}" }
                                                         }
@@ -8882,7 +8986,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 }
                                 div { style: "margin-top: 0.6rem; color: #f8fafc; font-weight: 700;",
                                     { t(language, "dashboard.ml.uplift") } span {
-                                        style: if uplift >= 0.0 { "color: #00c896;" } else { "color: #ff7070;" },
+                                        style: if uplift >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" },
                                         "{uplift:+.2}%"
                                     }
                                 }
@@ -8970,7 +9074,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
                         if let Some(price) = market_data.read().price {
-                            div { style: "color: #00c896; font-size: 0.8rem; font-family: 'IBM Plex Mono', monospace;",
+                            div { style: "color: #00b2fc; font-size: 0.8rem; font-family: 'IBM Plex Mono', monospace;",
                                 "{t(language, \"dashboard.trade.market_price\")} ${price:.4}"
                             }
                         }
@@ -9471,11 +9575,27 @@ pub fn DashboardPage(lang: Language) -> Element {
                 // `signed_in` is scoped to the cockpit block above; same derivation.
                 { whats_new_slot(language, !username.read().is_empty()) }
 
-                // Shared market context belongs in the user cockpit, not only
-                // behind the specialist Scanner route. Values come from the
-                // deployment's recorded derivatives collector and explicitly
-                // show gaps/staleness while the forward dataset accumulates.
-                DashboardMarketIntelligenceCard {}
+                // Fleet against holding its pairs: the compact bot terminal
+                // (summary, return + safety columns, monthly heatmap). Rows
+                // open the full terminal on the analytics page.
+                if !username.read().is_empty() && !bots.read().is_empty() {
+                    div { style: "margin: 0 0 1.25rem;",
+                        crate::components::terminal::bot::BotTerminal {
+                            lang: language,
+                            variant: crate::components::terminal::bot::Variant::Compact,
+                        }
+                    }
+                }
+                // Best arbitrage opportunities right now (renders nothing when
+                // the arbitrage module is locked or unreachable).
+                if crate::app::ARBITRAGE_UI_ENABLED && !username.read().is_empty() {
+                    div { style: "margin: 0 0 1.25rem;",
+                        crate::components::terminal::arb::ArbTerminal {
+                            lang: language,
+                            variant: crate::components::terminal::bot::Variant::Compact,
+                        }
+                    }
+                }
 
                 if let Some(msg) = create_notice.read().clone() {
                     div { class: "dex-alert", "{msg}" }
@@ -9599,14 +9719,13 @@ pub fn DashboardPage(lang: Language) -> Element {
                             i { class: "fas fa-robot", style: "margin-right: 0.45rem; opacity: 0.85;" }
                             { t(language, "dashboard.workspace.automation") }
                         }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "options",
-                            class: if workspace_key == "options" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("options".to_string()),
-                            i { class: "fas fa-chart-line", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            "Options"
+                        // Options workspace tab hidden for now (panel code still present);
+                        // Arbitrage takes its slot and opens the arbitrage terminal page.
+                        Link {
+                            class: "dex-workspace-tab",
+                            to: Route::ArbitrageRoute { lang: language },
+                            i { class: "fas fa-right-left", style: "margin-right: 0.45rem; opacity: 0.85;" }
+                            { t(language, "nav.arbitrage") }
                         }
                         button {
                             r#type: "button",
@@ -9656,149 +9775,6 @@ pub fn DashboardPage(lang: Language) -> Element {
             }
         }
     }
-}
-
-#[component]
-fn DashboardMarketIntelligenceCard() -> Element {
-    let mut overview = use_signal(DashboardMarketOverview::default);
-    let mut status = use_signal(String::new);
-    let mut loading = use_signal(|| false);
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        let mut overview = overview;
-        let mut status = status;
-        let mut loading = loading;
-        use_effect(move || {
-            spawn(async move {
-                loading.set(true);
-                match rest_json::<DashboardMarketOverview>(
-                    "GET",
-                    "/api/market-intelligence/overview?window_minutes=60",
-                    None,
-                )
-                .await
-                {
-                    Ok(response) => overview.set(response),
-                    Err(error) => status.set(error),
-                }
-                loading.set(false);
-            });
-        });
-    }
-
-    let refresh = move |_| {
-        #[cfg(target_arch = "wasm32")]
-        {
-            loading.set(true);
-            status.set(String::new());
-            spawn(async move {
-                match rest_json::<DashboardMarketOverview>(
-                    "GET",
-                    "/api/market-intelligence/overview?window_minutes=60",
-                    None,
-                )
-                .await
-                {
-                    Ok(response) => overview.set(response),
-                    Err(error) => status.set(error),
-                }
-                loading.set(false);
-            });
-        }
-    };
-    let data = overview.read().clone();
-    let window = data.window_minutes.max(1);
-
-    rsx! {
-        section { class: "dex-market-context",
-            style: "margin:1rem 0; padding:1rem 1.1rem; border:1px solid rgba(96,165,250,.28); border-radius:14px; background:linear-gradient(120deg,rgba(30,58,138,.20),rgba(15,23,42,.62));",
-            div { style: "display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap;",
-                div {
-                    span { style: "color:#93c5fd; font-size:.72rem; font-weight:750; letter-spacing:.07em; text-transform:uppercase;", "Market intelligence · recorded data" }
-                    h2 { style: "margin:.28rem 0; font-size:1.12rem;", "Open interest & liquidations" }
-                    p { style: "margin:0; color:var(--text-muted); font-size:.84rem; max-width:68ch;", "Leverage and forced-flow context from the last {window} minutes. This is market context—not a trading instruction." }
-                }
-                button {
-                    r#type: "button",
-                    class: "dex-workspace-tab",
-                    disabled: *loading.read(),
-                    onclick: refresh,
-                    if *loading.read() { "Refreshing…" } else { "Refresh" }
-                }
-            }
-            if !status.read().is_empty() {
-                p { style: "margin:.7rem 0 0; color:#fca5a5; font-size:.84rem;", "{status}" }
-            }
-            if data.success {
-                div { style: "display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:.7rem; margin-top:.85rem;",
-                    for row in data.symbols {
-                        DashboardMarketSymbolCard { row }
-                    }
-                }
-                p { style: "margin:.65rem 0 0; color:var(--text-muted); font-size:.74rem;", "{data.disclaimer}" }
-            }
-        }
-    }
-}
-
-#[component]
-fn DashboardMarketSymbolCard(row: DashboardMarketSymbol) -> Element {
-    let open_interest = row.open_interest.as_ref()
-        .map(|oi| dashboard_compact_number(oi.value))
-        .unwrap_or_else(|| "Not recorded".to_string());
-    let oi_change = row.open_interest.as_ref()
-        .and_then(|oi| oi.change_24h_pct)
-        .map(dashboard_signed_pct)
-        .unwrap_or_else(|| "Needs 24h".to_string());
-    let long_liquidations = format!("${}", dashboard_compact_number(row.liquidations.long_usd));
-    let short_liquidations = format!("${}", dashboard_compact_number(row.liquidations.short_usd));
-    let coverage = dashboard_coverage_label(&row.coverage, row.liquidations.window_partial);
-    let funding = row.funding.as_ref().map(|value| format!("{:+.2} bps", value.rate_bps)).unwrap_or_else(|| "Not recorded".to_string());
-    let spread = row.microstructure.as_ref().and_then(|value| value.spread_bps).map(|value| format!("{value:.2} bps")).unwrap_or_else(|| "Not recorded".to_string());
-    let imbalance = row.microstructure.as_ref().and_then(|value| value.top_imbalance).map(|value| format!("{:.0}% bid", value * 100.0)).unwrap_or_else(|| "Not recorded".to_string());
-    let order_flow = row.microstructure.as_ref().and_then(|value| value.order_flow_imbalance).map(|value| format!("{:+.2}", value)).unwrap_or_else(|| "Not recorded".to_string());
-    rsx! {
-        article { style: "padding:.8rem; border:1px solid rgba(148,163,184,.16); border-radius:10px; background:rgba(2,6,23,.35);",
-            div { style: "display:flex; justify-content:space-between; align-items:baseline; gap:.5rem;",
-                strong { "{row.symbol}" }
-                span { style: "font-size:.74rem; color:var(--text-muted);", "{row.liquidations.events} liq events" }
-            }
-            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:.45rem; margin-top:.65rem; font-size:.8rem;",
-                div { span { style: "display:block; color:var(--text-muted);", "Open interest" } span { "{open_interest}" } }
-                div { span { style: "display:block; color:var(--text-muted);", "OI 24h" } span { "{oi_change}" } }
-                div { span { style: "display:block; color:var(--text-muted);", "Funding" } span { "{funding}" } }
-                div { span { style: "display:block; color:var(--text-muted);", "Spread" } span { "{spread}" } }
-                div { span { style: "display:block; color:var(--text-muted);", "Top-book imbalance" } span { "{imbalance}" } }
-                div { span { style: "display:block; color:var(--text-muted);", "Order-flow imbalance" } span { "{order_flow}" } }
-                div { span { style: "display:block; color:var(--text-muted);", "Long liquidations" } span { style: "color:#fca5a5;", "{long_liquidations}" } }
-                div { span { style: "display:block; color:var(--text-muted);", "Short liquidations" } span { style: "color:#93c5fd;", "{short_liquidations}" } }
-            }
-            p { style: "margin:.65rem 0 0; color:var(--text-muted); font-size:.72rem;", "{coverage}" }
-        }
-    }
-}
-
-fn dashboard_compact_number(value: f64) -> String {
-    if value >= 1_000_000_000.0 { format!("{:.2}B", value / 1_000_000_000.0) }
-    else if value >= 1_000_000.0 { format!("{:.2}M", value / 1_000_000.0) }
-    else if value >= 1_000.0 { format!("{:.1}K", value / 1_000.0) }
-    else { format!("{value:.2}") }
-}
-
-fn dashboard_signed_pct(value: f64) -> String { format!("{value:+.2}%") }
-
-fn dashboard_coverage_label(coverage: &DashboardMarketCoverage, window_partial: bool) -> String {
-    let oi = coverage.open_interest_age_seconds.map(dashboard_age_label).unwrap_or_else(|| "OI unavailable".to_string());
-    let liq = coverage.liquidation_age_seconds.map(dashboard_age_label).unwrap_or_else(|| "Liquidations unavailable".to_string());
-    let partial = if window_partial { " · partial window" } else { "" };
-    format!("OI: {oi} · Liq: {liq}{partial}")
-}
-
-fn dashboard_age_label(seconds: i64) -> String {
-    if seconds < 60 { format!("{seconds}s ago") }
-    else if seconds < 3600 { format!("{}m ago", seconds / 60) }
-    else { format!("{}h ago", seconds / 3600) }
 }
 
 // ----- Featured-leaders API client + helpers -------------------------------
@@ -10074,7 +10050,7 @@ fn fallback_leader_entries() -> Vec<FeaturedLeaderEntry> {
 
 fn risk_color_for(tier: &str) -> &'static str {
     match tier {
-        "low" => "#9ef8c7",
+        "low" => "#a6e1ff",
         "medium" => "#fde68a",
         _ => "#fca5a5",
     }
@@ -10209,7 +10185,7 @@ fn featured_copy_leaders() -> Vec<FeaturedLeader> {
             win_str: "81%",
             sharpe_str: "2.6",
             risk_label: "Low risk",
-            risk_color: "#9ef8c7",
+            risk_color: "#a6e1ff",
         },
         FeaturedLeader {
             name: "BTC Trend Follower",
@@ -10253,7 +10229,7 @@ fn featured_copy_leaders() -> Vec<FeaturedLeader> {
             win_str: "68%",
             sharpe_str: "2.1",
             risk_label: "Low risk",
-            risk_color: "#9ef8c7",
+            risk_color: "#a6e1ff",
         },
         FeaturedLeader {
             name: "Altcoin Momentum",
@@ -10286,7 +10262,7 @@ fn featured_copy_leaders() -> Vec<FeaturedLeader> {
             win_str: "78%",
             sharpe_str: "2.0",
             risk_label: "Low risk",
-            risk_color: "#9ef8c7",
+            risk_color: "#a6e1ff",
         },
         FeaturedLeader {
             name: "Perp Funding Hunter",
@@ -10297,7 +10273,7 @@ fn featured_copy_leaders() -> Vec<FeaturedLeader> {
             win_str: "84%",
             sharpe_str: "2.8",
             risk_label: "Low risk",
-            risk_color: "#9ef8c7",
+            risk_color: "#a6e1ff",
         },
         FeaturedLeader {
             name: "Leverage Trend Pro",
@@ -10330,7 +10306,7 @@ fn featured_copy_leaders() -> Vec<FeaturedLeader> {
             win_str: "92%",
             sharpe_str: "3.4",
             risk_label: "Low risk",
-            risk_color: "#9ef8c7",
+            risk_color: "#a6e1ff",
         },
     ]
 }
@@ -10498,7 +10474,7 @@ fn symbol_to_strategy_pair(symbol: &str) -> String {
 }
 
 /// Accent used for a positive / winning series. Chosen over the dashboard's
-/// legacy `#00c896`+`#ff7070` pair because that pair sits at ΔE 5.7 under
+/// legacy `#3fcf9b`+`#ff7070` pair because that pair sits at ΔE 5.7 under
 /// deuteranopia — effectively one colour to a red-green colourblind reader.
 /// This pair separates at ΔE 19.1 while staying in the same green/red idiom.
 const SPARK_POSITIVE: &str = "#6ee7b7";
@@ -12370,7 +12346,7 @@ fn short_timestamp(value: &str) -> String {
 /// gated) distinctly from a routine HOLD.
 fn decision_badge_style(action: &str) -> &'static str {
     match action {
-        "TRADE" | "ENTER" => "background: rgba(0,200,150,0.15); color: #00c896;",
+        "TRADE" | "ENTER" => "background: rgba(0, 178, 252, 0.105); color: #00b2fc;",
         "EXIT" => "background: rgba(255,112,112,0.15); color: #ff7070;",
         "REBALANCE" => "background: rgba(96,165,250,0.16); color: #60a5fa;",
         "WARMUP" => "background: rgba(250,204,21,0.14); color: #facc15;",
@@ -12643,7 +12619,7 @@ fn broker_setup_guide_link(language: Language) -> Element {
         Link {
             to: Route::BrokerApiGuideRoute { lang: language },
             new_tab: true,
-            style: "color: #9ef8c7; text-decoration: none; font-weight: 600;",
+            style: "color: #a6e1ff; text-decoration: none; font-weight: 600;",
             { t(language, "dashboard.brokers.setup_guide") }
         }
     }

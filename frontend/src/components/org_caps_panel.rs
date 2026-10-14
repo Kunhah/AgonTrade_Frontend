@@ -129,7 +129,7 @@ pub fn OrgCapsPanel(lang: Language, org_id: String) -> Element {
                                             color = if near_limit {
                                                 "rgba(229, 138, 91, 0.85)"
                                             } else {
-                                                "rgba(120, 198, 162, 0.85)"
+                                                "rgba(120, 180, 230, 0.85)"
                                             },
                                         ),
                                     }

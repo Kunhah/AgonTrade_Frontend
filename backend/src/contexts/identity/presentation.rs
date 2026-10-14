@@ -18,8 +18,11 @@ use crate::audit;
 use crate::auth::{
     self, AuthService, ConfirmationResponse, CurrentUserResponse, CurrentUserUpdateRequest,
     LoginRequest as AuthLoginRequest, PasswordResetConfirmRequest, PasswordResetRequest,
-    PasswordResetResponse, RegisterRequest, RegisterResponse, TotpSetupResponse, TotpVerifyRequest,
+    PasswordResetResponse, RegisterRequest, TotpSetupResponse, TotpVerifyRequest,
     TrialActivateRequest, TrialActivateResponse,
+};
+use crate::auth::signup::{
+    SignInOutcome, SignupIntent, WalletChallenge, SIGNUP_COOKIE, SIGNUP_TTL_MINUTES,
 };
 use crate::business_metrics::MetricsDelta;
 use crate::contexts::identity::application::IdentityApplication;
@@ -112,27 +115,7 @@ pub async fn login_handler(
                     .metadata(serde_json::json!({ "tier": resp.tier })),
             )
             .await;
-            let mut headers = HeaderMap::new();
-            let access_max_age = resp.expires_in;
-            let refresh_max_age = 60 * 60 * 24 * 30;
-            let csrf_token = Uuid::new_v4().to_string();
-            headers.insert(
-                header::SET_COOKIE,
-                auth_cookie("access_token", &resp.access_token, access_max_age),
-            );
-            headers.append(
-                header::SET_COOKIE,
-                auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
-            );
-            headers.append(header::SET_COOKIE, csrf_cookie(&csrf_token, access_max_age));
-            if let Ok((public_token, public_max_age)) =
-                auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
-            {
-                headers.append(
-                    header::SET_COOKIE,
-                    public_cookie("access_token_public", &public_token, public_max_age),
-                );
-            }
+            let headers = session_cookie_headers(&resp);
             println!(
                 "[auth][login] set_cookies access_token=true refresh_token=true csrf_token=true access_token_public=true secure={} same_site=Strict path=/",
                 is_secure_cookie()
@@ -262,10 +245,12 @@ pub async fn logout_handler(
 pub async fn register_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(affiliate_service): Extension<Arc<crate::affiliate::AffiliateService>>,
+    Extension(wallet_service): Extension<Arc<crate::wallet_service::WalletService>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(payload): Json<RegisterRequest>,
-) -> Result<Json<RegisterResponse>, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, String)> {
+    let signup_token = signup_token_from(&headers);
     let affiliate = payload.affiliate_address.clone();
     let username = payload.username.clone();
     let email = payload.email.clone();
@@ -296,11 +281,12 @@ pub async fn register_handler(
         affiliate.is_some(),
         legal_accepted
     );
-    let response = match auth_service
-        .register_user(payload, consent_ip, consent_user_agent)
+    let outcome = match auth_service
+        .register_user(payload, signup_token, consent_ip, consent_user_agent)
         .await
     {
-        Ok(resp) => {
+        Ok(outcome) => {
+            let resp = &outcome.response;
             println!(
                 "[auth][register] success username={} user_id_present={} message={}",
                 username.trim(),
@@ -312,10 +298,13 @@ pub async fn register_handler(
             audit::record(
                 auth_service.pool(),
                 audit::AuditEvent::new(actor, audit::category::AUTH, "register")
-                    .metadata(serde_json::json!({ "legal_accepted": legal_accepted })),
+                    .metadata(serde_json::json!({
+                        "legal_accepted": legal_accepted,
+                        "via_provider": signup_token.is_some(),
+                    })),
             )
             .await;
-            resp
+            outcome
         }
         Err(auth::AuthError::AlreadyExists(message)) => {
             IdentityApplication::auth_failure_delay().await;
@@ -342,6 +331,7 @@ pub async fn register_handler(
 
     // Attribute this signup to a marketing-link campaign if the visitor arrived
     // through a tracked link (eq_ref cookie). Best-effort; never fails signup.
+    let response = outcome.response.clone();
     if let Some(user_id) = response.user_id {
         crate::marketing_links::attribute_signup(
             auth_service.pool(),
@@ -364,7 +354,24 @@ pub async fn register_handler(
             .await;
     }
 
-    Ok(Json(response))
+    // A wallet that signed up is also the wallet the user trades from, so
+    // link it for on-chain trading now instead of asking again later.
+    if let (Some(user_id), Some(address)) = (response.user_id, outcome.wallet_address.as_deref()) {
+        if let Ok(chain) = crate::select_referral_chain(None) {
+            if let Err(err) = wallet_service.link_wallet(user_id, &chain, address).await {
+                eprintln!("[auth][register] trading wallet link failed: {err}");
+            }
+        }
+    }
+
+    let mut out_headers = match outcome.session.as_ref() {
+        Some(session) => session_cookie_headers(session),
+        None => HeaderMap::new(),
+    };
+    if signup_token.is_some() {
+        out_headers.append(header::SET_COOKIE, clear_cookie(SIGNUP_COOKIE, true));
+    }
+    Ok((out_headers, Json(response)).into_response())
 }
 
 fn classify_auth_error(err: &str) -> &'static str {
@@ -390,24 +397,265 @@ fn classify_auth_error(err: &str) -> &'static str {
     }
 }
 
+/// The link in the confirmation email. Opened in a browser it verifies the
+/// email, signs the user in and lands on the login page, which resumes the
+/// plan checkout picked at sign-up or opens the dashboard. API callers still
+/// get the JSON answer.
 pub async fn confirm_handler(
     Path(token): Path<String>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-) -> Result<Json<ConfirmationResponse>, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, String)> {
     let client_ip = Some(resolve_client_ip(&headers, addr).to_string());
-    match auth_service.confirm_user(&token, client_ip).await {
-        Ok(resp) => Ok(Json(resp)),
+    let wants_html = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("text/html"))
+        .unwrap_or(false);
+    if !wants_html {
+        return match auth_service.confirm_user(&token, client_ip).await {
+            Ok(resp) => Ok(Json(resp).into_response()),
+            Err(err) => {
+                IdentityApplication::auth_failure_delay().await;
+                println!("[auth][confirm] failure: {}", err);
+                Ok(Json(ConfirmationResponse {
+                    success: true,
+                    message: "If the token is valid, your account has been confirmed.".into(),
+                })
+                .into_response())
+            }
+        };
+    }
+    match auth_service.confirm_and_start_session(&token, client_ip).await {
+        Ok((session, language, plan)) => {
+            let mut target = format!("/{}/login?confirmed=1", language_path(&language));
+            if let Some(plan) = plan {
+                target.push('&');
+                target.push_str(&plan);
+            }
+            let mut out = session_cookie_headers(&session);
+            out.insert(header::LOCATION, header_value(&target));
+            Ok((StatusCode::SEE_OTHER, out).into_response())
+        }
         Err(err) => {
             IdentityApplication::auth_failure_delay().await;
-            println!("[auth][confirm] failure: {}", err);
-            Ok(Json(ConfirmationResponse {
-                success: true,
-                message: "If the token is valid, your account has been confirmed.".into(),
-            }))
+            println!("[auth][confirm] browser confirm failure: {}", err);
+            let mut out = HeaderMap::new();
+            out.insert(header::LOCATION, header_value("/login?confirmed=1"));
+            Ok((StatusCode::SEE_OTHER, out).into_response())
         }
     }
+}
+
+fn language_path(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "pt-br" | "pt" => "pt-br",
+        "es" | "es-es" => "es",
+        _ => "en-us",
+    }
+}
+
+fn header_value(value: &str) -> HeaderValue {
+    HeaderValue::from_str(value).unwrap_or_else(|_| HeaderValue::from_static("/"))
+}
+
+// ── Pending sign-up and wallet sign-in ───────────────────────────────────
+
+fn signup_token_from(headers: &HeaderMap) -> Option<Uuid> {
+    cookie_value(headers, SIGNUP_COOKIE).and_then(|v| Uuid::parse_str(v.trim()).ok())
+}
+
+/// What the register form should prefill for a sign-up that started at
+/// Google, X, Discord or a wallet. 404 when there is none.
+pub async fn signup_intent_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<SignupIntent>, (StatusCode, String)> {
+    let token = signup_token_from(&headers).ok_or((StatusCode::NOT_FOUND, String::new()))?;
+    match auth_service.signup_intent(token).await {
+        Ok(Some(intent)) => Ok(Json(intent)),
+        Ok(None) => Err((StatusCode::NOT_FOUND, String::new())),
+        Err(err) => Err(map_auth_error_public(err)),
+    }
+}
+
+/// "Use another method" on the register form.
+pub async fn signup_intent_discard_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(token) = signup_token_from(&headers) {
+        auth_service.discard_signup_intent(token).await;
+    }
+    let mut out = HeaderMap::new();
+    out.insert(header::SET_COOKIE, clear_cookie(SIGNUP_COOKIE, true));
+    (StatusCode::NO_CONTENT, out).into_response()
+}
+
+#[derive(serde::Deserialize)]
+pub struct WalletChallengeRequest {
+    pub address: String,
+}
+
+pub async fn wallet_challenge_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Json(req): Json<WalletChallengeRequest>,
+) -> Result<Json<WalletChallenge>, (StatusCode, String)> {
+    auth_service
+        .wallet_challenge(&req.address)
+        .await
+        .map(Json)
+        .map_err(map_auth_error_public)
+}
+
+#[derive(serde::Deserialize)]
+pub struct WalletVerifyRequest {
+    pub address: String,
+    pub signature: String,
+    #[serde(default)]
+    pub totp_code: Option<String>,
+}
+
+/// Wallet login. Answers `{"status":"logged_in", ...LoginResponse}` with
+/// session cookies, or `{"status":"signup_required"}` with the pending
+/// sign-up cookie so the register form can take over.
+pub async fn wallet_verify_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(req): Json<WalletVerifyRequest>,
+) -> Result<Response, (StatusCode, String)> {
+    match auth_service
+        .wallet_sign_in(&req.address, &req.signature, req.totp_code.as_deref())
+        .await
+    {
+        Ok(SignInOutcome::LoggedIn(session)) => {
+            let mut actor = audit::Actor::anonymous(&headers, Some(session.username.clone()));
+            actor.user_id = Some(session.user_id);
+            audit::record(
+                auth_service.pool(),
+                audit::AuditEvent::new(actor, audit::category::AUTH, "login_success")
+                    .target_user(session.user_id)
+                    .metadata(serde_json::json!({ "method": "wallet" })),
+            )
+            .await;
+            let out = session_cookie_headers(&session);
+            let mut body = serde_json::to_value(&session).unwrap_or_default();
+            if let Some(obj) = body.as_object_mut() {
+                obj.remove("access_token");
+                obj.remove("refresh_token");
+                obj.insert("status".into(), "logged_in".into());
+            }
+            Ok((out, Json(body)).into_response())
+        }
+        Ok(SignInOutcome::SignupRequired(token)) => {
+            let mut out = HeaderMap::new();
+            out.insert(
+                header::SET_COOKIE,
+                auth_cookie(SIGNUP_COOKIE, &token.to_string(), SIGNUP_TTL_MINUTES * 60),
+            );
+            Ok((out, Json(serde_json::json!({ "status": "signup_required" }))).into_response())
+        }
+        Err(err) => {
+            IdentityApplication::auth_failure_delay().await;
+            Err(map_auth_error_public(err))
+        }
+    }
+}
+
+/// Sign-in methods on the profile page.
+pub async fn identities_list_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    let identities = auth_service
+        .list_identities(identity.user_id)
+        .await
+        .map_err(map_auth_error_public)?;
+    Ok(Json(serde_json::json!({ "identities": identities })))
+}
+
+#[derive(serde::Deserialize)]
+pub struct WalletLinkIdentityRequest {
+    pub address: String,
+    pub signature: String,
+}
+
+pub async fn identity_wallet_link_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(wallet_service): Extension<Arc<crate::wallet_service::WalletService>>,
+    headers: HeaderMap,
+    Json(req): Json<WalletLinkIdentityRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    let address = auth_service
+        .link_wallet_identity(identity.user_id, &req.address, &req.signature)
+        .await
+        .map_err(map_auth_error_public)?;
+    if let Ok(chain) = crate::select_referral_chain(None) {
+        let _ = wallet_service
+            .link_wallet(identity.user_id, &chain, &address)
+            .await;
+    }
+    Ok(Json(serde_json::json!({ "linked": true, "address": address })))
+}
+
+#[derive(serde::Deserialize)]
+pub struct IdentityUnlinkRequest {
+    pub provider: String,
+    pub subject: String,
+}
+
+pub async fn identity_unlink_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(req): Json<IdentityUnlinkRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    auth_service
+        .unlink_identity(identity.user_id, &req.provider, &req.subject)
+        .await
+        .map_err(map_auth_error_public)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The four cookies every successful sign-in sets.
+fn session_cookie_headers(resp: &auth::LoginResponse) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    let access_max_age = resp.expires_in;
+    let refresh_max_age = 60 * 60 * 24 * 30;
+    let csrf_token = Uuid::new_v4().to_string();
+    headers.insert(
+        header::SET_COOKIE,
+        auth_cookie("access_token", &resp.access_token, access_max_age),
+    );
+    headers.append(
+        header::SET_COOKIE,
+        auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
+    );
+    headers.append(header::SET_COOKIE, csrf_cookie(&csrf_token, access_max_age));
+    if let Ok((public_token, public_max_age)) =
+        auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
+    {
+        headers.append(
+            header::SET_COOKIE,
+            public_cookie("access_token_public", &public_token, public_max_age),
+        );
+    }
+    headers
 }
 
 pub async fn request_password_reset_handler(

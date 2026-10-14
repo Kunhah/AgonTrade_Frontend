@@ -7,12 +7,15 @@ use crate::seo::{apply_json_ld, apply_seo, business_seo, faq_page_json_ld};
 /// `FAQPage` structured data — both the block this page injects at runtime and
 /// the one the static-site generator bakes into the prerendered HTML. Keeping
 /// one list means the markup and the schema.org block can never drift apart.
-pub const FAQ_KEYS: [(&str, &str); 8] = [
+// PRICING-DISABLED: the array length was 8 before the pricing FAQ (q5) was commented out.
+pub const FAQ_KEYS: [(&str, &str); 7] = [
     ("business.faq.q1.q", "business.faq.q1.a"),
     ("business.faq.q2.q", "business.faq.q2.a"),
     ("business.faq.q3.q", "business.faq.q3.a"),
     ("business.faq.q4.q", "business.faq.q4.a"),
-    ("business.faq.q5.q", "business.faq.q5.a"),
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // ("business.faq.q5.q", "business.faq.q5.a"),
     ("business.faq.q6.q", "business.faq.q6.a"),
     ("business.faq.q7.q", "business.faq.q7.a"),
     ("business.faq.q8.q", "business.faq.q8.a"),
@@ -400,8 +403,10 @@ pub fn BusinessPage(lang: Language) -> Element {
 
             section { id: "business-included", class: "biz-section biz-pricing reveal-on-scroll", aria_labelledby: "biz-pricing-title",
                 div { class: "container",
-                    h2 { id: "biz-pricing-title", class: "biz-section-title", { t(language, "business.pricing.title") } }
-                    p { class: "biz-section-lede", { t(language, "business.pricing.lede") } }
+                    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                    // h2 { id: "biz-pricing-title", class: "biz-section-title", { t(language, "business.pricing.title") } }
+                    // p { class: "biz-section-lede", { t(language, "business.pricing.lede") } }
 
                     // Block A — what ships in every engagement, grouped so the
                     // list is scannable and the deep spec stays one click away.
@@ -458,33 +463,35 @@ pub fn BusinessPage(lang: Language) -> Element {
                         }
                     }
 
-                    // Block C — how we price (the four cost drivers)
-                    div { class: "biz-drivers biz-reveal", style: "animation-delay: 80ms;",
-                        span { class: "biz-offer-label", { t(language, "business.pricing.drivers.label") } }
-                        div { class: "biz-drivers-grid",
-                            div { class: "biz-driver-card",
-                                h4 { { t(language, "business.pricing.drivers.item1.title") } }
-                                p { { t(language, "business.pricing.drivers.item1.body") } }
-                            }
-                            div { class: "biz-driver-card",
-                                h4 { { t(language, "business.pricing.drivers.item2.title") } }
-                                p { { t(language, "business.pricing.drivers.item2.body") } }
-                            }
-                            div { class: "biz-driver-card",
-                                h4 { { t(language, "business.pricing.drivers.item3.title") } }
-                                p { { t(language, "business.pricing.drivers.item3.body") } }
-                            }
-                            div { class: "biz-driver-card",
-                                h4 { { t(language, "business.pricing.drivers.item4.title") } }
-                                p { { t(language, "business.pricing.drivers.item4.body") } }
-                            }
-                        }
-                    }
+                    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                    // // Block C — how we price (the four cost drivers)
+                    // div { class: "biz-drivers biz-reveal", style: "animation-delay: 80ms;",
+                        // span { class: "biz-offer-label", { t(language, "business.pricing.drivers.label") } }
+                        // div { class: "biz-drivers-grid",
+                            // div { class: "biz-driver-card",
+                                // h4 { { t(language, "business.pricing.drivers.item1.title") } }
+                                // p { { t(language, "business.pricing.drivers.item1.body") } }
+                            // }
+                            // div { class: "biz-driver-card",
+                                // h4 { { t(language, "business.pricing.drivers.item2.title") } }
+                                // p { { t(language, "business.pricing.drivers.item2.body") } }
+                            // }
+                            // div { class: "biz-driver-card",
+                                // h4 { { t(language, "business.pricing.drivers.item3.title") } }
+                                // p { { t(language, "business.pricing.drivers.item3.body") } }
+                            // }
+                            // div { class: "biz-driver-card",
+                                // h4 { { t(language, "business.pricing.drivers.item4.title") } }
+                                // p { { t(language, "business.pricing.drivers.item4.body") } }
+                            // }
+                        // }
+                    // }
 
-                    div { class: "biz-pricing-final biz-reveal", style: "animation-delay: 160ms;",
-                        p { class: "biz-pricing-note", { t(language, "business.pricing.footnote") } }
-                        a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta") } }
-                    }
+                    // div { class: "biz-pricing-final biz-reveal", style: "animation-delay: 160ms;",
+                        // p { class: "biz-pricing-note", { t(language, "business.pricing.footnote") } }
+                        // a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta") } }
+                    // }
                 }
             }
 
@@ -559,7 +566,9 @@ pub fn BusinessPage(lang: Language) -> Element {
                     }
                     div { class: "biz-cta-actions",
                         a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.cta.primary") } }
-                        a { class: "btn btn-outline-custom", href: format!("/{}/pricing", language.as_path()), { t(language, "business.cta.secondary") } }
+                        // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                        // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                        // a { class: "btn btn-outline-custom", href: format!("/{}/pricing", language.as_path()), { t(language, "business.cta.secondary") } }
                     }
                 }
             }

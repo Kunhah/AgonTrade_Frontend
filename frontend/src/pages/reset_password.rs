@@ -164,7 +164,7 @@ pub fn ResetPasswordPage(lang: Language) -> Element {
                 div { class: "container",
                     div { class: "auth-form auth-form-register", style: "max-width: 720px;",
                         h2 {
-                            style: "color: var(--accent-green); margin-bottom: 0.75rem; text-align: center;",
+                            style: "color: var(--accent-brand); margin-bottom: 0.75rem; text-align: center;",
                             { t(language, "reset.title") }
                         }
                         p {
@@ -179,8 +179,8 @@ pub fn ResetPasswordPage(lang: Language) -> Element {
                             form { onsubmit: handle_submit, autocomplete: "off",
                                 div {
                                     class: "form-group",
-                                    style: "padding: 0.85rem 1rem; border-radius: 14px; border: 1px solid rgba(0, 200, 150, 0.14); background: rgba(0, 200, 150, 0.06); color: var(--text-muted);",
-                                    strong { style: "color: var(--accent-green);", { t(language, "reset.secure_link.title") } }
+                                    style: "padding: 0.85rem 1rem; border-radius: 14px; border: 1px solid rgba(0, 178, 252, 0.098); background: rgba(0, 178, 252, 0.042); color: var(--text-muted);",
+                                    strong { style: "color: var(--accent-brand);", { t(language, "reset.secure_link.title") } }
                                     " "
                                     { t(language, "reset.secure_link.body") }
                                 }

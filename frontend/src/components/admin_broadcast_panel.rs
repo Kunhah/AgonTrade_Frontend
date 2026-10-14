@@ -179,9 +179,9 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
         div {
             class: "card vault-section-card",
             id: "notifications",
-            style: "background: linear-gradient(160deg, rgba(7,16,24,0.98), rgba(16,24,34,0.95)); padding: 1.1rem; border: 1px solid rgba(45,212,191,0.14); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.18);",
+            style: "background: linear-gradient(160deg, rgba(7,16,24,0.98), rgba(16,24,34,0.95)); padding: 1.1rem; border: 1px solid rgba(0, 178, 252, 0.098); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.18);",
 
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.35rem;", { t(lang, "admin_broadcast.heading") } }
+            h3 { style: "color: var(--accent-brand); margin: 0 0 0.35rem;", { t(lang, "admin_broadcast.heading") } }
             p { style: "color: var(--text-muted); margin: 0 0 1rem; font-size: 0.9rem;",
                 { t(lang, "admin_broadcast.intro") }
             }
@@ -321,7 +321,7 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
             }
 
             if let Some(msg) = status.read().clone() {
-                div { style: "margin-top: 0.8rem; color: var(--accent-green); font-size: 0.9rem;", "{msg}" }
+                div { style: "margin-top: 0.8rem; color: var(--accent-brand); font-size: 0.9rem;", "{msg}" }
             }
             if let Some(err) = error.read().clone() {
                 div { style: "margin-top: 0.8rem; color: #ffb3bd; font-size: 0.9rem;", "{err}" }

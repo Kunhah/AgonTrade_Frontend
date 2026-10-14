@@ -350,12 +350,12 @@ pub fn OrgPanel(tier: i32, lang: Language) -> Element {
                             style: format!(
                                 "padding: 0.75rem; border: 1px solid {}; border-radius: 14px; margin-bottom: 0.55rem; background: {};",
                                 if org.org_id == *selected_org_id.read() {
-                                    "rgba(0, 182, 133, 0.35)"
+                                    "rgba(0, 178, 252, 0.245)"
                                 } else {
                                     "var(--border-color)"
                                 },
                                 if org.org_id == *selected_org_id.read() {
-                                    "rgba(0, 182, 133, 0.08)"
+                                    "rgba(0, 178, 252, 0.056)"
                                 } else {
                                     "rgba(255, 255, 255, 0.02)"
                                 }

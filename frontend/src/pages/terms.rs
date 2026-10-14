@@ -43,6 +43,15 @@ fn terms_copy(lang: Language) -> TermsCopy {
                 ],
             },
             TermsSection {
+                title: t(lang, "terms.section.age.heading"),
+                bullets: vec![
+                    t(lang, "terms.section.age.p1"),
+                    t(lang, "terms.section.age.p2"),
+                    t(lang, "terms.section.age.p3"),
+                    t(lang, "terms.section.age.p4"),
+                ],
+            },
+            TermsSection {
                 title: t(lang, "terms.section.permitted.heading"),
                 bullets: vec![
                     t(lang, "terms.section.permitted.p1"),
@@ -74,6 +83,7 @@ fn terms_copy(lang: Language) -> TermsCopy {
                     t(lang, "terms.section.payments.p2"),
                     t(lang, "terms.section.payments.p3"),
                     t(lang, "terms.section.payments.p4"),
+                    t(lang, "terms.section.payments.p5"),
                 ],
             },
             TermsSection {
@@ -111,6 +121,7 @@ fn terms_copy(lang: Language) -> TermsCopy {
                 bullets: vec![
                     t(lang, "terms.section.ip.p1"),
                     t(lang, "terms.section.ip.p2"),
+                    t(lang, "terms.section.ip.p3"),
                 ],
             },
             TermsSection {

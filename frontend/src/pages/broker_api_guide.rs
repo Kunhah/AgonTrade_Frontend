@@ -504,7 +504,7 @@ const PAGE_CSS: &str = r#"
 .bag-orb-left {
     top: 4rem;
     left: -8rem;
-    background: radial-gradient(circle, rgba(0,182,133,0.55), transparent 60%);
+    background: radial-gradient(circle, rgba(0, 178, 252, 0.55), transparent 60%);
 }
 .bag-orb-right {
     top: 16rem;
@@ -520,8 +520,8 @@ const PAGE_CSS: &str = r#"
 .bag-eyebrow {
     display: inline-block;
     padding: 0.28rem 0.7rem;
-    border: 1px solid rgba(0,182,133,0.45);
-    color: #9ef8c7;
+    border: 1px solid rgba(0, 178, 252, 0.315);
+    color: #a6e1ff;
     border-radius: 999px;
     font-size: 0.72rem;
     letter-spacing: 0.08em;
@@ -532,7 +532,7 @@ const PAGE_CSS: &str = r#"
     margin: 0.6rem 0 0.5rem;
     font-size: clamp(1.7rem, 3.4vw, 2.3rem);
     line-height: 1.2;
-    background: linear-gradient(90deg, #ffffff 0%, #9ef8c7 100%);
+    background: linear-gradient(90deg, #ffffff 0%, #a6e1ff 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -595,14 +595,14 @@ const PAGE_CSS: &str = r#"
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .bag-sidebar-item:hover {
-    background: rgba(0,182,133,0.08);
-    color: #9ef8c7;
-    border-left-color: rgba(0,182,133,0.55);
+    background: rgba(0, 178, 252, 0.056);
+    color: #a6e1ff;
+    border-left-color: rgba(0, 178, 252, 0.55);
 }
 .bag-sidebar-item-active {
-    background: rgba(0,182,133,0.14);
-    color: #9ef8c7;
-    border-left-color: #00b685;
+    background: rgba(0, 178, 252, 0.098);
+    color: #a6e1ff;
+    border-left-color: #00b2fc;
 }
 .bag-sidebar-icon {
     width: 1.4rem;
@@ -636,9 +636,9 @@ const PAGE_CSS: &str = r#"
     font-size: 0.82rem;
 }
 .bag-pill-active {
-    background: #00b685;
+    background: #00b2fc;
     color: #02110b;
-    border-color: #00b685;
+    border-color: #00b2fc;
 }
 
 .bag-section {
@@ -646,7 +646,7 @@ const PAGE_CSS: &str = r#"
     border: 1px solid rgba(148,163,184,0.18);
     border-radius: 16px;
     background:
-        linear-gradient(180deg, rgba(0,182,133,0.06) 0%, rgba(15,23,42,0.55) 60%);
+        linear-gradient(180deg, rgba(0, 178, 252, 0.042) 0%, rgba(15,23,42,0.55) 60%);
     box-shadow: 0 18px 42px rgba(0,0,0,0.18);
 }
 .bag-section-head {
@@ -663,8 +663,8 @@ const PAGE_CSS: &str = r#"
     width: 2.25rem;
     height: 2.25rem;
     border-radius: 10px;
-    background: rgba(0,182,133,0.14);
-    border: 1px solid rgba(0,182,133,0.35);
+    background: rgba(0, 178, 252, 0.098);
+    border: 1px solid rgba(0, 178, 252, 0.245);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -686,7 +686,7 @@ const PAGE_CSS: &str = r#"
     text-transform: uppercase;
     letter-spacing: 0.08em;
     font-size: 0.7rem;
-    color: #9ef8c7;
+    color: #a6e1ff;
     font-weight: 700;
     margin-right: 0.25rem;
 }
@@ -732,17 +732,17 @@ const PAGE_CSS: &str = r#"
     gap: 0.35rem;
     padding: 0.42rem 0.85rem;
     border-radius: 10px;
-    border: 1px solid rgba(0,182,133,0.35);
-    background: rgba(0,182,133,0.10);
-    color: #9ef8c7;
+    border: 1px solid rgba(0, 178, 252, 0.245);
+    background: rgba(0, 178, 252, 0.07);
+    color: #a6e1ff;
     text-decoration: none;
     font-size: 0.85rem;
     font-weight: 600;
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 .bag-docs-link:hover {
-    background: rgba(0,182,133,0.18);
-    border-color: rgba(0,182,133,0.6);
+    background: rgba(0, 178, 252, 0.126);
+    border-color: rgba(0, 178, 252, 0.6);
 }
 .bag-docs-icon {
     font-size: 0.95rem;
@@ -778,21 +778,21 @@ const PAGE_CSS: &str = r#"
     transition: border-color 0.15s ease, background 0.15s ease;
 }
 .bag-step:hover {
-    border-color: rgba(0,182,133,0.35);
-    background: rgba(0,182,133,0.05);
+    border-color: rgba(0, 178, 252, 0.245);
+    background: rgba(0, 178, 252, 0.035);
 }
 .bag-step-number {
     width: 2.2rem;
     height: 2.2rem;
     border-radius: 999px;
-    background: linear-gradient(135deg, #00b685, #5eead4);
+    background: linear-gradient(135deg, #00b2fc, #7fd3ff);
     color: #02110b;
     font-weight: 800;
     font-size: 1rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 8px 18px rgba(0,182,133,0.28);
+    box-shadow: 0 8px 18px rgba(0, 178, 252, 0.196);
 }
 .bag-step-body {
     min-width: 0;
@@ -852,7 +852,7 @@ const PAGE_CSS: &str = r#"
     line-height: 1.6;
 }
 .bag-footer-link {
-    color: #9ef8c7;
+    color: #a6e1ff;
     text-decoration: none;
 }
 .bag-footer-link:hover { text-decoration: underline; }

@@ -29,7 +29,7 @@
    ===================================================================== */
 
 :root {
-  --eq-fx-mint: 141, 227, 187;
+  --eq-fx-cyan: 141, 227, 187;
   --eq-fx-accent: 63, 207, 155;
   --eq-fx-gold: 231, 192, 120;
   /* One easing for every pointer-driven fade, so a card, a button and a
@@ -40,7 +40,7 @@
 /* =====================================================================
    1. The opening scene
    ---------------------------------------------------------------------
-   An orbital system: exchanges and pairs circling the EQ chip. The
+   An orbital system: exchanges and pairs circling the Agon coin. The
    runtime builds the rings, the links and the coins; this owns the
    staging.
 
@@ -81,7 +81,7 @@
    than fading in) and why the depth-of-field blur is applied to the
    faces at the bottom of the chain instead of to the coin. */
 .eq-scene {
-  perspective: 1150px;
+  perspective: 1600px;
   perspective-origin: 50% 50%;
   transform-style: preserve-3d;
 }
@@ -250,8 +250,8 @@
 }
 
 .eq-orbit__ring--venues {
-  border: 1px solid rgba(141, 227, 187, 0.24);
-  box-shadow: 0 0 22px rgba(141, 227, 187, 0.06), inset 0 0 22px rgba(141, 227, 187, 0.05);
+  border: 1px solid rgba(127, 211, 255, 0.24);
+  box-shadow: 0 0 22px rgba(127, 211, 255, 0.06), inset 0 0 22px rgba(127, 211, 255, 0.05);
 }
 
 .eq-orbit__ring--pairs {
@@ -269,7 +269,7 @@
   left: 50%;
   top: 50%;
   border-radius: 50%;
-  border: 1.5px solid rgba(141, 227, 187, 0.32);
+  border: 1.5px solid rgba(127, 211, 255, 0.32);
   pointer-events: none;
   opacity: 0;
   transition: opacity 1.2s var(--eq-fx-ease) 600ms;
@@ -283,17 +283,17 @@
   opacity: 1;
 }
 
-/* The core's field: pushed behind the chip so the chip sits in it. */
+/* The core's field: pushed behind the core coin so it sits in it. */
 .eq-orbit__glow {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 44%;
+  width: 34%;
   aspect-ratio: 1;
   border-radius: 50%;
   pointer-events: none;
   background: radial-gradient(closest-side,
-    rgba(95, 207, 164, 0.20), rgba(95, 207, 164, 0.07) 55%, transparent 100%);
+    rgba(0, 120, 252, 0.24), rgba(0, 178, 252, 0.07) 55%, transparent 100%);
   transform: translate3d(-50%, -50%, -80px);
   animation: eq-core-breathe 5.5s ease-in-out infinite;
 }
@@ -321,7 +321,7 @@
 }
 
 .eq-orbit__link {
-  stroke: rgba(141, 227, 187, 0.42);
+  stroke: rgba(127, 211, 255, 0.42);
   stroke-width: 1.2;
   stroke-dasharray: 2 5;
 }
@@ -333,7 +333,7 @@
 }
 
 .eq-orbit__packet {
-  fill: #c6f7e2;
+  fill: #b8ecff;
 }
 
 /* =====================================================================
@@ -359,12 +359,12 @@
   background:
     radial-gradient(
       68% 130% at var(--eq-sx, 50%) var(--eq-sy, 50%),
-      rgba(var(--eq-fx-mint), 0.125),
-      rgba(var(--eq-fx-mint), 0.038) 44%,
+      rgba(var(--eq-fx-cyan), 0.125),
+      rgba(var(--eq-fx-cyan), 0.038) 44%,
       transparent 78%
     );
   box-shadow:
-    inset 0 0 0 1px rgba(var(--eq-fx-mint), 0.20),
+    inset 0 0 0 1px rgba(var(--eq-fx-cyan), 0.20),
     inset 0 0 30px -10px rgba(var(--eq-fx-accent), 0.42);
   transition: opacity 260ms var(--eq-fx-ease);
 }
@@ -422,7 +422,7 @@
   background:
     radial-gradient(
       48% 110% at var(--eq-sx, 50%) var(--eq-sy, 50%),
-      rgba(var(--eq-fx-mint), 0.92),
+      rgba(var(--eq-fx-cyan), 0.92),
       rgba(var(--eq-fx-gold), 0.34) 46%,
       transparent 78%
     );
@@ -484,7 +484,7 @@
   background:
     linear-gradient(
       calc(180deg + var(--eq-ry, 0deg) * 12),
-      rgba(var(--eq-fx-mint), 0.10),
+      rgba(var(--eq-fx-cyan), 0.10),
       transparent 55%
     );
   transition: opacity 300ms var(--eq-fx-ease);
@@ -627,11 +627,11 @@
   position: absolute;
   top: -1.9em;
   left: 0;
-  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: "IBM Plex Mono", "IBM Plex Mono Fallback", "SFMono-Regular", Consolas, monospace;
   font-size: var(--eq-text-2xs);
   font-weight: 700;
   letter-spacing: var(--eq-tracking-label);
-  color: rgba(var(--eq-fx-mint), 0.42);
+  color: rgba(var(--eq-fx-cyan), 0.42);
 }
 
 /* A hairline running from the index into the section, borrowing the
@@ -643,7 +643,7 @@
   left: 2.6em;
   width: clamp(2rem, 6vw, 5rem);
   height: 1px;
-  background: linear-gradient(90deg, rgba(var(--eq-fx-mint), 0.34), transparent);
+  background: linear-gradient(90deg, rgba(var(--eq-fx-cyan), 0.34), transparent);
 }
 
 /* -- Hero risk console -----------------------------------------------------
@@ -732,7 +732,7 @@
 }
 
 .biz-stat:hover > .biz-stat-value {
-  color: var(--eq-accent-strong, #8de3bb);
+  color: var(--eq-accent-strong, #7fd3ff);
   text-shadow: 0 0 22px rgba(var(--eq-fx-accent), 0.35);
 }
 
@@ -746,7 +746,7 @@
 }
 
 .biz-compare-row[data-eq-spot]:hover {
-  background-color: rgba(var(--eq-fx-mint), 0.035);
+  background-color: rgba(var(--eq-fx-cyan), 0.035);
 }
 
 .biz-compare-table .biz-compare-buy {
@@ -763,7 +763,7 @@
 }
 
 .biz-compare-head .biz-compare-buy {
-  color: var(--eq-accent-strong, #8de3bb);
+  color: var(--eq-accent-strong, #7fd3ff);
 }
 
 /* -- Integration code block ------------------------------------------------
@@ -863,7 +863,7 @@
 .hero-terminal[data-eq-tilt]:hover {
   box-shadow:
     0 34px 70px -30px rgba(0, 0, 0, 0.75),
-    0 0 0 1px rgba(var(--eq-fx-mint), 0.16);
+    0 0 0 1px rgba(var(--eq-fx-cyan), 0.16);
 }
 
 .biz-hero-panel[data-eq-tilt] {
@@ -873,12 +873,12 @@
 .biz-hero-panel[data-eq-tilt]:hover {
   box-shadow:
     0 30px 64px -28px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba(var(--eq-fx-mint), 0.16);
+    0 0 0 1px rgba(var(--eq-fx-cyan), 0.16);
 }
 
 /* Trust chips light individually rather than as a row. */
 .trust-chip[data-eq-spot]::after {
-  box-shadow: inset 0 0 0 1px rgba(var(--eq-fx-mint), 0.26);
+  box-shadow: inset 0 0 0 1px rgba(var(--eq-fx-cyan), 0.26);
 }
 
 /* =====================================================================

@@ -73,7 +73,7 @@ const PAGE_CSS: &str = r#"
     }
     .evm-tab:hover { color: #fff; }
     .evm-tab-active {
-        background: linear-gradient(135deg, rgba(0,182,133,0.18), rgba(76,217,180,0.12));
+        background: linear-gradient(135deg, rgba(0, 178, 252, 0.126), rgba(51, 191, 255,0.12));
         color: #fff;
     }
     .evm-grid {
@@ -124,8 +124,8 @@ const PAGE_CSS: &str = r#"
     .evm-chip-name { font-size: 0.85rem; font-weight: 600; color: #fff; }
     .evm-chip-sym {
         font-size: 0.7rem; font-weight: 600;
-        color: #4cd9b4;
-        background: rgba(0,182,133,0.14);
+        color: #33bfff;
+        background: rgba(0, 178, 252, 0.098);
         padding: 0.1rem 0.45rem;
         border-radius: 999px;
     }
@@ -163,7 +163,7 @@ const PAGE_CSS: &str = r#"
     }
     .evm-btn {
         padding: 0.55rem 1rem;
-        background: linear-gradient(135deg, #00b685, #4cd9b4);
+        background: linear-gradient(135deg, #00b2fc, #33bfff);
         border: none; border-radius: 8px;
         color: #062018; font-weight: 700; cursor: pointer;
         font-size: 0.9rem;
@@ -178,14 +178,14 @@ const PAGE_CSS: &str = r#"
         display: inline-block;
         padding: 0.18rem 0.55rem;
         border-radius: 999px;
-        background: rgba(0,182,133,0.18);
-        color: #4cd9b4;
+        background: rgba(0, 178, 252, 0.126);
+        color: #33bfff;
         font-size: 0.72rem; font-weight: 600;
     }
     .evm-pill-warn { background: rgba(247,177,42,0.18); color: #f7b12a; }
     .evm-note { color: #93a4b8; font-size: 0.85rem; margin-top: 0.5rem; }
     .evm-error { color: #ff7676; font-size: 0.85rem; margin-top: 0.5rem; word-break: break-all; }
-    .evm-success { color: #4cd9b4; font-size: 0.85rem; margin-top: 0.5rem; word-break: break-all; }
+    .evm-success { color: #33bfff; font-size: 0.85rem; margin-top: 0.5rem; word-break: break-all; }
     .evm-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     .evm-table th, .evm-table td {
         text-align: left; padding: 0.45rem 0.5rem;
@@ -1045,7 +1045,7 @@ fn QuotePanel(lang: Language) -> Element {
                                         href: "{url}",
                                         target: "_blank",
                                         rel: "noopener noreferrer",
-                                        style: "display: inline-block; margin-top: 0.4rem; color: #4cd9b4; font-size: 0.85rem;",
+                                        style: "display: inline-block; margin-top: 0.4rem; color: #33bfff; font-size: 0.85rem;",
                                         { format!("{} ↗", t(lang, "evm.view_on_explorer")) }
                                     }
                                 }

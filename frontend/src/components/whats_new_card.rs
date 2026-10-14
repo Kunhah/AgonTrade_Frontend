@@ -81,7 +81,7 @@ pub fn WhatsNewCard(lang: Language) -> Element {
                 Link {
                     class: "nav-link",
                     to: Route::NewsRoute { lang },
-                    style: "padding: 0; font-size: 0.8rem; color: var(--accent-green);",
+                    style: "padding: 0; font-size: 0.8rem; color: var(--accent-brand);",
                     { t(lang, "whats_new.view_all") }
                 }
             }

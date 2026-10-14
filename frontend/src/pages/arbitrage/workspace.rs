@@ -1,6 +1,7 @@
 //! The selected-bot workspace shared across tabs, ported from the source
-//! dashboard: one bot is "in focus" and the Overview status, Bots workspace
-//! summary, Live Feed and History all read that bot's slice of the service
+//! dashboard: one bot is "in focus" (switched in the focus bar) and the
+//! Overview status, Bots summary, Live Feed and History all read that bot's
+//! slice of the service
 //! (`/state?profile_id=`, `/trades?profile_id=`), so a figure on one tab
 //! reconciles with the same figure on another.
 
@@ -56,22 +57,18 @@ fn profile_is_paper(p: &Value) -> bool {
     paper || !live
 }
 
-fn profile_mode_label(p: &Value) -> &'static str {
-    if profile_is_paper(p) { "Paper test · simulated fills" } else { "Live" }
-}
-
-fn profile_description(p: &Value) -> String {
+fn profile_description(lang: Language, p: &Value) -> String {
     let d = str_field(p, "description");
-    if d.is_empty() || d == "—" { "No description provided.".to_string() } else { d }
+    if d.is_empty() || d == "—" { t(lang, "arbitrage.ws.no_description").to_string() } else { d }
 }
 
 /// "`name · mode · active`" for bot pickers.
-fn picker_label(p: &Value) -> String {
+fn picker_label(lang: Language, p: &Value) -> String {
     format!(
         "{} · {} · {}",
         profile_name(p),
-        if profile_is_paper(p) { "Paper" } else { "Live" },
-        if bool_field(p, "is_active") { "active" } else { "stopped" }
+        t(lang, if profile_is_paper(p) { "arbitrage.ws.paper" } else { "arbitrage.ws.live" }),
+        t(lang, if bool_field(p, "is_active") { "arbitrage.ws.active" } else { "arbitrage.ws.stopped" })
     )
 }
 
@@ -80,18 +77,15 @@ fn age_secs(iso: &str) -> Option<f64> {
     parse_iso_ms(iso).map(|ms| ((now_ms() - ms) / 1000.0).max(0.0))
 }
 
-fn relative(iso: &str) -> String {
-    match age_secs(iso) {
+fn relative(lang: Language, iso: &str) -> String {
+    match parse_iso_ms(iso) {
         None => "—".to_string(),
-        Some(s) if s < 60.0 => format!("{}s ago", s.round() as i64),
-        Some(s) if s < 3600.0 => format!("{}m ago", (s / 60.0).round() as i64),
-        Some(s) if s < 86_400.0 => format!("{}h ago", (s / 3600.0).round() as i64),
-        Some(s) => format!("{}d ago", (s / 86_400.0).round() as i64),
+        Some(ms) => relative_ms(lang, ms),
     }
 }
 
 /// A labelled stat tile (`arb-stat`) with a tone and a caption.
-fn tile(label: &str, value: String, tone: &str, hint: &str) -> Element {
+pub(super) fn tile(label: &str, value: String, tone: &str, hint: &str) -> Element {
     let cls = format!("sv {}", if tone.is_empty() { "flat" } else { tone });
     rsx! {
         div { class: "arb-stat",
@@ -168,35 +162,146 @@ fn last_update_age_secs(state: &Value) -> Option<f64> {
     newest.map(|ms| ((now_ms() - ms) / 1000.0).max(0.0))
 }
 
-/// Bot focus picker shared by Bots, Live Feed and History.
+/// The bot in focus, pinned above every bot-scoped view (Overview, Bots, Live
+/// Feed, History): switch bots, see run state and mode, and start/stop, edit
+/// or create one without hunting for the right tab.
 #[component]
-pub(super) fn BotScopePicker(label: String, hint: String) -> Element {
+pub(super) fn FocusBar(lang: Language) -> Element {
     let mut ctx = use_context::<ArbCtx>();
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let loading = ctx.profiles.read().is_none();
     let bots = profile_list(&ctx);
-    if bots.is_empty() {
-        return rsx!();
-    }
+    let no_accounts = ctx.accounts.read().is_some() && account_list(&ctx).is_empty();
     let current = (ctx.selected)();
-    rsx! {
-        div { class: "arb-botbar",
-            div { class: "arb-field",
-                label { "{label}" }
-                select {
-                    value: "{current}",
-                    onchange: move |e| ctx.selected.set(e.value()),
-                    if current.is_empty() {
-                        option { value: "", disabled: true, "Select a saved bot" }
+    let bot = find_profile(&ctx, &current);
+
+    let mut new_bot = move || {
+        ctx.editing.set(String::new());
+        ctx.draft.set(None);
+        ctx.draft_version += 1;
+        ctx.tab.set(ArbTab::Bots);
+    };
+
+    // A user with no bot is sent straight to creating one (or to connecting
+    // an account first, which a bot needs). Once per visit, so it never
+    // fights a user who chose to look at another tab.
+    let mut redirected = use_signal(|| false);
+    let accounts_known = ctx.accounts.read().is_some();
+    let no_bots = !loading && bots.is_empty();
+    use_effect(move || {
+        if !no_bots || !accounts_known || *redirected.peek() {
+            return;
+        }
+        redirected.set(true);
+        if no_accounts {
+            ctx.tab.set(ArbTab::Accounts);
+        } else {
+            ctx.editing.set(String::new());
+            ctx.draft.set(None);
+            ctx.draft_version += 1;
+            ctx.tab.set(ArbTab::Bots);
+        }
+    });
+
+    if loading {
+        return rsx! { div { class: "arb-focusbar", span { class: "arb-sub", { t(lang, "arbitrage.ws.loading_bots") } } } };
+    }
+    if bots.is_empty() {
+        return rsx! {
+            div { class: "arb-focusbar",
+                div { class: "arb-focusbar-id",
+                    span { class: "arb-dot" }
+                    div {
+                        p { class: "arb-focusbar-k", { t(lang, "arbitrage.ws.bot_in_focus") } }
+                        p { class: "arb-focusbar-v",
+                            if no_accounts { { t(lang, "arbitrage.ws.empty_no_accounts") } } else { { t(lang, "arbitrage.ws.empty_no_bots") } }
+                        }
                     }
-                    for b in bots.iter() {
-                        {
-                            let id = str_field(b, "profile_id");
-                            let text = picker_label(b);
-                            rsx!( option { value: "{id}", selected: id == current, "{text}" } )
+                }
+                div { class: "arb-botbar-actions",
+                    if no_accounts {
+                        button { class: "arb-btn", r#type: "button", onclick: move |_| ctx.tab.set(ArbTab::Accounts), { t(lang, "arbitrage.ws.connect_account") } }
+                    } else {
+                        button { class: "arb-btn", r#type: "button", onclick: move |_| new_bot(), { t(lang, "arbitrage.ws.new_bot") } }
+                    }
+                }
+            }
+        };
+    }
+
+    let active = bot.as_ref().map(|b| bool_field(b, "is_active")).unwrap_or(false);
+    let pairs = bot.as_ref().map(|b| array_at(b, "symbols").len()).unwrap_or(0);
+    let id = current.clone();
+    let id_edit = current.clone();
+
+    rsx! {
+        div { class: "arb-focusbar",
+            div { class: "arb-focusbar-id",
+                span { class: if active { "arb-dot on" } else { "arb-dot" } }
+                div { class: "arb-field",
+                    label { r#for: "arb-focus-select", { t(lang, "arbitrage.ws.bot_in_focus") } }
+                    select {
+                        id: "arb-focus-select",
+                        value: "{current}",
+                        onchange: move |e| ctx.selected.set(e.value()),
+                        if current.is_empty() {
+                            option { value: "", disabled: true, { t(lang, "arbitrage.ws.select_bot") } }
+                        }
+                        for b in bots.iter() {
+                            {
+                                let id = str_field(b, "profile_id");
+                                let text = picker_label(lang, b);
+                                rsx!( option { value: "{id}", selected: id == current, "{text}" } )
+                            }
                         }
                     }
                 }
             }
-            p { class: "arb-sub", style: "margin: 0; font-size: 0.78rem;", "{hint}" }
+            if let Some(b) = bot.as_ref() {
+                div { class: "arb-chips arb-focusbar-chips",
+                    span { class: if active { "arb-pill" } else { "arb-pill warn" }, { t(lang, if active { "arbitrage.ws.running" } else { "arbitrage.ws.stopped_cap" }) } }
+                    span { class: "arb-chip", { t(lang, if profile_is_paper(b) { "arbitrage.ws.paper" } else { "arbitrage.ws.live" }) } }
+                    span { class: "arb-chip", { tn(lang, "arbitrage.ws.pairs_one", "arbitrage.ws.pairs_many", pairs) } }
+                }
+            }
+            div { class: "arb-botbar-actions",
+                if bot.is_some() {
+                    button {
+                        class: if active { "arb-btn ghost" } else { "arb-btn" },
+                        r#type: "button",
+                        disabled: busy(),
+                        onclick: move |_| {
+                            let body = serde_json::json!({ "is_active": !active }).to_string();
+                            let path = format!("/api/arbitrage/api/v1/profiles/{id}/activation");
+                            busy.set(true);
+                            spawn(async move {
+                                match post_json(&path, body).await {
+                                    Ok(_) => { error.set(None); ctx.profiles.restart(); }
+                                    Err(e) => error.set(Some(e)),
+                                }
+                                busy.set(false);
+                            });
+                        },
+                        if active { { t(lang, "arbitrage.bots.pause") } } else { { t(lang, "arbitrage.bots.start") } }
+                    }
+                    button {
+                        class: "arb-btn ghost",
+                        r#type: "button",
+                        onclick: move |_| {
+                            ctx.editing.set(id_edit.clone());
+                            ctx.draft.set(None);
+                            ctx.draft_version += 1;
+                            ctx.tab.set(ArbTab::Bots);
+                        },
+                        { t(lang, "arbitrage.ws.edit") }
+                    }
+                }
+                button { class: "arb-btn ghost", r#type: "button", onclick: move |_| new_bot(), { t(lang, "arbitrage.ws.new_bot") } }
+            }
+        }
+        if let Some(e) = error() {
+            div { class: "arb-note err", style: "margin: -0.6rem 0 1.2rem;", "{e}" }
         }
     }
 }
@@ -217,16 +322,15 @@ fn use_scoped_state(ctx: ArbCtx) -> Resource<Option<Value>> {
     })
 }
 
-/// Overview: workspace status for the focused bot - service health, feed
-/// freshness, fill reliability and edge - plus the suggested operating flow.
+/// Overview: a setup checklist until the first results are in, then one grid
+/// of workspace health for the focused bot - service, feed freshness, fill
+/// reliability and edge. Bot identity and actions live in the focus bar.
 #[component]
 pub(super) fn OverviewStatus(lang: Language) -> Element {
-    let _ = lang; // copy here is not translated yet; kept for parity with sibling tabs
     let mut ctx = use_context::<ArbCtx>();
     let state = use_scoped_state(ctx);
     let bots = profile_list(&ctx);
     let accounts = account_list(&ctx);
-    let selected = find_profile(&ctx, &(ctx.selected)());
 
     let state_read = state.read();
     let loaded = state_read.is_some();
@@ -235,7 +339,6 @@ pub(super) fn OverviewStatus(lang: Language) -> Element {
     drop(state_read);
 
     let active_bots = bots.iter().filter(|b| bool_field(b, "is_active")).count();
-    let pairs = selected.as_ref().map(|p| array_at(p, "symbols").len()).unwrap_or(0);
     let quotes = snapshot.as_ref().map(|v| array_at(v, "quotes")).unwrap_or_default();
     let executions = snapshot.as_ref().map(|v| array_at(v, "executions")).unwrap_or_default();
     let opportunities = snapshot
@@ -255,159 +358,124 @@ pub(super) fn OverviewStatus(lang: Language) -> Element {
     let clean_pct = pct(stats.clean, stats.attempts);
     let age = snapshot.as_ref().and_then(last_update_age_secs);
 
-    let feed_text = match age {
-        None => ("No live data".to_string(), ""),
-        Some(s) if s < 5.0 => ("Live".to_string(), "pos"),
-        Some(s) => (format!("Delayed {}s", s.round() as i64), if s < 15.0 { "warn" } else { "neg" }),
-    };
-    let next_step = if accounts.is_empty() {
-        "Add an account"
-    } else if bots.is_empty() {
-        "Create your first bot"
-    } else if selected.is_some() {
-        "Review feed or history"
-    } else {
-        "Select a bot"
-    };
-    let focus_detail = match selected.as_ref() {
-        Some(p) => format!(
-            "{} · {} · {} pair{}",
-            profile_mode_label(p),
-            if bool_field(p, "is_active") { "active" } else { "stopped" },
-            pairs,
-            if pairs == 1 { "" } else { "s" }
+    let feed = match age {
+        None => (t(lang, "arbitrage.ws.feed_none").to_string(), "", t(lang, "arbitrage.ws.feed_none_hint").to_string()),
+        Some(s) if s < 5.0 => (
+            t(lang, "arbitrage.ws.live").to_string(),
+            "pos",
+            tf(lang, "arbitrage.ws.feed_live_hint", &[("n", (s.round() as i64).to_string())]),
         ),
-        None => "Create a bot in the Bots tab after adding at least one account.".to_string(),
+        Some(s) => (
+            tf(lang, "arbitrage.ws.feed_delayed", &[("n", (s.round() as i64).to_string())]),
+            if s < 15.0 { "warn" } else { "neg" },
+            t(lang, "arbitrage.ws.feed_delayed_hint").to_string(),
+        ),
     };
+
+    // The operating sequence, ticked off from what the workspace already has.
+    let steps = [
+        (t(lang, "arbitrage.ws.step1.title"), t(lang, "arbitrage.ws.step1.body"), !accounts.is_empty(), ArbTab::Accounts),
+        (t(lang, "arbitrage.ws.step2.title"), t(lang, "arbitrage.ws.step2.body"), !bots.is_empty(), ArbTab::Bots),
+        (t(lang, "arbitrage.ws.step3.title"), t(lang, "arbitrage.ws.step3.body"), active_bots > 0 || stats.attempts > 0, ArbTab::Bots),
+        (t(lang, "arbitrage.ws.step4.title"), t(lang, "arbitrage.ws.step4.body"), stats.realized_count > 0, ArbTab::Feed),
+    ];
+    let all_done = steps.iter().all(|s| s.2);
+    let first_open = steps.iter().position(|s| !s.2);
 
     rsx! {
-        section { class: "arb-card arb-focus",
-            div { class: "arb-opp-head",
-                div {
-                    p { class: "arb-eyebrow", "Current focus" }
-                    h3 { { selected.as_ref().map(profile_name).unwrap_or_else(|| "No bot selected".to_string()) } }
-                    p { class: "arb-opp-sub", "{focus_detail}" }
-                }
-                div { class: "arb-focus-side",
-                    { tile("Feed status", feed_text.0.clone(), feed_text.1, "") }
-                    { tile("Next step", next_step.to_string(), "", "") }
-                }
-            }
-            if loaded && !service_ok {
-                div { class: "arb-note warn", "Bot service offline. The dashboard will resume once the service is reachable." }
-            }
-            div { class: "arb-chips",
-                span { class: "arb-chip", "bots: {bots.len()}" }
-                span { class: "arb-chip", "active bots: {active_bots}" }
-                span { class: "arb-chip", "selected pairs: {pairs}" }
-                span { class: "arb-chip", { format!("feed: {}", age.map(|s| format!("{}s ago", s.round() as i64)).unwrap_or_else(|| "—".into())) } }
-                if let Some(v) = snapshot.as_ref() {
-                    span { class: "arb-chip", { format!("mode: {}", str_field(v, "mode")) } }
-                }
-            }
-            BotScopePicker {
-                label: "Bot in focus".to_string(),
-                hint: "Live Feed, History and the numbers below all follow this bot.".to_string(),
-            }
+        if loaded && !service_ok {
+            div { class: "arb-note err", style: "margin-top: 0; margin-bottom: 1.4rem;", { t(lang, "arbitrage.ws.service_offline_note") } }
         }
 
-        div { class: "arb-stat-grid",
-            { tile("Bots", bots.len().to_string(), "", "") }
-            { tile("Active bots", active_bots.to_string(), "", "") }
-            { tile("Accounts", accounts.len().to_string(), "", "") }
-            {
-                match opportunities {
-                    Some(n) => tile("Opportunities", n.to_string(), "", "Detected by the selected bot"),
-                    None => tile("Selected pairs", pairs.to_string(), "", ""),
+        if !all_done {
+            h3 { class: "arb-section-h", style: "margin-top: 0;", { t(lang, "arbitrage.ws.get_started") } }
+            div { class: "arb-steps",
+                for (idx, (title, body, done, target)) in steps.into_iter().enumerate() {
+                    button {
+                        class: if done { "arb-step done" } else if Some(idx) == first_open { "arb-step current" } else { "arb-step" },
+                        r#type: "button",
+                        onclick: move |_| ctx.tab.set(target),
+                        span { class: "n", if done { { t(lang, "arbitrage.ws.step_done") } } else { { tf(lang, "arbitrage.ws.step_n", &[("n", (idx + 1).to_string())]) } } }
+                        span { class: "t", "{title}" }
+                        span { class: "d", "{body}" }
+                    }
                 }
             }
         }
 
-        h3 { class: "arb-section-h", "Workspace summary" }
-        p { class: "arb-sub", "A quick operational read of what needs attention before you move into setup or monitoring." }
+        h3 { class: "arb-section-h", style: if all_done { "margin-top: 0;" } else { "" }, { t(lang, "arbitrage.ws.health") } }
         div { class: "arb-stat-grid",
             {
                 if service_ok {
-                    tile("Service", "Online".into(), "pos", "Dashboard actions and polling are available.")
+                    tile(t(lang, "arbitrage.ws.service"), t(lang, "arbitrage.ws.online").into(), "pos", t(lang, "arbitrage.ws.online_hint"))
                 } else if loaded {
-                    tile("Service", "Offline".into(), "warn", "Bot actions will pause until the backend is reachable.")
+                    tile(t(lang, "arbitrage.ws.service"), t(lang, "arbitrage.ws.offline").into(), "warn", t(lang, "arbitrage.ws.offline_hint"))
                 } else {
-                    tile("Service", "Checking…".into(), "", "")
+                    tile(t(lang, "arbitrage.ws.service"), t(lang, "arbitrage.ws.checking").into(), "", "")
                 }
             }
-            {
-                match selected.as_ref() {
-                    Some(p) => tile(
-                        "Selected bot",
-                        profile_name(p),
-                        "",
-                        &format!("{} · {}", profile_mode_label(p), if bool_field(p, "is_active") { "active" } else { "stopped" }),
-                    ),
-                    None => tile("Selected bot", "None selected".into(), "warn", "Open Bots to pick or create one."),
-                }
-            }
+            { tile(t(lang, "arbitrage.ws.feed"), feed.0, feed.1, &feed.2) }
             {
                 tile(
-                    "Quote freshness",
-                    format!("{}/{} live", quotes.len().saturating_sub(stale), quotes.len()),
-                    if stale == 0 { "pos" } else { "warn" },
-                    &if stale == 0 { "All tracked quotes are fresh.".to_string() } else { format!("{stale} quotes are stale. Review Live Feed.") },
+                    t(lang, "arbitrage.ws.bots_running"),
+                    format!("{active_bots} / {}", bots.len()),
+                    if active_bots > 0 { "pos" } else { "" },
+                    &tn(lang, "arbitrage.ws.accounts_one", "arbitrage.ws.accounts_many", accounts.len()),
                 )
             }
             {
                 tile(
-                    "Recent executions",
-                    recent.to_string(),
-                    if recent > 0 { "pos" } else { "" },
-                    &if recent > 0 {
-                        format!("{recent} attempt{} in the last 30 s.", if recent == 1 { "" } else { "s" })
+                    t(lang, "arbitrage.ws.quote_freshness"),
+                    tf(lang, "arbitrage.ws.quotes_live", &[
+                        ("live", quotes.len().saturating_sub(stale).to_string()),
+                        ("total", quotes.len().to_string()),
+                    ]),
+                    if stale == 0 { "pos" } else { "warn" },
+                    &if quotes.is_empty() {
+                        t(lang, "arbitrage.ws.no_quotes").to_string()
+                    } else if stale == 0 {
+                        t(lang, "arbitrage.ws.quotes_fresh").to_string()
                     } else {
-                        "No execution attempts in the last 30 s.".to_string()
+                        tf(lang, "arbitrage.ws.quotes_stale", &[("n", stale.to_string())])
                     },
                 )
             }
             {
                 tile(
-                    "Clean-fill rate",
+                    t(lang, "arbitrage.ws.opportunities"),
+                    opportunities.map(|n| n.to_string()).unwrap_or_else(|| "—".into()),
+                    "",
+                    &tn(lang, "arbitrage.ws.attempts_30s_one", "arbitrage.ws.attempts_30s_many", recent),
+                )
+            }
+            {
+                tile(
+                    t(lang, "arbitrage.ws.clean_fill_rate"),
                     clean_pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into()),
                     match clean_pct { None => "", Some(p) if p >= 60.0 => "pos", Some(p) if p >= 40.0 => "", _ => "warn" },
                     &if stats.attempts > 0 {
-                        format!("{}/{} clean fills ({} hedged · {} hard).", stats.clean, stats.attempts, stats.hedged, stats.failed)
+                        tf(lang, "arbitrage.ws.clean_summary", &[
+                            ("clean", stats.clean.to_string()),
+                            ("attempts", stats.attempts.to_string()),
+                            ("hedged", stats.hedged.to_string()),
+                            ("failed", stats.failed.to_string()),
+                        ])
                     } else {
-                        "No executions recorded yet.".to_string()
+                        t(lang, "arbitrage.ws.no_executions").to_string()
                     },
                 )
             }
             {
                 tile(
-                    "Avg realized edge",
+                    t(lang, "arbitrage.ws.avg_realized_edge"),
                     format_bps_as_percent(stats.avg_realized_bps),
                     match stats.avg_realized_bps { Some(v) if v > 0.0 => "pos", Some(_) => "warn", None => "" },
                     &if stats.realized_count > 0 {
-                        format!("Across the last {} settled trade{}.", stats.realized_count, if stats.realized_count == 1 { "" } else { "s" })
+                        tn(lang, "arbitrage.ws.settled_one", "arbitrage.ws.settled_many", stats.realized_count)
                     } else {
-                        "Edge will populate once trades settle.".to_string()
+                        t(lang, "arbitrage.ws.settle_pending").to_string()
                     },
                 )
-            }
-        }
-
-        h3 { class: "arb-section-h", "Suggested flow" }
-        p { class: "arb-sub", "Use the tabs as a simple operating sequence instead of scanning the full dashboard." }
-        div { class: "arb-grid",
-            for (idx, title, body, target) in [
-                ("01", "Paper test", "Create a bot with Paper trade on (Bots tab - the strategy presets are a fast start). It uses live order books and simulated fills, so no real funds are at risk.", ArbTab::Bots),
-                ("02", "Run a sample", "Start the paper bot and let it collect a meaningful set of opportunities and fills. Stop it when the test window is complete.", ArbTab::Bots),
-                ("03", "Test results", "Use Live Feed to compare fill rate, captured edge and post-fee P&L for that bot only.", ArbTab::Feed),
-                ("04", "History", "Audit each simulated fill, near-miss and its realized outcome before moving a strategy to live trading.", ArbTab::History),
-            ] {
-                div {
-                    class: "arb-card arb-row-click",
-                    onclick: move |_| ctx.tab.set(target),
-                    p { class: "arb-eyebrow", "{idx}" }
-                    h3 { "{title}" }
-                    p { class: "arb-opp-sub", "{body}" }
-                }
             }
         }
     }
@@ -425,36 +493,15 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut confirm_delete = use_signal(|| false);
 
+    if bots.is_empty() {
+        return rsx!();
+    }
     rsx! {
-        section { class: "arb-card", style: "margin-bottom: 1.2rem;",
-            div { class: "arb-opp-head",
-                div {
-                    h3 { "Bot workspace" }
-                    p { class: "arb-opp-sub", "Switch between saved bots and inspect the selected bot's configuration. Edit loads it into the editor below; credentials stay in Accounts." }
-                }
-                button {
-                    class: "arb-btn ghost",
-                    r#type: "button",
-                    onclick: move |_| {
-                        ctx.editing.set(String::new());
-                        ctx.draft.set(None);
-                        ctx.draft_version += 1;
-                    },
-                    "+ New bot"
-                }
-            }
-            if bots.is_empty() {
-                div { class: "arb-empty", "No saved bots yet. Use a strategy preset or fill in the editor below to create one." }
-            } else {
-                BotScopePicker {
-                    label: "Selected bot".to_string(),
-                    hint: "Switch which saved bot is loaded into the workspace. Live Feed and History follow the same selection.".to_string(),
-                }
-            }
+        details { class: "arb-preset-row", style: "margin: 0 0 1.4rem;", open: true,
+            summary { { t(lang, "arbitrage.ws.saved_config") } }
             if let Some(bot) = selected.clone() {
                 {
                     let id = str_field(&bot, "profile_id");
-                    let active = bool_field(&bot, "is_active");
                     let execution = bot.get("execution").cloned().unwrap_or(Value::Null);
                     let scoring = bot.get("scoring").cloned().unwrap_or(Value::Null);
                     let symbols = array_at(&bot, "symbols");
@@ -462,30 +509,17 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                     let updated = bot
                         .get("updated_at_ms")
                         .and_then(Value::as_i64)
-                        .map(|ms| relative_ms(ms as f64))
+                        .map(|ms| relative_ms(lang, ms as f64))
                         .unwrap_or_else(|| "—".into());
-                    let id_edit = id.clone();
-                    let id_toggle = id.clone();
                     let id_delete = id.clone();
                     let dup_source = bot.clone();
                     rsx! {
                         div { class: "arb-opp-head", style: "margin-top: 1rem;",
                             div {
                                 h3 { { profile_name(&bot) } }
-                                p { class: "arb-opp-sub", { profile_description(&bot) } }
+                                p { class: "arb-opp-sub", { profile_description(lang, &bot) } }
                             }
                             div { class: "arb-botbar-actions",
-                                button {
-                                    class: "arb-btn ghost",
-                                    r#type: "button",
-                                    disabled: busy(),
-                                    onclick: move |_| {
-                                        ctx.editing.set(id_edit.clone());
-                                        ctx.draft.set(None);
-                                        ctx.draft_version += 1;
-                                    },
-                                    "Edit bot"
-                                }
                                 button {
                                     class: "arb-btn ghost",
                                     r#type: "button",
@@ -496,32 +530,14 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                                         let mut copy = dup_source.clone();
                                         if let Some(o) = copy.as_object_mut() {
                                             o.remove("profile_id");
-                                            o.insert("name".into(), Value::from(format!("{} (copy)", profile_name(&dup_source))));
+                                            o.insert("name".into(), Value::from(tf(lang, "arbitrage.ws.copy_suffix", &[("name", profile_name(&dup_source))])));
                                             o.insert("is_active".into(), Value::from(false));
                                         }
                                         ctx.editing.set(String::new());
                                         ctx.draft.set(Some(copy));
                                         ctx.draft_version += 1;
                                     },
-                                    "Duplicate bot"
-                                }
-                                button {
-                                    class: if active { "arb-btn ghost" } else { "arb-btn" },
-                                    r#type: "button",
-                                    disabled: busy(),
-                                    onclick: move |_| {
-                                        let body = serde_json::json!({ "is_active": !active }).to_string();
-                                        let path = format!("/api/arbitrage/api/v1/profiles/{id_toggle}/activation");
-                                        busy.set(true);
-                                        spawn(async move {
-                                            match post_json(&path, body).await {
-                                                Ok(_) => { error.set(None); ctx.profiles.restart(); }
-                                                Err(e) => error.set(Some(e)),
-                                            }
-                                            busy.set(false);
-                                        });
-                                    },
-                                    if active { { t(lang, "arbitrage.bots.pause") } } else { { t(lang, "arbitrage.bots.start") } }
+                                    { t(lang, "arbitrage.ws.duplicate") }
                                 }
                                 if confirm_delete() {
                                     button {
@@ -549,9 +565,9 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                                                 busy.set(false);
                                             });
                                         },
-                                        "Confirm delete"
+                                        { t(lang, "arbitrage.ws.confirm_delete") }
                                     }
-                                    button { class: "arb-btn ghost", r#type: "button", onclick: move |_| confirm_delete.set(false), "Keep" }
+                                    button { class: "arb-btn ghost", r#type: "button", onclick: move |_| confirm_delete.set(false), { t(lang, "arbitrage.ws.keep") } }
                                 } else {
                                     button {
                                         class: "arb-btn ghost",
@@ -567,33 +583,30 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                             div { class: "arb-note warn", "{e}" }
                         }
                         div { class: "arb-chips",
-                            span { class: if active { "arb-pill" } else { "arb-pill warn" }, if active { "active" } else { "stopped" } }
-                            span { class: "arb-chip", { profile_mode_label(&bot) } }
-                            span { class: "arb-chip", { format!("style: {}", str_field(&execution, "execution_style")) } }
-                            span { class: "arb-chip", { format!("concurrency: {}", str_field(&execution, "max_concurrent_executions")) } }
-                            span { class: "arb-chip", { format!("adaptive allocation: {}", if bool_field(&execution, "adaptive_allocation_enabled") { "on" } else { "off" }) } }
-                            span { class: "arb-chip", "updated: {updated}" }
+                            span { class: "arb-chip", { tf(lang, "arbitrage.ws.chip_style", &[("v", str_field(&execution, "execution_style"))]) } }
+                            span { class: "arb-chip", { tf(lang, "arbitrage.ws.chip_concurrency", &[("v", str_field(&execution, "max_concurrent_executions"))]) } }
+                            span { class: "arb-chip", { t(lang, if bool_field(&execution, "adaptive_allocation_enabled") { "arbitrage.ws.chip_adaptive_on" } else { "arbitrage.ws.chip_adaptive_off" }) } }
+                            span { class: "arb-chip", { tf(lang, "arbitrage.ws.chip_updated", &[("v", updated)]) } }
                         }
                         div { class: "arb-stat-grid",
-                            { tile("Pairs", symbols.len().to_string(), "", "") }
-                            { tile("Exchanges", exchanges.len().to_string(), "", "") }
-                            { tile("Min success rate", str_field(&scoring, "min_success_rate"), "", "") }
-                            { tile("Min expected edge", format!("{} bps", str_field(&scoring, "min_expected_edge_bps")), "", "") }
-                            { tile("Miss penalty", format!("{} bps", str_field(&scoring, "miss_penalty_bps")), "", "") }
-                            { tile("Warmup attempts", str_field(&scoring, "warmup_attempts"), "", "") }
+                            { tile(t(lang, "arbitrage.ws.pairs"), symbols.len().to_string(), "", "") }
+                            { tile(t(lang, "arbitrage.ws.exchanges"), exchanges.len().to_string(), "", "") }
+                            { tile(t(lang, "arbitrage.ws.min_success_rate"), str_field(&scoring, "min_success_rate"), "", "") }
+                            { tile(t(lang, "arbitrage.ws.min_expected_edge"), format!("{} bps", str_field(&scoring, "min_expected_edge_bps")), "", "") }
+                            { tile(t(lang, "arbitrage.ws.miss_penalty"), format!("{} bps", str_field(&scoring, "miss_penalty_bps")), "", "") }
+                            { tile(t(lang, "arbitrage.ws.warmup_attempts"), str_field(&scoring, "warmup_attempts"), "", "") }
                         }
                         details { class: "arb-preset-row",
-                            summary { "Pair rules ({symbols.len()})" }
+                            summary { { tf(lang, "arbitrage.ws.pair_rules", &[("n", symbols.len().to_string())]) } }
                             div { class: "arb-grid",
                                 for s in symbols.iter() {
                                     {
-                                        let line = format!(
-                                            "min edge {} · max age {} ms · notional ${} · slippage {} bps",
-                                            format_bps_as_percent(num_opt(s, "min_edge_bps")),
-                                            str_field(s, "max_quote_age_ms"),
-                                            str_field(s, "trade_notional_usd"),
-                                            str_field(s, "slippage_tolerance_bps"),
-                                        );
+                                        let line = tf(lang, "arbitrage.ws.pair_rule_line", &[
+                                            ("edge", format_bps_as_percent(num_opt(s, "min_edge_bps"))),
+                                            ("age", str_field(s, "max_quote_age_ms")),
+                                            ("notional", str_field(s, "trade_notional_usd")),
+                                            ("slip", str_field(s, "slippage_tolerance_bps")),
+                                        ]);
                                         rsx! {
                                             div { class: "arb-card",
                                                 h3 { { str_field(s, "symbol") } }
@@ -605,7 +618,7 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                             }
                         }
                         details { class: "arb-preset-row", open: true,
-                            summary { "Exchange connections ({exchanges.len()})" }
+                            summary { { tf(lang, "arbitrage.ws.exchange_connections", &[("n", exchanges.len().to_string())]) } }
                             div { class: "arb-grid",
                                 for ex in exchanges.iter() {
                                     {
@@ -616,12 +629,11 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                                             .map(|a| str_field(a, "label"))
                                             .filter(|l| !l.is_empty() && l != "—")
                                             .unwrap_or_else(|| ex_type.clone());
-                                        let fees = format!(
-                                            "taker {} · maker {} · poll {} ms",
-                                            format_bps_as_percent(num_opt(ex, "taker_fee_bps")),
-                                            format_bps_as_percent(num_opt(ex, "maker_fee_bps")),
-                                            str_field(ex, "poll_every_ms"),
-                                        );
+                                        let fees = tf(lang, "arbitrage.ws.fee_line", &[
+                                            ("taker", format_bps_as_percent(num_opt(ex, "taker_fee_bps"))),
+                                            ("maker", format_bps_as_percent(num_opt(ex, "maker_fee_bps"))),
+                                            ("poll", str_field(ex, "poll_every_ms")),
+                                        ]);
                                         let bound = array_at(ex, "symbols");
                                         rsx! {
                                             div { class: "arb-card",
@@ -632,7 +644,7 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                                                 p { class: "arb-opp-sub", "{fees}" }
                                                 div { class: "arb-chips",
                                                     if bound.is_empty() {
-                                                        span { class: "arb-chip", "all pairs" }
+                                                        span { class: "arb-chip", { t(lang, "arbitrage.ws.all_pairs") } }
                                                     }
                                                     for b in bound.iter() {
                                                         span { class: "arb-chip", { str_field(b, "canonical_symbol") } }
@@ -651,30 +663,29 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
     }
 }
 
-fn relative_ms(ms: f64) -> String {
+fn relative_ms(lang: Language, ms: f64) -> String {
     let s = ((now_ms() - ms) / 1000.0).max(0.0);
-    if s < 60.0 {
-        format!("{}s ago", s.round() as i64)
+    let (key, n) = if s < 60.0 {
+        ("arbitrage.ws.ago_s", s)
     } else if s < 3600.0 {
-        format!("{}m ago", (s / 60.0).round() as i64)
+        ("arbitrage.ws.ago_m", s / 60.0)
     } else if s < 86_400.0 {
-        format!("{}h ago", (s / 3600.0).round() as i64)
+        ("arbitrage.ws.ago_h", s / 3600.0)
     } else {
-        format!("{}d ago", (s / 86_400.0).round() as i64)
-    }
+        ("arbitrage.ws.ago_d", s / 86_400.0)
+    };
+    tf(lang, key, &[("n", (n.round() as i64).to_string())])
 }
 
-/// Live Feed header for the focused bot: identity, run state, freshness and
-/// the trade-outcome tiles (fill reliability kept apart from profitability).
+/// Live Feed header for the focused bot: run timing and the trade-outcome
+/// tiles, fill reliability kept apart from profitability. Identity and
+/// start/stop sit in the focus bar above.
 #[component]
 pub(super) fn FeedBotHero(lang: Language, state: Value) -> Element {
-    let _ = lang; // copy here is not translated yet; kept for parity with sibling tabs
-    let mut ctx = use_context::<ArbCtx>();
+    let ctx = use_context::<ArbCtx>();
     let Some(bot) = find_profile(&ctx, &(ctx.selected)()) else {
-        return rsx! { div { class: "arb-empty", "Pick or create a bot to see its live activity." } };
+        return rsx! { div { class: "arb-empty", { t(lang, "arbitrage.ws.pick_bot") } } };
     };
-    let mut busy = use_signal(|| false);
-    let id = str_field(&bot, "profile_id");
     let active = bool_field(&bot, "is_active");
     let executions = array_at(&state, "executions");
     let stats = exec_stats(&executions);
@@ -685,122 +696,75 @@ pub(super) fn FeedBotHero(lang: Language, state: Value) -> Element {
     let age = last_update_age_secs(&state);
     let healthy = active && age.map(|s| s < 15.0).unwrap_or(false);
     let started = str_field(&state, "started_at");
-    let id_edit = id.clone();
     let paper = profile_is_paper(&bot);
 
     rsx! {
-        section { class: "arb-card arb-focus",
-            div { class: "arb-opp-head",
-                div {
-                    h3 {
-                        span { class: if healthy { "arb-dot on" } else if active { "arb-dot warn" } else { "arb-dot" } }
-                        { profile_name(&bot) }
-                    }
-                    div { class: "arb-chips",
-                        span { class: if active { "arb-pill" } else { "arb-pill warn" }, if active { "Running" } else { "Stopped" } }
-                        span { class: "arb-chip", { profile_mode_label(&bot) } }
-                    }
-                    p { class: "arb-opp-sub", { profile_description(&bot) } }
-                }
-                div { class: "arb-botbar-actions",
-                    button {
-                        class: "arb-btn ghost",
-                        r#type: "button",
-                        onclick: move |_| {
-                            ctx.editing.set(id_edit.clone());
-                            ctx.draft.set(None);
-                            ctx.draft_version += 1;
-                            ctx.tab.set(ArbTab::Bots);
-                        },
-                        "Edit"
-                    }
-                    button {
-                        class: if active { "arb-btn ghost" } else { "arb-btn" },
-                        r#type: "button",
-                        disabled: busy(),
-                        onclick: move |_| {
-                            let body = serde_json::json!({ "is_active": !active }).to_string();
-                            let path = format!("/api/arbitrage/api/v1/profiles/{id}/activation");
-                            busy.set(true);
-                            spawn(async move {
-                                if post_json(&path, body).await.is_ok() {
-                                    ctx.profiles.restart();
-                                }
-                                busy.set(false);
-                            });
-                        },
-                        if active { "Stop bot" } else { "Start bot" }
-                    }
-                }
-            }
-            div { class: "arb-stat-grid",
-                { tile("Started", if started.is_empty() || started == "—" { "—".into() } else { relative(&started) }, "", "") }
-                {
-                    tile(
-                        "Last update",
-                        age.map(|s| format!("{}s ago{}", s.round() as i64, if healthy { "" } else { " (stale)" })).unwrap_or_else(|| "—".into()),
-                        if healthy || age.is_none() { "" } else { "warn" },
-                        "",
-                    )
-                }
-                { tile("Clean-fill rate", clean_pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into()), "", "") }
-                { tile("Avg edge / trade", format_bps_as_percent(stats.avg_realized_bps), "", "") }
-            }
-        }
-
-        h3 { class: "arb-section-h", if paper { "Paper test results" } else { "Performance" } }
+        h3 { class: "arb-section-h", style: "margin-top: 0;", { t(lang, if paper { "arbitrage.ws.paper_results" } else { "arbitrage.ws.performance" }) } }
         p { class: "arb-sub",
             {
                 if paper {
-                    "Results are isolated to this paper bot. Fills use live order-book depth and configured fees, but paper mode has synthetic inventory and does not prove that authenticated live orders, withdrawals or rate limits will behave the same.".to_string()
+                    t(lang, "arbitrage.ws.paper_disclaimer").to_string()
                 } else {
-                    format!("{} trade{} sampled from the recent execution window.", stats.attempts, if stats.attempts == 1 { "" } else { "s" })
+                    tn(lang, "arbitrage.ws.sampled_one", "arbitrage.ws.sampled_many", stats.attempts)
                 }
             }
         }
         div { class: "arb-stat-grid",
+            { tile(t(lang, "arbitrage.ws.started"), if started.is_empty() || started == "—" { "—".into() } else { relative(lang, &started) }, "", "") }
             {
                 tile(
-                    "Clean-fill rate",
+                    t(lang, "arbitrage.ws.last_update"),
+                    age.map(|s| {
+                        let ago = tf(lang, "arbitrage.ws.ago_s", &[("n", (s.round() as i64).to_string())]);
+                        if healthy { ago } else { format!("{ago}{}", t(lang, "arbitrage.ws.stale_suffix")) }
+                    })
+                    .unwrap_or_else(|| "—".into()),
+                    if healthy || age.is_none() { "" } else { "warn" },
+                    "",
+                )
+            }
+            {
+                tile(
+                    t(lang, "arbitrage.ws.clean_fill_rate"),
                     clean_pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into()),
                     match clean_pct { None => "", Some(p) if p >= 60.0 => "pos", Some(p) if p >= 40.0 => "", _ => "warn" },
                     &if stats.attempts > 0 {
-                        format!("{}/{} clean fills - recent two-leg fill reliability, not a profit win rate", stats.clean, stats.attempts)
+                        tf(lang, "arbitrage.ws.clean_fills_hint", &[("clean", stats.clean.to_string()), ("attempts", stats.attempts.to_string())])
                     } else {
-                        "Recent two-leg fill reliability, not a profit win rate".into()
+                        t(lang, "arbitrage.ws.clean_fills_hint_empty").to_string()
                     },
                 )
             }
             {
                 tile(
-                    "Profitable outcomes",
+                    t(lang, "arbitrage.ws.profitable"),
                     profit_pct.map(|p| format!("{p:.1}%")).unwrap_or_else(|| "—".into()),
                     match profit_pct { None => "", Some(p) if p >= 60.0 => "pos", Some(p) if p >= 40.0 => "", _ => "warn" },
-                    &format!("{} wins / {} losses - positive realized edge among settled rows; open holds and no-fills excluded", stats.wins, stats.losses),
+                    &tf(lang, "arbitrage.ws.profitable_hint", &[("wins", stats.wins.to_string()), ("losses", stats.losses.to_string())]),
                 )
             }
             {
                 tile(
-                    "Avg trade profit",
+                    t(lang, "arbitrage.ws.avg_trade_profit"),
                     format_bps_as_percent(stats.avg_realized_bps),
                     match stats.avg_realized_bps { Some(v) if v > 0.0 => "pos", Some(v) if v < 0.0 => "neg", _ => "" },
-                    &format!("Average edge captured per completed trade, from {} settled", stats.realized_count),
+                    &tf(lang, "arbitrage.ws.avg_trade_profit_hint", &[("n", stats.realized_count.to_string())]),
                 )
             }
             {
                 tile(
-                    "Hedged exits",
+                    t(lang, "arbitrage.ws.hedged_exits"),
                     hedge_pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into()),
                     match hedge_pct { Some(p) if p >= 50.0 => "warn", _ => "" },
-                    &format!("{}/{} trades - one leg filled, the other was hedged to cap the loss", stats.hedged, stats.attempts),
+                    &tf(lang, "arbitrage.ws.hedged_hint", &[("n", stats.hedged.to_string()), ("total", stats.attempts.to_string())]),
                 )
             }
             {
                 tile(
-                    "Failed trades",
+                    t(lang, "arbitrage.ws.failed_trades"),
                     fail_pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into()),
                     match fail_pct { Some(p) if p >= 20.0 => "neg", Some(p) if p >= 10.0 => "warn", _ => "" },
-                    &format!("{}/{} trades - neither leg filled, usually a venue rejection or stale quote", stats.failed, stats.attempts),
+                    &tf(lang, "arbitrage.ws.failed_hint", &[("n", stats.failed.to_string()), ("total", stats.attempts.to_string())]),
                 )
             }
         }
@@ -813,7 +777,7 @@ pub(super) fn FeedBotHero(lang: Language, state: Value) -> Element {
 /// Mirrors the bot's scoring, except the bot ages its evidence by a half-life
 /// while this weighs every trade in the window equally, so a route that has
 /// gone quiet reads higher here than the bot is actually sizing it.
-pub(super) fn route_allocation_panel_v2(executions: &[Value], profile: Option<&Value>) -> Element {
+pub(super) fn route_allocation_panel_v2(lang: Language, executions: &[Value], profile: Option<&Value>) -> Element {
     let enabled = profile
         .and_then(|p| p.get("execution"))
         .map(|e| bool_field(e, "adaptive_allocation_enabled"))
@@ -883,31 +847,40 @@ pub(super) fn route_allocation_panel_v2(executions: &[Value], profile: Option<&V
         .collect();
     rows.sort_by(|a, b| b.5.total_cmp(&a.5));
 
-    let range = if enabled { "0.1×–5.0× base amount" } else { "off · 1.0× base amount" };
+    let range = t(lang, if enabled { "arbitrage.ws.alloc_range_on" } else { "arbitrage.ws.alloc_range_off" });
     let explain = if enabled {
-        format!("Amount is adjusted per pair and exchange route after {warmup:.0} attempts: clean fills, retained edge and bps earned per fill decide the size. A route has to keep proving itself - confidence grows with its sample, and depth and risk caps still apply on top.")
+        tf(lang, "arbitrage.ws.alloc_explain_on", &[("n", format!("{warmup:.0}"))])
     } else {
-        "Adaptive allocation is off, so every eligible route uses the base amount. Enable it in the bot editor once you have a meaningful base-size sample.".to_string()
+        t(lang, "arbitrage.ws.alloc_explain_off").to_string()
     };
 
     rsx! {
         div { class: "arb-opp-head",
-            h3 { class: "arb-section-h", "Adaptive route allocation" }
+            h3 { class: "arb-section-h", { t(lang, "arbitrage.ws.alloc_title") } }
             span { class: "arb-pill", "{range}" }
         }
         p { class: "arb-sub", "{explain}" }
         if rows.is_empty() {
-            div { class: "arb-empty", "Waiting for completed route history. New routes start at 1.0×." }
+            div { class: "arb-empty", { t(lang, "arbitrage.ws.alloc_waiting") } }
         } else {
             div { class: "arb-grid",
                 for (label, r, warmed, capture, per_fill, multiplier) in rows.into_iter().take(6) {
                     {
                         let cls = if multiplier >= 1.0 { "arb-opp-edge pos" } else { "arb-opp-edge neg" };
                         let detail = if warmed {
-                            format!("{:.0}/{:.0} clean fills · {:.0}% edge retained · {:.1} bps a fill", r.successes, r.attempts, capture * 100.0, per_fill)
+                            tf(lang, "arbitrage.ws.alloc_detail", &[
+                                ("clean", format!("{:.0}", r.successes)),
+                                ("attempts", format!("{:.0}", r.attempts)),
+                                ("kept", format!("{:.0}", capture * 100.0)),
+                                ("bps", format!("{per_fill:.1}")),
+                            ])
                         } else {
-                            format!("{:.0}/{:.0} clean fills · warming up", r.successes, r.attempts)
+                            tf(lang, "arbitrage.ws.alloc_warming", &[
+                                ("clean", format!("{:.0}", r.successes)),
+                                ("attempts", format!("{:.0}", r.attempts)),
+                            ])
                         };
+                        let amount = tf(lang, "arbitrage.ws.alloc_amount", &[("m", format!("{multiplier:.2}"))]);
                         let width = format!("width: {:.0}%;", (multiplier / 5.0 * 100.0).clamp(2.0, 100.0));
                         rsx! {
                             div { class: "arb-card",
@@ -915,8 +888,8 @@ pub(super) fn route_allocation_panel_v2(executions: &[Value], profile: Option<&V
                                 p { class: "arb-opp-sub", "{detail}" }
                                 div { class: "arb-bar", div { class: if multiplier >= 1.0 { "fill good" } else { "fill warn" }, style: "{width}" } }
                                 div { class: "arb-kpi",
-                                    span { "Allocation" }
-                                    span { class: "{cls}", "{multiplier:.2}× amount" }
+                                    span { { t(lang, "arbitrage.ws.allocation") } }
+                                    span { class: "{cls}", "{amount}" }
                                 }
                             }
                         }
@@ -934,20 +907,20 @@ pub(super) fn NearMissPanel(lang: Language, rows: Vec<Value>) -> Element {
     let mut open = use_signal(|| None::<Value>);
     rsx! {
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.nearmiss.title") } }
-        p { class: "arb-sub", "Live sample of ticks where the bot evaluated a pair but nothing cleared the gates. Click a row for the full breakdown - handy for debugging thin stablecoin spreads." }
+        p { class: "arb-sub", { t(lang, "arbitrage.ws.nearmiss_sub") } }
         if rows.is_empty() {
             div { class: "arb-empty", { t(lang, "arbitrage.feed.nearmiss.empty") } }
         } else {
             div { class: "arb-table-wrap",
                 table { class: "arb-table",
                     thead { tr {
-                        th { "When" }
+                        th { { t(lang, "arbitrage.ws.col_when") } }
                         th { { t(lang, "arbitrage.feed.col.symbol") } }
-                        th { "Route" }
-                        th { class: "arb-num", "Gross" }
-                        th { class: "arb-num", "Net edge" }
+                        th { { t(lang, "arbitrage.ws.col_route") } }
+                        th { class: "arb-num", { t(lang, "arbitrage.ws.col_gross") } }
+                        th { class: "arb-num", { t(lang, "arbitrage.ws.col_net_edge") } }
                         th { class: "arb-num", { t(lang, "arbitrage.feed.col.shortby") } }
-                        th { "Why no trade" }
+                        th { { t(lang, "arbitrage.ws.col_why") } }
                     } }
                     tbody {
                         for m in rows.iter().cloned() {
@@ -956,7 +929,7 @@ pub(super) fn NearMissPanel(lang: Language, rows: Vec<Value>) -> Element {
                                 rsx! {
                                     tr {
                                         class: "arb-row-click",
-                                        title: "Click to see the full calculation breakdown",
+                                        title: t(lang, "arbitrage.ws.row_click"),
                                         onclick: move |_| open.set(Some(for_modal.clone())),
                                         td { { fmt_time(&str_field(&m, "detected_at")) } }
                                         td { { str_field(&m, "symbol") } }
@@ -999,29 +972,29 @@ pub(super) fn NearMissPanel(lang: Language, rows: Vec<Value>) -> Element {
                                 button { class: "arb-modal-close", onclick: move |_| open.set(None), "✕" }
                             }
                             section { class: "arb-modal-section",
-                                h4 { "Prices at that moment" }
-                                { kv("Buy price", str_field(&m, "buy_price"), "") }
-                                { kv("Sell price", str_field(&m, "sell_price"), "") }
+                                h4 { { t(lang, "arbitrage.ws.m_prices") } }
+                                { kv(t(lang, "arbitrage.ws.m_buy_price"), str_field(&m, "buy_price"), "") }
+                                { kv(t(lang, "arbitrage.ws.m_sell_price"), str_field(&m, "sell_price"), "") }
                             }
                             section { class: "arb-modal-section",
-                                h4 { "Spread & fees" }
-                                { kv("Gross spread", bps("gross_spread_bps"), "") }
-                                { kv("Buy fee", bps("buy_fee_bps"), "") }
-                                { kv("Sell fee", bps("sell_fee_bps"), "") }
-                                { kv("Total fees", format_bps_as_percent(Some(total_fees)), "") }
-                                { kv("Net edge", bps("net_edge_bps"), "") }
-                                p { class: "arb-modal-phrase", "Which execution path evaluated this, and the per-leg fees it used. A bot set to maker but showing taker fees here means the maker fee wasn't configured." }
+                                h4 { { t(lang, "arbitrage.ws.m_spread_fees") } }
+                                { kv(t(lang, "arbitrage.ws.m_gross_spread"), bps("gross_spread_bps"), "") }
+                                { kv(t(lang, "arbitrage.ws.m_buy_fee"), bps("buy_fee_bps"), "") }
+                                { kv(t(lang, "arbitrage.ws.m_sell_fee"), bps("sell_fee_bps"), "") }
+                                { kv(t(lang, "arbitrage.ws.m_total_fees"), format_bps_as_percent(Some(total_fees)), "") }
+                                { kv(t(lang, "arbitrage.ws.col_net_edge"), bps("net_edge_bps"), "") }
+                                p { class: "arb-modal-phrase", { t(lang, "arbitrage.ws.m_fees_phrase") } }
                             }
                             section { class: "arb-modal-section",
-                                h4 { "How the required edge is computed" }
-                                { kv("Min edge (your setting)", bps("min_edge_bps"), "") }
-                                { kv("Slippage cushion", bps("slippage_bps"), "") }
-                                { kv("Breakeven cushion", bps("breakeven_bps"), "") }
-                                { kv("Required edge = max(of the above)", bps("required_edge_bps"), "") }
+                                h4 { { t(lang, "arbitrage.ws.m_required_how") } }
+                                { kv(t(lang, "arbitrage.ws.m_min_edge"), bps("min_edge_bps"), "") }
+                                { kv(t(lang, "arbitrage.ws.m_slippage"), bps("slippage_bps"), "") }
+                                { kv(t(lang, "arbitrage.ws.m_breakeven"), bps("breakeven_bps"), "") }
+                                { kv(t(lang, "arbitrage.ws.m_required"), bps("required_edge_bps"), "") }
                             }
                             section { class: "arb-modal-section",
-                                h4 { "Net edge vs. required" }
-                                { kv("Short by", bps("short_by_bps"), "neg") }
+                                h4 { { t(lang, "arbitrage.ws.m_vs_required") } }
+                                { kv(t(lang, "arbitrage.ws.m_short_by"), bps("short_by_bps"), "neg") }
                                 p { class: "arb-modal-phrase", { str_field(&m, "reason") } }
                             }
                         }
@@ -1048,12 +1021,21 @@ pub(super) fn ActivityLog(lang: Language, logs: Vec<Value>, bot_name: String) ->
             }
         })
         .collect();
-    let title = if bot_name.is_empty() { "Activity log".to_string() } else { format!("Activity log — {bot_name}") };
+    let title = if bot_name.is_empty() {
+        t(lang, "arbitrage.ws.activity_log").to_string()
+    } else {
+        tf(lang, "arbitrage.ws.activity_log_for", &[("name", bot_name.clone())])
+    };
     rsx! {
         h3 { class: "arb-section-h", "{title}" }
-        p { class: "arb-sub", "Each line is an event the bot emitted (start/stop, opportunity detection, execution outcomes and errors), newest last." }
+        p { class: "arb-sub", { t(lang, "arbitrage.ws.activity_sub") } }
         div { class: "arb-filters",
-            for (value, label) in [("all", "All"), ("error", "Error"), ("warn", "Warn"), ("info", "Info")] {
+            for (value, label) in [
+                ("all", t(lang, "arbitrage.ws.lvl_all")),
+                ("error", t(lang, "arbitrage.ws.lvl_error")),
+                ("warn", t(lang, "arbitrage.ws.lvl_warn")),
+                ("info", t(lang, "arbitrage.ws.lvl_info")),
+            ] {
                 button {
                     class: if active == value { "arb-filter active" } else { "arb-filter" },
                     onclick: move |_| level.set(value.to_string()),
@@ -1084,26 +1066,26 @@ pub(super) fn ActivityLog(lang: Language, logs: Vec<Value>, bot_name: String) ->
 }
 
 /// History: arbitrage candidates the engine flagged on the focused bot's pairs.
-pub(super) fn detected_opportunities(opps: &[Value], bot_name: &str) -> Element {
+pub(super) fn detected_opportunities(lang: Language, opps: &[Value], bot_name: &str) -> Element {
     let title = if bot_name.is_empty() {
-        "Detected opportunities".to_string()
+        t(lang, "arbitrage.ws.detected").to_string()
     } else {
-        format!("Detected opportunities — {bot_name}")
+        tf(lang, "arbitrage.ws.detected_for", &[("name", bot_name.to_string())])
     };
     rsx! {
         h3 { class: "arb-section-h", "{title}" }
-        p { class: "arb-sub", "Candidates the engine flagged from the live buffer. Net edge is shown as a percentage of trade size." }
+        p { class: "arb-sub", { t(lang, "arbitrage.ws.detected_sub") } }
         div { class: "arb-table-wrap",
             table { class: "arb-table",
                 thead { tr {
-                    th { "When" }
-                    th { "Symbol" }
-                    th { "Buy → Sell" }
-                    th { class: "arb-num", "Net edge" }
+                    th { { t(lang, "arbitrage.ws.col_when") } }
+                    th { { t(lang, "arbitrage.ws.col_symbol") } }
+                    th { { t(lang, "arbitrage.ws.col_buy_sell") } }
+                    th { class: "arb-num", { t(lang, "arbitrage.ws.col_net_edge") } }
                 } }
                 tbody {
                     if opps.is_empty() {
-                        tr { td { colspan: "4", "No opportunities detected yet." } }
+                        tr { td { colspan: "4", { t(lang, "arbitrage.ws.no_detected") } } }
                     }
                     for o in opps.iter() {
                         {

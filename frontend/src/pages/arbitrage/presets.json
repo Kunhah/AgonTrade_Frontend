@@ -84,6 +84,16 @@
     "makerRepriceTicks": "2",
     "makerEdgeExitGracePolls": "2",
     "makerEdgeExitBufferBps": "0.5"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "Universo de altcoins · Maker",
+     "blurb": "Deixa uma ordem post-only na corretora mais barata para ser maker e faz o hedge da execução como taker em outra, em 120 altcoins nas 13 corretoras cujos negócios públicos alimentam o modelo de execução em paper. As execuções são avaliadas contra negócios reais, não oscilações de cotação, então espere que sejam raras: a perna parada precisa ser atravessada pelo mercado, e taxas maker fora da MEXC de 8-25 bps mais um hedge taker raramente deixam espaço em altcoins líquidas. A alocação adaptativa desloca o tamanho para as rotas que realmente pagam."
+    },
+    "es": {
+     "label": "Universo de altcoins · Maker",
+     "blurb": "Deja una orden post-only en el exchange más barato para ser maker y cubre la ejecución como taker en otro, en 120 altcoins en los 13 exchanges cuyas operaciones públicas alimentan el modelo de ejecución en paper. Las ejecuciones se juzgan contra operaciones reales, no contra parpadeos de cotización, así que espera que sean escasas: el mercado tiene que atravesar la pata en espera, y las comisiones maker fuera de MEXC de 8-25 bps más una cobertura taker rara vez dejan margen en altcoins líquidas. La asignación adaptativa desplaza el tamaño hacia las rutas que realmente pagan."
+    }
    }
   },
   {
@@ -155,6 +165,16 @@
      "XT",
      "WhiteBIT"
     ]
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "Universo de altcoins · Taker",
+     "blurb": "Cruza dois livros ao mesmo tempo com ordens IOC nas duas pernas, em 120 altcoins em todas as 20 corretoras spot - a rodada de comparação para o preset Maker. Todo gap precisa cobrir as taxas de taker das duas corretoras mais um piso de 15 bps, então isto mede com que frequência um gap real entre corretoras sobrevive a taxas e latência. A alocação adaptativa desloca o tamanho para as rotas que realmente pagam."
+    },
+    "es": {
+     "label": "Universo de altcoins · Taker",
+     "blurb": "Cruza dos libros a la vez con órdenes IOC en ambas patas, en 120 altcoins en los 20 exchanges spot - la prueba de comparación para el preset Maker. Cada gap tiene que cubrir las comisiones taker de ambos exchanges más un mínimo de 15 bps, así que mide con qué frecuencia un gap real entre exchanges sobrevive a comisiones y latencia. La asignación adaptativa desplaza el tamaño hacia las rutas que realmente pagan."
+    }
    }
   }
  ],
@@ -191,6 +211,16 @@
     "maxConcurrentExecutions": "2",
     "feeOverridesBps": {},
     "makerFeeOverridesBps": {}
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "Grid paper · Conservador",
+     "blurb": "Grid de stablecoin em paper na mesma corretora: quatro parcelas de capital, paredes L2 mais fortes de 5×, desconto mínimo de 60 bps, cinco ticks de confirmação, spread apertado e timeout de posição de um dia. Feito para estabelecer uma base de baixo risco, não para maximizar execuções."
+    },
+    "es": {
+     "label": "Grid paper · Conservador",
+     "blurb": "Grid de stablecoin en paper en el mismo exchange: cuatro tramos de capital, muros L2 más fuertes de 5×, descuento mínimo de 60 bps, cinco ticks de confirmación, spread ajustado y un tiempo máximo de posición de un día. Pensado para establecer una base de bajo riesgo, no para maximizar ejecuciones."
+    }
    }
   },
   {
@@ -225,6 +255,16 @@
     "maxConcurrentExecutions": "3",
     "feeOverridesBps": {},
     "makerFeeOverridesBps": {}
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "Grid paper · Equilibrado",
+     "blurb": "Grid só em paper com três níveis, paredes de 3×, descontos de 40–200 bps e três ticks de confirmação. Use como referência principal depois do braço conservador."
+    },
+    "es": {
+     "label": "Grid paper · Equilibrado",
+     "blurb": "Grid solo en paper con tres niveles, muros de 3×, descuentos de 40–200 bps y tres ticks de confirmación. Úsalo como referencia principal después del brazo conservador."
+    }
    }
   },
   {
@@ -259,6 +299,16 @@
     "maxConcurrentExecutions": "4",
     "feeOverridesBps": {},
     "makerFeeOverridesBps": {}
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "Grid paper · Exploratório",
+     "blurb": "Braço só em paper com muitas amostras: duas parcelas, paredes de 2×, parede com nocional menor e desconto de 25–400 bps. Deve executar com mais frequência, mas aceita mais paredes falsas e retenções adversas; compare o drawdown e o capital imobilizado com o Equilibrado."
+    },
+    "es": {
+     "label": "Grid paper · Exploratorio",
+     "blurb": "Brazo solo en paper con muchas muestras: dos tramos, muros de 2×, muro con nocional menor y descuento de 25–400 bps. Debería ejecutarse más a menudo, pero acepta más muros falsos y retenciones adversas; compara su drawdown y su capital inmovilizado con el Equilibrado."
+    }
    }
   },
   {
@@ -301,6 +351,16 @@
     "minSpreadBps": "3",
     "minExpectedEdgeBps": "2",
     "maxConcurrentExecutions": "3"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "USDC/USDT",
+     "blurb": "Maker-e-hedge canônico de stablecoin. Deixa a perna com maker 0% na MEXC (a única com maker 0% duradouro no varejo em USDC/USDT) e faz hedge como taker na Binance/OKX/Bybit. Edge mínimo de 3 bps, slippage de 1 bps, filtro de breakeven ligado."
+    },
+    "es": {
+     "label": "USDC/USDT",
+     "blurb": "Maker-y-cobertura canónico de stablecoin. Deja la pata con maker 0% en MEXC (el único con maker 0% duradero minorista en USDC/USDT) y cubre como taker en Binance/OKX/Bybit. Edge mínimo de 3 bps, slippage de 1 bps, filtro de breakeven activado."
+    }
    }
   },
   {
@@ -343,6 +403,16 @@
     "minSpreadBps": "5",
     "minExpectedEdgeBps": "4",
     "maxConcurrentExecutions": "2"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "USDC/USDT · Conservador",
+     "blurb": "A mesma configuração maker ancorada na MEXC, com piso maior de 5 bps e concorrência menor — menos execuções e mais seguras enquanto você valida o caminho primeiro no modo paper."
+    },
+    "es": {
+     "label": "USDC/USDT · Conservador",
+     "blurb": "La misma configuración maker anclada en MEXC con un mínimo más amplio de 5 bps y menos concurrencia — menos ejecuciones y más seguras mientras validas la ruta primero en modo paper."
+    }
    }
   },
   {
@@ -386,6 +456,16 @@
     "minSpreadBps": "5",
     "minExpectedEdgeBps": "4",
     "maxConcurrentExecutions": "2"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "USDC/USDT · Validação em paper",
+     "blurb": "Entrada segura: a mesma configuração maker conservadora de USDC/USDT, mas operando em paper contra o livro real (sem ordens reais). Rode esta primeiro — a simulação percorre o livro real com latência, então uma perda por edge estreito aparece aqui antes de custar dinheiro. Obs.: o paper executa a perna maker de forma otimista (ignora a posição na fila), então trate a taxa de acerto como otimista."
+    },
+    "es": {
+     "label": "USDC/USDT · Validación en paper",
+     "blurb": "Entrada segura: la misma configuración maker conservadora de USDC/USDT, pero operando en paper contra el libro real (sin órdenes reales). Ejecútalo primero — la simulación recorre el libro real con latencia, así que una pérdida por edge estrecho aparece aquí antes de costarte dinero. Nota: el paper ejecuta la pata maker de forma optimista (ignora la posición en la cola), así que toma su tasa de acierto como optimista."
+    }
    }
   },
   {
@@ -428,6 +508,16 @@
     "minSpreadBps": "5",
     "minExpectedEdgeBps": "4",
     "maxConcurrentExecutions": "2"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "USDE/USDT",
+     "blurb": "USDe da Ethena vs USDT, maker-e-hedge na MEXC (livro de ~US$ 0,9 mi/dia na MEXC), hedge taker na Bybit/OKX. ATENÇÃO: o USDe é uma stablecoin SINTÉTICA com hedge delta — não é lastreada em moeda fiduciária. O peg depende das taxas de funding e da saúde das corretoras e pode romper sob estresse. Use tamanho pequeno e limites de inventário apertados."
+    },
+    "es": {
+     "label": "USDE/USDT",
+     "blurb": "USDe de Ethena vs USDT, maker-y-cobertura en MEXC (libro de ~0,9 M$/día en MEXC), cobertura taker en Bybit/OKX. ADVERTENCIA: USDe es una stablecoin SINTÉTICA con cobertura delta — no está respaldada por moneda fiat. Su peg depende de las tasas de funding y de la salud de los exchanges y puede romperse bajo estrés. Usa tamaño pequeño y límites de inventario ajustados."
+    }
    }
   },
   {
@@ -470,6 +560,16 @@
     "minSpreadBps": "4",
     "minExpectedEdgeBps": "3",
     "maxConcurrentExecutions": "3"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "Cesta de stablecoins",
+     "blurb": "Acompanha ao mesmo tempo os dois livros líquidos de stablecoin na MEXC — USDC/USDT (profundo) e USDE/USDT (sintético, veja o aviso dele). Maker-e-hedge ancorado na MEXC. Piso de 4 bps em toda a cesta."
+    },
+    "es": {
+     "label": "Cesta de stablecoins",
+     "blurb": "Sigue a la vez los dos libros líquidos de stablecoin en MEXC — USDC/USDT (profundo) y USDE/USDT (sintético, mira su advertencia). Maker-y-cobertura anclado en MEXC. Mínimo de 4 bps en toda la cesta."
+    }
    }
   }
  ],
@@ -481,6 +581,16 @@
    "stablecoinMakerExit": true,
    "stablecoinMakerExitMaxAgeSecs": "86400",
    "stablecoinMaxLocalSpreadBps": "60"
+  },
+  "i18n": {
+   "pt-br": {
+    "label": "Reajustar para os padrões atuais",
+    "blurb": "Aplica as quatro configurações do grid que mudaram e nada mais - pares, corretoras, taxas e formato do grid ficam exatamente como estão. A entrada parada mantém o lugar na fila por uma hora em vez de cinco minutos; a saída fica à frente da parede de resistência em vez de esperar o preço de compra subir até ela, com um dia de prazo; e o grid deixa de seguir o limite de spread do topo escrito para o caminho volátil que cruza o spread, que recusava justamente os livros de spread largo em que ele mais ganha."
+   },
+   "es": {
+    "label": "Reajustar a los valores actuales",
+    "blurb": "Aplica los cuatro ajustes del grid que cambiaron y nada más - pares, exchanges, comisiones y forma del grid quedan exactamente como están. La entrada en espera mantiene su lugar en la cola una hora en vez de cinco minutos; la salida se coloca delante del muro de resistencia en vez de esperar a que el precio de compra suba hasta él, con un día de plazo; y el grid deja de regirse por el límite de spread del tope pensado para la ruta volátil que cruza el spread, que rechazaba justo los libros de spread amplio en los que más gana."
+   }
   }
  },
  "hold_exit": [
@@ -504,6 +614,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "Baseline",
+     "blurb": "Controle. Espera o breakeven (+3bps); senão vai até o stop fixo de 50bps / 1h de idade. Todas as saídas avançadas desligadas — supere este."
+    },
+    "es": {
+     "label": "Baseline",
+     "blurb": "Control. Espera el breakeven (+3bps); si no, llega al stop fijo de 50bps / 1 h de antigüedad. Todas las salidas avanzadas desactivadas — supéralo."
+    }
    }
   },
   {
@@ -526,6 +646,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "A1 · Decaimento",
+     "blurb": "Baseline + alvo que decai com o tempo: desliza o preço de saída breakeven→stop conforme a posição envelhece, para que as que não se recuperam saiam cedo com uma perda pequena e controlada."
+    },
+    "es": {
+     "label": "A1 · Decaimiento",
+     "blurb": "Baseline + objetivo que decae con el tiempo: desliza el precio de salida breakeven→stop a medida que la posición envejece, para que las que no se recuperan salgan pronto con una pérdida pequeña y controlada."
+    }
    }
   },
   {
@@ -548,6 +678,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "A2 · Stop por volatilidade",
+     "blurb": "Baseline + stop sensível à volatilidade: distância do stop por família (stable ~20, majors ~60, alts ~30) substitui os 50 fixos. Altcoins pouco líquidas cortam antes."
+    },
+    "es": {
+     "label": "A2 · Stop por volatilidad",
+     "blurb": "Baseline + stop sensible a la volatilidad: distancia del stop por familia (stable ~20, principales ~60, alts ~30) en lugar de los 50 fijos. Las altcoins poco líquidas cortan antes."
+    }
    }
   },
   {
@@ -570,6 +710,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "A3 · Arbitragem reversa",
+     "blurb": "Baseline + compensação por arbitragem reversa: sai em um edge reverso real quando a corretora que guarda a posição fica cara. Quase só ganho (nunca abaixo do stop rígido)."
+    },
+    "es": {
+     "label": "A3 · Arbitraje inverso",
+     "blurb": "Baseline + compensación por arbitraje inverso: sale con un edge inverso real cuando el exchange que guarda la posición se encarece. Casi solo ventaja (nunca por debajo del stop duro)."
+    }
    }
   },
   {
@@ -592,6 +742,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "A4 · Escada ×3",
+     "blurb": "Baseline + vende as saídas voluntárias em 3 parcelas ao longo de ticks favoráveis. Saídas forçadas por stop/idade ainda vendem todo o restante."
+    },
+    "es": {
+     "label": "A4 · Escalera ×3",
+     "blurb": "Baseline + vende las salidas voluntarias en 3 tramos a lo largo de ticks favorables. Las salidas forzadas por stop/antigüedad siguen vendiendo todo el resto."
+    }
    }
   },
   {
@@ -614,6 +774,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "A5 · Stop curto 30",
+     "blurb": "Baseline com um stop fixo mais curto de 30bps. Limita mais as perdas extremas; o risco é estopar posições que teriam se recuperado."
+    },
+    "es": {
+     "label": "A5 · Stop corto 30",
+     "blurb": "Baseline con un stop fijo más ajustado de 30bps. Limita más las pérdidas extremas; el riesgo es cerrar con stop posiciones que se habrían recuperado."
+    }
    }
   },
   {
@@ -636,6 +806,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "A6 · Paciente 4h",
+     "blurb": "Baseline com retenção máxima de 4h (14400s). Mais tempo para voltar ao breakeven; o risco é capital parado e um desvio adverso maior."
+    },
+    "es": {
+     "label": "A6 · Paciente 4 h",
+     "blurb": "Baseline con una retención máxima de 4 h (14400 s). Más tiempo para volver al breakeven; el riesgo es capital inmovilizado y una deriva adversa mayor."
+    }
    }
   },
   {
@@ -658,6 +838,16 @@
     "stablecoinMakerExit": false,
     "stablecoinMakerExitMaxAgeSecs": "900",
     "stablecoinMaxHoldSecs": "259200"
+   },
+   "i18n": {
+    "pt-br": {
+     "label": "A7 · Margem 8bps",
+     "blurb": "Baseline com margem de segurança de breakeven de 8bps. Mais lucro por saída, mas menos posições se recuperam até esse ponto, então mais delas vão até o stop."
+    },
+    "es": {
+     "label": "A7 · Margen 8bps",
+     "blurb": "Baseline con un margen de seguridad de breakeven de 8bps. Más ganancia por salida, pero menos posiciones se recuperan hasta ahí, así que más llegan al stop."
+    }
    }
   }
  ]

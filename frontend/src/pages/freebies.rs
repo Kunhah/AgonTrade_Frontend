@@ -485,7 +485,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                                 ("mail-open", "pill.5"),
                             ] {
                                 div { class: "freebies-pill",
-                                    i { class: icon }
+                                    Icon { name: icon, size: 18 }
                                     span { { freebies_text(language, key) } }
                                 }
                             }
@@ -842,7 +842,7 @@ fn guide_card(
         Link { class: "freebies-card freebies-card--guide reveal-item", to,
             div { class: "freebies-card-top",
                 div { class: "freebies-card-icon",
-                    i { class: icon }
+                    Icon { name: icon, size: 18 }
                 }
                 span { class: "freebies-card-index", "{index}" }
             }
@@ -869,7 +869,7 @@ fn vision_step(
     rsx! {
         div { class: "freebies-vision-step",
             div { class: "freebies-vision-step__icon",
-                i { class: icon }
+                Icon { name: icon, size: 18 }
             }
             div {
                 span { class: "freebies-vision-step__index", "{index}" }
@@ -893,7 +893,7 @@ fn track_step(
     rsx! {
         li { class: "freebies-track__step reveal-item",
             div { class: "freebies-track__marker",
-                i { class: icon }
+                Icon { name: icon, size: 18 }
             }
             div { class: "freebies-track__body",
                 span { class: "freebies-track__index", "{index}" }

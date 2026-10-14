@@ -37,10 +37,10 @@ pub fn MobileAppPrompt(lang: Language) -> Element {
             div {
                 style: "position: fixed; right: max(1rem, env(safe-area-inset-right)); bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem); z-index: 1090; width: min(calc(100vw - 2rem), 28rem);",
                 div {
-                    style: "width: 100%; padding: 1rem 1rem 0.95rem; border-radius: 22px; border: 1px solid rgba(0, 200, 150, 0.18); background: radial-gradient(circle at top left, rgba(45, 212, 191, 0.14), transparent 34%), linear-gradient(180deg, rgba(8, 14, 24, 0.99), rgba(7, 18, 26, 0.97)); box-shadow: 0 24px 56px rgba(0, 0, 0, 0.34);",
+                    style: "width: 100%; padding: 1rem 1rem 0.95rem; border-radius: 22px; border: 1px solid rgba(0, 178, 252, 0.126); background: radial-gradient(circle at top left, rgba(0, 178, 252, 0.098), transparent 34%), linear-gradient(180deg, rgba(8, 14, 24, 0.99), rgba(7, 18, 26, 0.97)); box-shadow: 0 24px 56px rgba(0, 0, 0, 0.34);",
                     div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem;",
                         div { style: "min-width: 0;",
-                            div { style: "display: inline-flex; align-items: center; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(45, 212, 191, 0.14); border: 1px solid rgba(45, 212, 191, 0.18); color: #d9fff5; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", { t(lang, "mobile_app.badge") } }
+                            div { style: "display: inline-flex; align-items: center; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(0, 178, 252, 0.098); border: 1px solid rgba(0, 178, 252, 0.126); color: #d9fff5; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", { t(lang, "mobile_app.badge") } }
                             p { style: "margin: 0.5rem 0 0; color: var(--text-light); line-height: 1.55;", { t(lang, "mobile_app.body") } }
                         }
                         button {

@@ -451,7 +451,7 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
 
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",
                 div {
-                    span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
+                    span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0, 178, 252, 0.315); color: #a6e1ff; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
                         { trading_presets_text(language, "eyebrow") }
                     }
                     h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", { trading_presets_text(language, "hero.title") } }
@@ -483,7 +483,7 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
                 div { style: "margin-bottom: 1rem;",
                     a {
                         href: "/beginner-guide",
-                        style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem;",
+                        style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem;",
                         { trading_presets_text(language, "quiz.cta") }
                     }
                 }
@@ -579,9 +579,9 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
 
 #[component]
 fn TabButton(label: String, active: bool, on_click: EventHandler<MouseEvent>) -> Element {
-    let bg = if active { "#00b685" } else { "transparent" };
+    let bg = if active { "#00b2fc" } else { "transparent" };
     let color = if active { "#02110b" } else { "var(--text-primary)" };
-    let border = if active { "#00b685" } else { "rgba(148,163,184,0.35)" };
+    let border = if active { "#00b2fc" } else { "rgba(148,163,184,0.35)" };
     rsx! {
         button {
             r#type: "button",
@@ -696,7 +696,7 @@ fn LeaderCard(lang: Language, leader: PublicLeader, beginner_on: bool, on_follow
     let language = lang;
     let band = leader.risk_band();
     let (risk_label, risk_color) = match band {
-        RiskBand::Low => (trading_presets_text(language, "risk.low"), "#9ef8c7"),
+        RiskBand::Low => (trading_presets_text(language, "risk.low"), "#a6e1ff"),
         RiskBand::Medium => (trading_presets_text(language, "risk.medium"), "#fde68a"),
         RiskBand::High => (trading_presets_text(language, "risk.high"), "#fca5a5"),
     };
@@ -746,7 +746,7 @@ fn LeaderCard(lang: Language, leader: PublicLeader, beginner_on: bool, on_follow
             }
             // Headline monthly return with tooltip
             div { style: "display: flex; align-items: baseline; gap: 0.45rem;",
-                span { style: "color: #9ef8c7; font-size: 1.35rem; font-weight: 700; line-height: 1;", "{return_str}" }
+                span { style: "color: #a6e1ff; font-size: 1.35rem; font-weight: 700; line-height: 1;", "{return_str}" }
                 span {
                     style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.85rem;",
                     title: trading_presets_text(language, "tooltip.return"),
@@ -988,7 +988,7 @@ fn LeaderCard(lang: Language, leader: PublicLeader, beginner_on: bool, on_follow
             }
             button {
                 r#type: "button",
-                style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.88rem;",
+                style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; font-size: 0.88rem;",
                 onclick: move |evt| on_follow.call(evt),
                 { trading_presets_text(language, "card.follow") }
             }
@@ -1020,14 +1020,14 @@ fn FollowDialog(lang: Language, handle: String, beginner_on: bool, on_close: Eve
     rsx! {
         div { style: "position: fixed; inset: 0; background: rgba(2,6,14,0.78); z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 1.5rem;",
             onclick: move |evt| close_evt.call(evt),
-            div { style: "max-width: 520px; width: 100%; background: #0b1220; border: 1px solid rgba(0,182,133,0.35); border-radius: 12px; padding: 1.5rem;",
+            div { style: "max-width: 520px; width: 100%; background: #0b1220; border: 1px solid rgba(0, 178, 252, 0.245); border-radius: 12px; padding: 1.5rem;",
                 onclick: move |evt| { evt.stop_propagation(); },
                 if confirmed_now {
-                    h2 { style: "margin: 0 0 0.5rem; color: #9ef8c7; font-size: 1.2rem;", { trading_presets_text(language, "dialog.following") } " {handle_disp}" }
+                    h2 { style: "margin: 0 0 0.5rem; color: #a6e1ff; font-size: 1.2rem;", { trading_presets_text(language, "dialog.following") } " {handle_disp}" }
                     p { style: "margin: 0 0 1rem; color: var(--text-secondary); font-size: 0.92rem; line-height: 1.55;",
                         { trading_presets_text(language, "dialog.following.body") }
                     }
-                    a { href: "/dashboard", style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; margin-right: 0.5rem;",
+                    a { href: "/dashboard", style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 600; text-decoration: none; margin-right: 0.5rem;",
                         { trading_presets_text(language, "dialog.open_dashboard") }
                     }
                     button { r#type: "button", style: "appearance: none; cursor: pointer; padding: 0.55rem 1rem; border-radius: 8px; background: transparent; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.4);",
@@ -1075,7 +1075,7 @@ fn FollowDialog(lang: Language, handle: String, beginner_on: bool, on_close: Eve
                             onclick: move |evt| on_close.call(evt),
                             { trading_presets_text(language, "dialog.cancel") }
                         }
-                        button { r#type: "button", style: "appearance: none; cursor: pointer; padding: 0.55rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; border: none;",
+                        button { r#type: "button", style: "appearance: none; cursor: pointer; padding: 0.55rem 1.1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; border: none;",
                             onclick: move |_| confirmed.set(true),
                             { trading_presets_text(language, "dialog.confirm") }
                         }

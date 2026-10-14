@@ -237,7 +237,7 @@ pub fn BacktestPage(lang: Language) -> Element {
 
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",
                 div {
-                    span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
+                    span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0, 178, 252, 0.315); color: #a6e1ff; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
                         { backtest_text(language, "hero.badge") }
                     }
                     h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", { backtest_text(language, "hero.title") } }
@@ -304,21 +304,21 @@ pub fn BacktestPage(lang: Language) -> Element {
                     }
                     button {
                         r#type: "button",
-                        style: "appearance: none; border: none; background: none; color: #9ef8c7; cursor: pointer; padding: 0; font-size: 0.85rem; text-decoration: underline;",
+                        style: "appearance: none; border: none; background: none; color: #a6e1ff; cursor: pointer; padding: 0; font-size: 0.85rem; text-decoration: underline;",
                         onclick: move |_| glossary_open.set(true),
                         { backtest_text(language, "results.glossary") }
                     }
                 }
             }
 
-            section { style: "margin-top: 2rem; padding: 1.25rem; border: 1px solid rgba(0,182,133,0.30); border-radius: 12px; background: rgba(0,182,133,0.06);",
-                h2 { style: "margin: 0 0 0.5rem; font-size: 1.1rem; color: #9ef8c7;", { backtest_text(language, "form.title") } }
+            section { style: "margin-top: 2rem; padding: 1.25rem; border: 1px solid rgba(0, 178, 252, 0.21); border-radius: 12px; background: rgba(0, 178, 252, 0.042);",
+                h2 { style: "margin: 0 0 0.5rem; font-size: 1.1rem; color: #a6e1ff;", { backtest_text(language, "form.title") } }
                 p { style: "margin: 0 0 0.85rem; color: var(--text-secondary); font-size: 0.92rem; line-height: 1.55;",
                     { backtest_text(language, "form.body") }
                 }
                 a {
                     href: "/dashboard",
-                    style: "display: inline-block; padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none;",
+                    style: "display: inline-block; padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 600; text-decoration: none;",
                     { backtest_text(language, "form.open_dashboard") }
                 }
             }
@@ -363,7 +363,7 @@ fn PresetCard(preset: BacktestPreset, beginner_on: bool, language: Language) -> 
             }
             a {
                 href: "{dashboard_link}",
-                style: "display: inline-block; text-align: center; margin-top: auto; padding: 0.55rem 0.85rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.88rem;",
+                style: "display: inline-block; text-align: center; margin-top: auto; padding: 0.55rem 0.85rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.88rem;",
                 { backtest_text(language, "preset.send") }
             }
         }

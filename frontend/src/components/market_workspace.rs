@@ -1,13 +1,15 @@
 //! The dashboard's markets workspace: one tab hosting the whole analytics
 //! surface.
 //!
-//! Five sub-panels, each its own module so this file stays a router rather than
+//! Seven sub-panels, each its own module so this file stays a router rather than
 //! growing into another twelve-thousand-line page:
 //!
 //! | Sub-tab | Panel |
 //! |---|---|
+//! | Derivatives board | `market_intelligence_panel::MarketIntelligencePanel` — the default |
 //! | Tools | `market_tools::MarketToolsPanel` — the catalogue-driven analytics surface |
 //! | Chart reader | `chart_reader_panel::ChartReaderPanel` |
+//! | Sentiment | `sentiment_panel::SentimentPanel` |
 //! | News and tone | `news_tone_panel::NewsTonePanel` |
 //! | Sizing | `market_tools::PositionSizingPanel` |
 //! | Glossary | `glossary_panel::GlossaryPanel` |
@@ -20,10 +22,14 @@ use dioxus::prelude::*;
 
 use crate::components::chart_reader_panel::ChartReaderPanel;
 use crate::components::glossary_panel::GlossaryPanel;
+use crate::components::market_intelligence_panel::MarketIntelligencePanel;
 use crate::components::market_tools::{MarketToolsPanel, PositionSizingPanel};
 use crate::components::news_tone_panel::NewsTonePanel;
+use crate::components::sentiment_panel::SentimentPanel;
 
-const SUB_TABS: [(&str, &str, &str); 5] = [
+const SUB_TABS: [(&str, &str, &str); 7] = [
+    ("board", "Derivatives board", "fa-th"),
+    ("sentiment", "Sentiment", "fa-tachometer-alt"),
     ("tools", "Market tools", "fa-chart-area"),
     ("reader", "Chart reader", "fa-camera"),
     ("news", "News and tone", "fa-newspaper"),
@@ -33,14 +39,14 @@ const SUB_TABS: [(&str, &str, &str); 5] = [
 
 #[component]
 pub fn MarketWorkspace() -> Element {
-    let mut active = use_signal(|| "tools".to_string());
+    let mut active = use_signal(|| "board".to_string());
     let current = active.read().clone();
 
     rsx! {
         div { class: "dex-research-card", style: "margin-top: 16px;",
             div { style: "color: #f8fafc; font-weight: 800; font-size: 1.02rem;", "Markets" }
             p { style: "color: rgba(148,163,184,0.66); font-size: 0.82rem; margin: 0.3rem 0 0.8rem; line-height:1.5; max-width:92ch;",
-                "Everything the platform can measure about a market that is not a bot: live derivatives and order flow, a reader for chart screenshots, headlines with a tone score whose error rate is published beside it, position sizing, and the glossary behind every label."
+                "Everything the platform can measure about a market that is not a bot: a board of recorded positioning and forced flow, live derivatives and order flow, a reader for chart screenshots, headlines with a tone score whose error rate is published beside it, position sizing, and the glossary behind every label."
             }
             div { style: "display:flex; gap:0.4rem; flex-wrap:wrap;", role: "tablist",
                 for (key, label, icon) in SUB_TABS.iter() {
@@ -61,11 +67,13 @@ pub fn MarketWorkspace() -> Element {
         }
 
         match current.as_str() {
+            "tools" => rsx! { MarketToolsPanel {} },
             "reader" => rsx! { ChartReaderPanel {} },
+            "sentiment" => rsx! { SentimentPanel {} },
             "news" => rsx! { NewsTonePanel {} },
             "sizing" => rsx! { PositionSizingPanel {} },
             "glossary" => rsx! { GlossaryPanel {} },
-            _ => rsx! { MarketToolsPanel {} },
+            _ => rsx! { MarketIntelligencePanel {} },
         }
     }
 }
@@ -77,7 +85,7 @@ mod tests {
     #[test]
     fn sub_tab_keys_are_unique_and_the_default_exists() {
         let mut keys: Vec<&str> = SUB_TABS.iter().map(|(key, _, _)| *key).collect();
-        assert!(keys.contains(&"tools"), "the default sub-tab must be in the list");
+        assert!(keys.contains(&"board"), "the default sub-tab must be in the list");
         keys.sort_unstable();
         let before = keys.len();
         keys.dedup();

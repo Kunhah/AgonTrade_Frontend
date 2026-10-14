@@ -98,6 +98,7 @@ pub fn AgentChatWidget(lang: Language) -> Element {
 
     rsx! {
         div {
+            id: "eq-chat-dock",
             style: "position: fixed; right: max(0.75rem, env(safe-area-inset-right)); bottom: max(0.75rem, env(safe-area-inset-bottom)); z-index: 1100; display: flex; flex-direction: column; align-items: flex-end; gap: 0.55rem; max-width: min(calc(100vw - 1.5rem), 22rem);",
             if is_open {
                 div {
@@ -106,7 +107,7 @@ pub fn AgentChatWidget(lang: Language) -> Element {
                         style: "display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: clamp(0.5rem, 2vw, 0.6rem) clamp(0.6rem, 2.4vw, 0.75rem); border-bottom: 1px solid rgba(148, 163, 184, 0.12);",
                         div { style: "display: flex; align-items: center; gap: 0.5rem; min-width: 0;",
                             span {
-                                style: "display: inline-flex; align-items: center; justify-content: center; width: clamp(1.45rem, 5vw, 1.6rem); height: clamp(1.45rem, 5vw, 1.6rem); border-radius: 999px; background: rgba(0, 200, 150, 0.18); color: var(--accent-green);",
+                                style: "display: inline-flex; align-items: center; justify-content: center; width: clamp(1.45rem, 5vw, 1.6rem); height: clamp(1.45rem, 5vw, 1.6rem); border-radius: 999px; background: rgba(0, 178, 252, 0.126); color: var(--accent-brand);",
                                 i { class: "fas fa-robot", style: "font-size: clamp(0.68rem, 2.3vw, 0.75rem);" }
                             }
                             span { style: "color: var(--text-light); font-weight: 700; font-size: clamp(0.82rem, 2.7vw, 0.88rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", { t(lang, "agent_widget.title") } }
@@ -130,7 +131,7 @@ pub fn AgentChatWidget(lang: Language) -> Element {
                             div {
                                 style: "display: grid; gap: 0.35rem;",
                                 div {
-                                    style: "justify-self: end; max-width: 90%; padding: clamp(0.45rem, 1.8vw, 0.5rem) clamp(0.6rem, 2.3vw, 0.7rem); border-radius: 10px; background: rgba(0, 217, 167, 0.14); border: 1px solid rgba(0, 217, 167, 0.22); color: var(--text-light); font-size: clamp(0.8rem, 2.6vw, 0.85rem); white-space: pre-wrap;",
+                                    style: "justify-self: end; max-width: 90%; padding: clamp(0.45rem, 1.8vw, 0.5rem) clamp(0.6rem, 2.3vw, 0.7rem); border-radius: 10px; background: rgba(0, 178, 252, 0.098); border: 1px solid rgba(0, 178, 252, 0.154); color: var(--text-light); font-size: clamp(0.8rem, 2.6vw, 0.85rem); white-space: pre-wrap;",
                                     "{turn.user}"
                                 }
                                 div {
@@ -173,7 +174,7 @@ pub fn AgentChatWidget(lang: Language) -> Element {
                 style: "display: inline-flex; align-items: center; gap: clamp(0.5rem, 2.2vw, 0.65rem); padding: clamp(0.72rem, 2.8vw, 0.85rem) clamp(1rem, 4vw, 1.25rem); border-radius: 999px; background: rgba(8, 15, 26, 0.92); border: 1px solid rgba(148, 163, 184, 0.22); color: var(--text-light); font-size: clamp(0.9rem, 3vw, 1rem); font-weight: 700; cursor: pointer; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.36); backdrop-filter: blur(12px);",
                 onclick: toggle,
                 span {
-                    style: "display: inline-flex; align-items: center; justify-content: center; width: clamp(1.6rem, 5.8vw, 1.85rem); height: clamp(1.6rem, 5.8vw, 1.85rem); border-radius: 999px; background: rgba(0, 200, 150, 0.22); color: var(--accent-green);",
+                    style: "display: inline-flex; align-items: center; justify-content: center; width: clamp(1.6rem, 5.8vw, 1.85rem); height: clamp(1.6rem, 5.8vw, 1.85rem); border-radius: 999px; background: rgba(0, 178, 252, 0.154); color: var(--accent-brand);",
                     i { class: "fas fa-robot", style: "font-size: clamp(0.82rem, 3vw, 0.95rem);" }
                 }
                 { if is_open { t(lang, "agent_widget.toggle.close") } else { t(lang, "agent_widget.toggle.open") } }

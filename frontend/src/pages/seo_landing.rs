@@ -1003,7 +1003,7 @@ fn research_block(lang: Language, symbol: &str, has_perps: bool, class: AssetCla
             " "
             Link {
                 to: Route::TradeHubRoute { lang },
-                style: "color: var(--accent-green-light); text-decoration: none; font-weight: 600;",
+                style: "color: var(--accent-brand-light); text-decoration: none; font-weight: 600;",
                 { sl(lang, "cta.hub") }
             }
         }
@@ -1052,7 +1052,9 @@ fn primary_ctas(lang: Language) -> Element {
         div { class: "eq-seo-cta",
             Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, { sl(lang, "cta.start") } }
             Link { class: "btn btn-outline-custom", to: Route::BrokerApiGuideRoute { lang }, { sl(lang, "cta.connect") } }
-            Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
+            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+            // Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
         }
     }
 }
@@ -1681,12 +1683,14 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
         div { class: "eq-seo-cta",
             Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
             Link { class: "btn btn-outline-custom", to: Route::BeginnerGuideRoute { lang }, { sl(lang, "cta.beginner") } }
-            Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
+            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+            // Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
         }
 
         p { class: "eq-seo-note",
             "Comparison reviewed {COMPARISON_REVIEWED} against {name}'s public documentation and pricing pages ("
-            a { href: "{data.url}", rel: "nofollow noopener", target: "_blank", style: "color: var(--accent-green-light);", "{data.url}" }
+            a { href: "{data.url}", rel: "nofollow noopener", target: "_blank", style: "color: var(--accent-brand-light);", "{data.url}" }
             "). \"Not documented\" means we could not find the capability described in their public material at that time — not that it is impossible on their platform. Features, pricing and exchange support change; confirm current details with each vendor. This is an independent comparison by EpochalQuant, not an endorsement by or affiliation with {name}. "
             { sl(lang, "disclaimer") }
         }
@@ -1727,7 +1731,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
                             td {
                                 Link {
                                     to: Route::ComparisonSeoRoute { lang, competitor: competitor.slug.to_string() },
-                                    style: "color: var(--accent-green-light); text-decoration: none;",
+                                    style: "color: var(--accent-brand-light); text-decoration: none;",
                                     "EpochalQuant vs {competitor.name}"
                                 }
                             }
@@ -1747,7 +1751,9 @@ pub fn CompareHubPage(lang: Language) -> Element {
         div { class: "eq-seo-cta",
             Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
             Link { class: "btn btn-outline-custom", to: Route::TradeHubRoute { lang }, { sl(lang, "cta.hub") } }
-            Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
+            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+            // Link { class: "btn btn-outline-custom", to: Route::PricingRoute { lang }, { sl(lang, "cta.pricing") } }
         }
 
         p { class: "eq-seo-note",

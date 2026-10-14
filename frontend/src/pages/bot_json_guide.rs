@@ -1294,8 +1294,8 @@ const PAGE_CSS: &str = r#"
 .bjg-eyebrow {
     display: inline-block;
     padding: 0.28rem 0.7rem;
-    border: 1px solid rgba(0,182,133,0.45);
-    color: #9ef8c7;
+    border: 1px solid rgba(0, 178, 252, 0.315);
+    color: #a6e1ff;
     border-radius: 999px;
     font-size: 0.72rem;
     letter-spacing: 0.08em;
@@ -1306,7 +1306,7 @@ const PAGE_CSS: &str = r#"
     margin: 0.6rem 0 0.5rem;
     font-size: clamp(1.6rem, 3.2vw, 2.15rem);
     line-height: 1.2;
-    background: linear-gradient(90deg, #ffffff 0%, #9ef8c7 100%);
+    background: linear-gradient(90deg, #ffffff 0%, #a6e1ff 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -1364,9 +1364,9 @@ const PAGE_CSS: &str = r#"
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .bjg-toc-link:hover {
-    background: rgba(0,182,133,0.08);
-    color: #9ef8c7;
-    border-left-color: #00b685;
+    background: rgba(0, 178, 252, 0.056);
+    color: #a6e1ff;
+    border-left-color: #00b2fc;
 }
 .bjg-toc-foot {
     margin-top: 0.9rem;
@@ -1406,9 +1406,9 @@ const PAGE_CSS: &str = r#"
     width: 1.85rem;
     height: 1.85rem;
     border-radius: 8px;
-    background: linear-gradient(135deg, rgba(0,182,133,0.18), rgba(0,182,133,0.06));
-    border: 1px solid rgba(0,182,133,0.35);
-    color: #9ef8c7;
+    background: linear-gradient(135deg, rgba(0, 178, 252, 0.126), rgba(0, 178, 252, 0.042));
+    border: 1px solid rgba(0, 178, 252, 0.245);
+    color: #a6e1ff;
     font-weight: 700;
     font-size: 0.85rem;
     flex-shrink: 0;
@@ -1448,7 +1448,7 @@ const PAGE_CSS: &str = r#"
     margin: 1rem 0 0.25rem;
     border: 1px solid;
 }
-.bjg-notice--info { background: rgba(0,182,133,0.08);  border-color: rgba(0,182,133,0.32);  color: #9ef8c7; }
+.bjg-notice--info { background: rgba(0, 178, 252, 0.056);  border-color: rgba(0, 178, 252, 0.224);  color: #a6e1ff; }
 .bjg-notice--warn { background: rgba(252,165,80,0.08); border-color: rgba(252,165,80,0.32); color: #fcd49a; }
 .bjg-notice--tip  { background: rgba(96,165,250,0.08); border-color: rgba(96,165,250,0.32); color: #bfdbfe; }
 .bjg-notice-icon {
@@ -1495,14 +1495,14 @@ const PAGE_CSS: &str = r#"
     cursor: pointer;
     padding: 0.25rem 0.7rem;
     border-radius: 6px;
-    background: rgba(0,182,133,0.14);
-    color: #9ef8c7;
-    border: 1px solid rgba(0,182,133,0.35);
+    background: rgba(0, 178, 252, 0.098);
+    color: #a6e1ff;
+    border: 1px solid rgba(0, 178, 252, 0.245);
     font-size: 0.74rem;
     font-weight: 600;
     transition: background 0.15s ease;
 }
-.bjg-copy-btn:hover { background: rgba(0,182,133,0.24); }
+.bjg-copy-btn:hover { background: rgba(0, 178, 252, 0.168); }
 .bjg-pre {
     margin: 0;
     padding: 1rem 1.1rem;
@@ -1539,8 +1539,8 @@ const PAGE_CSS: &str = r#"
     transition: border-color 0.15s ease, background 0.15s ease;
 }
 .bjg-field:hover {
-    border-color: rgba(0,182,133,0.35);
-    background: rgba(0,182,133,0.04);
+    border-color: rgba(0, 178, 252, 0.245);
+    background: rgba(0, 178, 252, 0.028);
 }
 .bjg-field-head {
     display: flex;
@@ -1550,7 +1550,7 @@ const PAGE_CSS: &str = r#"
     margin-bottom: 0.35rem;
 }
 .bjg-field-name {
-    color: #9ef8c7;
+    color: #a6e1ff;
     font-size: 0.9rem;
     font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
@@ -1583,7 +1583,7 @@ const PAGE_CSS: &str = r#"
     background: rgba(255,255,255,0.018);
 }
 .bjg-default-name {
-    color: #9ef8c7;
+    color: #a6e1ff;
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 0.84rem;
 }

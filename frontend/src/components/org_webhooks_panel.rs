@@ -474,7 +474,7 @@ pub fn OrgWebhooksPanel(lang: Language, org_id: String) -> Element {
             }
 
             if let Some(msg) = action_message.read().clone() {
-                div { style: "font-size: 0.85rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                div { style: "font-size: 0.85rem; color: var(--eq-cyan, #a6e1ff);", "{msg}" }
             }
             if let Some(err) = action_error.read().clone() {
                 div { class: "eq-form-error", "{err}" }

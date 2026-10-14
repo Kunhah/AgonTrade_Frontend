@@ -148,6 +148,26 @@
     return { signature: signature };
   }
 
+  // EIP-712 structured-data signing (`eth_signTypedData_v4`). `typedData`
+  // is the full {types, domain, primaryType, message} object; the wallet
+  // shows the fields to the user. Used for Hyperliquid's one-time agent
+  // approval. Wallets require domain.chainId to equal the active chain.
+  async function signTypedData(typedData) {
+    const provider = getProvider();
+    if (!provider) throw new Error("no EVM wallet found");
+    const accounts = await provider.request({ method: "eth_accounts" });
+    if (!Array.isArray(accounts) || accounts.length === 0) {
+      throw new Error("no wallet account connected — call connect() first");
+    }
+    const payload = typeof typedData === "string" ? typedData : JSON.stringify(typedData);
+    const signature = await provider.request({
+      method: "eth_signTypedData_v4",
+      params: [accounts[0], payload],
+    });
+    if (!signature) throw new Error("wallet returned no signature");
+    return { signature: signature };
+  }
+
   window.epochalEvm = {
     isAvailable: isAvailable,
     connect: connect,
@@ -155,5 +175,6 @@
     switchChain: switchChain,
     signAndSend: signAndSend,
     personalSign: personalSign,
+    signTypedData: signTypedData,
   };
 })();

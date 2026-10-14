@@ -435,6 +435,15 @@ pub async fn apply_billing_event(
                     tracing::error!("auth tier provisioning failed for {}: {}", email, err);
                     return Err(StatusCode::INTERNAL_SERVER_ERROR);
                 }
+                crate::renewal_notices::record_charge(
+                    svc.auth.pool(),
+                    &email,
+                    source,
+                    Some(&data.billing_period),
+                    Some(&data.tier_name),
+                    data.amount_total_cents,
+                )
+                .await;
                 if let Some(sync) = svc.bot_sync {
                     if let Err(err) = sync
                         .set_subscription_tier_by_email(&email, data.tier_number)
@@ -554,6 +563,15 @@ pub async fn apply_billing_event(
                 if let Err(err) = svc.auth.clear_subscription_past_due(email).await {
                     tracing::warn!("dunning: failed to clear past-due for {}: {}", email, err);
                 }
+                crate::renewal_notices::record_charge(
+                    svc.auth.pool(),
+                    email,
+                    source,
+                    None,
+                    data.tier_label.as_deref(),
+                    Some(data.amount_cents),
+                )
+                .await;
             }
 
             let mut delta = MetricsDelta::default();
@@ -614,6 +632,7 @@ pub async fn apply_billing_event(
                     tracing::error!("auth tier rollback failed for {}: {}", email, err);
                     return Err(StatusCode::INTERNAL_SERVER_ERROR);
                 }
+                crate::renewal_notices::clear(svc.auth.pool(), email).await;
                 if let Some(sync) = svc.bot_sync {
                     if let Err(err) = sync.set_subscription_tier_by_email(email, 0).await {
                         tracing::error!("bot tier rollback failed for {}: {}", email, err);

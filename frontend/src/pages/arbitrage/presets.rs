@@ -25,6 +25,18 @@ pub(super) fn preset_group(key: &str) -> Vec<Value> {
     preset_data().get(key).and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
+/// A preset's `label` or `blurb` in `lang`, from its `i18n` block; en-us (and
+/// any language without an entry) uses the top-level field.
+pub(super) fn localized(lang: Language, preset: &Value, field: &str) -> String {
+    preset
+        .get("i18n")
+        .and_then(|m| m.get(lang.as_path()))
+        .and_then(|m| m.get(field))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| str_field(preset, field))
+}
+
 /// The single grid-retune entry (`{label, blurb, fields}`).
 pub(super) fn grid_retune() -> Value {
     preset_data().get("grid_retune").cloned().unwrap_or(Value::Null)
@@ -265,15 +277,12 @@ pub(super) fn stack_preset(current: &Value, fields: &Value, accounts: &[Value]) 
 }
 
 /// Human list of venues a preset wanted but the user has no account for.
-pub(super) fn missing_note(missing: &[String]) -> Option<String> {
+pub(super) fn missing_note(lang: Language, missing: &[String]) -> Option<String> {
     if missing.is_empty() {
         return None;
     }
-    Some(format!(
-        "Connect an account on {} in Accounts to include {} - this bot runs on the venues you already have.",
-        missing.join(", "),
-        if missing.len() == 1 { "it" } else { "them" }
-    ))
+    let key = if missing.len() == 1 { "arbitrage.presets.missing_one" } else { "arbitrage.presets.missing_many" };
+    Some(tf(lang, key, &[("venues", missing.join(", "))]))
 }
 
 /// One collapsible preset row: chips that stack a preset onto the form, the
@@ -281,6 +290,7 @@ pub(super) fn missing_note(missing: &[String]) -> Option<String> {
 /// button that builds the bot from a blank form and starts it.
 #[component]
 pub(super) fn PresetRow(
+    lang: Language,
     title: String,
     help: String,
     group: String,
@@ -294,7 +304,7 @@ pub(super) fn PresetRow(
     let shown = presets
         .iter()
         .find(|p| str_field(p, "id") == active())
-        .map(|p| str_field(p, "blurb"));
+        .map(|p| localized(lang, p, "blurb"));
     rsx! {
         details { class: "arb-preset-row", open,
             summary { "{title}" }
@@ -303,7 +313,7 @@ pub(super) fn PresetRow(
                 for preset in presets.iter().cloned() {
                     {
                         let id = str_field(&preset, "id");
-                        let label = str_field(&preset, "label");
+                        let label = localized(lang, &preset, "label");
                         let id_hover = id.clone();
                         let apply = preset.clone();
                         let launch = preset.clone();
@@ -313,7 +323,7 @@ pub(super) fn PresetRow(
                                 button {
                                     class: if is_active { "arb-preset active" } else { "arb-preset" },
                                     r#type: "button",
-                                    title: "Stack onto the form",
+                                    title: t(lang, "arbitrage.presets.stack_tip"),
                                     onmouseenter: move |_| active.set(id_hover.clone()),
                                     onclick: move |_| {
                                         active.set(id.clone());
@@ -326,9 +336,9 @@ pub(super) fn PresetRow(
                                         button {
                                             class: "arb-preset run",
                                             r#type: "button",
-                                            title: "Create this bot from a blank form and start it now",
+                                            title: t(lang, "arbitrage.presets.run_tip"),
                                             onclick: move |_| cb.call(launch.clone()),
-                                            "▶ run now"
+                                            { t(lang, "arbitrage.presets.run") }
                                         }
                                     }
                                 }

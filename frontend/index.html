@@ -1,17 +1,18 @@
 <!doctype html>
 <html lang="en">
 <head>
-    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->
+    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self').
+         gtm.js fetches nothing until the visitor accepts analytics cookies. -->
     <!-- Analytics does not affect first paint or application boot. Deferring it keeps
          the parser and the WASM preload path free on fallback/dev pages. -->
-    <script defer src="/static/gtm.js?v=2026-05-12-wasm-mismatch-fix-v1"></script>
+    <script defer src="/static/gtm.js?v=2026-05-12-wasm-mismatch-fix-v1-consent"></script>
     <!-- End Google Tag Manager -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EpochalQuant Trading | Automated Crypto Trading Bots</title>
-    <meta name="description" content="Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.">
+    <title>EpochalQuant | Crypto funding and spread terminal, net of fees</title>
+    <meta name="description" content="Funding rates and price gaps across crypto exchanges, net of fees and depth, with execution from your own trade-only keys. Every strategy is tested before it trades.">
     <meta name="robots" content="index, follow">
-    <meta name="theme-color" content="#3fcf9b">
+    <meta name="theme-color" content="#00b2fc">
     <link rel="icon" type="image/svg+xml" href="/images/favicon.svg">
     <link rel="apple-touch-icon" href="/images/EpochalQuantLogoV3(logo).svg">
     <meta name="eq-turnstile-site-key" content="">
@@ -22,13 +23,13 @@
     <link rel="alternate" hreflang="x-default" href="/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="EpochalQuant Trading">
-    <meta property="og:title" content="EpochalQuant Trading | Automated Crypto Trading Bots">
-    <meta property="og:description" content="Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.">
+    <meta property="og:title" content="EpochalQuant | Crypto funding and spread terminal, net of fees">
+    <meta property="og:description" content="Funding rates and price gaps across crypto exchanges, net of fees and depth, with execution from your own trade-only keys. Every strategy is tested before it trades.">
     <meta property="og:image" content="/images/TradingUpscaled.jpeg">
     <meta property="og:locale" content="en_US">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="EpochalQuant Trading | Automated Crypto Trading Bots">
-    <meta name="twitter:description" content="Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.">
+    <meta name="twitter:title" content="EpochalQuant | Crypto funding and spread terminal, net of fees">
+    <meta name="twitter:description" content="Funding rates and price gaps across crypto exchanges, net of fees and depth, with execution from your own trade-only keys. Every strategy is tested before it trades.">
     <meta name="twitter:image" content="/images/TradingUpscaled.jpeg">
     <!-- Asset-version + module/wasm preload + Binance preconnect: kept in sync with the
          SSG template in `frontend/src/bin/ssg.rs`. The SSG-generated pages overwrite this
@@ -41,6 +42,8 @@
     <link rel="modulepreload" href="/static/bootstrap.js?v=2026-05-12-wasm-mismatch-fix-v1">
     <!-- Keep the preload's credentials mode aligned with wasm-bindgen's same-origin
          fetch; `crossorigin` prevents the browser from reusing this response. -->
+    <!-- Only the display face is preloaded: it sets the first headline. Plex swaps in. -->
+    <link rel="preload" href="/fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" as="fetch" type="application/wasm" href="/epochalquant_frontend_bg.wasm?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="preconnect" href="https://api.binance.com" crossorigin>
     <link rel="dns-prefetch" href="https://api.binance.com">
@@ -50,13 +53,13 @@
     <link rel="stylesheet" href="/css/font-awesome.min.css?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="stylesheet" href="/css/style.css?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="stylesheet" href="/css/responsive.css?v=2026-05-12-wasm-mismatch-fix-v1">
-    <link rel="stylesheet" href="/css/landing.css?v=2026-09-26-orbit-v1">
+    <link rel="stylesheet" href="/css/landing.css?v=2026-10-13-venues">
     <!-- Foundation + correction layer — see css/eq-system.css. -->
-    <link rel="stylesheet" href="/css/eq-system.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="stylesheet" href="/css/eq-system.css?v=2026-10-09-inter">
     <!-- Reactive layer. MUST stay last; inert unless /static/eq-fx.js runs. -->
-    <link rel="stylesheet" href="/css/eq-fx.css?v=2026-09-26-orbit-v1">
+    <link rel="stylesheet" href="/css/eq-fx.css?v=2026-10-13-agon-orbit">
     <!-- Motion runtime (opening scene + pointer effects). Deferred; waits for DOMContentLoaded. -->
-    <script defer src="/static/eq-fx.js?v=2026-09-26-orbit-v1"></script>
+    <script defer src="/static/eq-fx.js?v=2026-10-13-agon-orbit"></script>
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -75,9 +78,9 @@
         --eq-text: #edf7f4;
         --eq-muted: #9fb2ad;
         /* Canonical accent, matching --accent-green in landing.css. Kept in
-           sync so the mint does not visibly shift when the WASM tree replaces
+           sync so the cyan does not visibly shift when the WASM tree replaces
            this boot shell. */
-        --eq-accent: #3fcf9b;
+        --eq-accent: #00b2fc;
       }
 
       html,
@@ -97,7 +100,7 @@
         position: fixed;
         inset: 0;
         background:
-          linear-gradient(180deg, rgba(0, 182, 133, 0.14), rgba(3, 7, 18, 0) 34rem),
+          linear-gradient(180deg, rgba(0, 178, 252, 0.098), rgba(3, 7, 18, 0) 34rem),
           radial-gradient(circle at 72% 22%, rgba(48, 205, 171, 0.18), transparent 22rem),
           var(--eq-bg);
       }
@@ -216,10 +219,6 @@
     <base href="/">
 </head>
 <body>
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-    <!-- End Google Tag Manager (noscript) -->
     <noscript>This application requires JavaScript to run.</noscript>
     <div id="main" data-eq-ssr-root></div>
     <div id="eq-client-root" data-eq-client-root></div>

@@ -48,17 +48,17 @@ impl Branding {
         }
         let mut css = String::from(":root {\n");
         if let Some(accent) = accent {
-            css.push_str(&format!("  --accent-green: {accent};\n"));
+            css.push_str(&format!("  --accent-brand: {accent};\n"));
             css.push_str(&format!("  --eq-accent: {accent};\n"));
             css.push_str(&format!("  --success-color: {accent};\n"));
             if let Some((r, g, b)) = parse_hex_rgb(accent) {
                 css.push_str(&format!(
-                    "  --accent-green-glow: rgba({r}, {g}, {b}, 0.22);\n"
+                    "  --accent-brand-glow: rgba({r}, {g}, {b}, 0.22);\n"
                 ));
             }
         }
         if let Some(secondary) = secondary {
-            css.push_str(&format!("  --accent-green-light: {secondary};\n"));
+            css.push_str(&format!("  --accent-brand-light: {secondary};\n"));
         }
         css.push_str("}\n");
         Some(css)
@@ -168,21 +168,21 @@ mod tests {
     #[test]
     fn css_override_emits_accent_variants_and_glow() {
         let mut b = Branding::default();
-        b.accent_color = Some("#3fcf9b".into());
+        b.accent_color = Some("#00b2fc".into());
         let css = b.css_override().expect("accent set → some");
-        assert!(css.contains("--accent-green: #3fcf9b"));
-        assert!(css.contains("--eq-accent: #3fcf9b"));
-        assert!(css.contains("--success-color: #3fcf9b"));
-        assert!(css.contains("--accent-green-glow: rgba(63, 207, 155, 0.22)"));
+        assert!(css.contains("--accent-brand: #00b2fc"));
+        assert!(css.contains("--eq-accent: #00b2fc"));
+        assert!(css.contains("--success-color: #00b2fc"));
+        assert!(css.contains("--accent-brand-glow: rgba(0, 178, 252, 0.154)"));
     }
 
     #[test]
     fn css_override_secondary_overrides_light_variant() {
         let mut b = Branding::default();
-        b.accent_color = Some("#3fcf9b".into());
-        b.secondary_color = Some("#8de3bb".into());
+        b.accent_color = Some("#00b2fc".into());
+        b.secondary_color = Some("#7fd3ff".into());
         let css = b.css_override().expect("colors set");
-        assert!(css.contains("--accent-green-light: #8de3bb"));
+        assert!(css.contains("--accent-brand-light: #7fd3ff"));
     }
 
     #[test]
@@ -193,7 +193,7 @@ mod tests {
         let mut b = Branding::default();
         b.accent_color = Some("not-a-hex".into());
         let css = b.css_override().expect("string set → some");
-        assert!(css.contains("--accent-green: not-a-hex"));
+        assert!(css.contains("--accent-brand: not-a-hex"));
         assert!(!css.contains("rgba("), "glow should be skipped when hex is unparseable");
     }
 
@@ -201,8 +201,8 @@ mod tests {
     fn parse_hex_rgb_round_trips() {
         assert_eq!(parse_hex_rgb("#000000"), Some((0, 0, 0)));
         assert_eq!(parse_hex_rgb("#ffffff"), Some((255, 255, 255)));
-        assert_eq!(parse_hex_rgb("#3fcf9b"), Some((63, 207, 155)));
-        assert_eq!(parse_hex_rgb("3fcf9b"), None);
+        assert_eq!(parse_hex_rgb("#00b2fc"), Some((0, 178, 252)));
+        assert_eq!(parse_hex_rgb("00b2fc"), None);
         assert_eq!(parse_hex_rgb("#3fcf9"), None);
         assert_eq!(parse_hex_rgb("#zzzzzz"), None);
     }

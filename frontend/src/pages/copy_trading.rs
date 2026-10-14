@@ -207,7 +207,7 @@ pub fn CopyTradingPage(lang: Language) -> Element {
         div { style: "max-width: 1200px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
             // Hero
             div { style: "margin-bottom: 1.5rem;",
-                span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
+                span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0, 178, 252, 0.315); color: #a6e1ff; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
                     { t(language, "copy_trading.hero.eyebrow") }
                 }
                 h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", { t(language, "copy_trading.hero.title") } }
@@ -294,9 +294,9 @@ pub fn CopyTradingPage(lang: Language) -> Element {
 
 #[component]
 fn FilterButton(label: String, active: bool, on_click: EventHandler<MouseEvent>) -> Element {
-    let bg = if active { "#00b685" } else { "transparent" };
+    let bg = if active { "#00b2fc" } else { "transparent" };
     let color = if active { "#02110b" } else { "var(--text-primary)" };
-    let border = if active { "#00b685" } else { "rgba(148,163,184,0.35)" };
+    let border = if active { "#00b2fc" } else { "rgba(148,163,184,0.35)" };
     rsx! {
         button {
             r#type: "button",
@@ -334,7 +334,7 @@ fn LeaderCard(lang: Language, leader: Leader, on_copy: EventHandler<MouseEvent>)
                     }
                 }
                 div { style: "display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-end; flex-shrink: 0;",
-                    span { style: "font-size: 0.68rem; padding: 0.16rem 0.5rem; border-radius: 999px; border: 1px solid rgba(0,182,133,0.4); color: #9ef8c7;",
+                    span { style: "font-size: 0.68rem; padding: 0.16rem 0.5rem; border-radius: 999px; border: 1px solid rgba(0, 178, 252, 0.28); color: #a6e1ff;",
                         "{exchange_label}"
                     }
                     if !leader.instrument_type.is_empty() {
@@ -365,7 +365,7 @@ fn LeaderCard(lang: Language, leader: Leader, on_copy: EventHandler<MouseEvent>)
             }
             button {
                 r#type: "button",
-                style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.88rem;",
+                style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; font-size: 0.88rem;",
                 onclick: move |evt| on_copy.call(evt),
                 { t(lang, "copy_trading.leader.copy") }
             }
@@ -413,7 +413,7 @@ fn CopyDialog(
     rsx! {
         div { style: "position: fixed; inset: 0; background: rgba(2,6,14,0.78); z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 1.5rem;",
             onclick: move |evt| close_evt.call(evt),
-            div { style: "max-width: 540px; width: 100%; max-height: 90vh; overflow-y: auto; background: #0b1220; border: 1px solid rgba(0,182,133,0.35); border-radius: 12px; padding: 1.5rem;",
+            div { style: "max-width: 540px; width: 100%; max-height: 90vh; overflow-y: auto; background: #0b1220; border: 1px solid rgba(0, 178, 252, 0.245); border-radius: 12px; padding: 1.5rem;",
                 onclick: move |evt| { evt.stop_propagation(); },
                 h2 { style: "margin: 0 0 0.25rem; font-size: 1.2rem;", { t(lang, "copy_trading.leader.copy") } ": {leader_name}" }
                 p { style: "margin: 0 0 1rem; color: var(--text-muted); font-size: 0.86rem;",
@@ -535,7 +535,7 @@ fn CopyDialog(
                     button {
                         r#type: "button",
                         disabled: *submitting.read(),
-                        style: "appearance: none; cursor: pointer; padding: 0.55rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; border: none;",
+                        style: "appearance: none; cursor: pointer; padding: 0.55rem 1.1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; border: none;",
                         onclick: {
                             to_owned![
                                 copy_mode,
@@ -639,7 +639,7 @@ fn SubscriptionRow(lang: Language, sub: CopySubscription, refresh_subs: Signal<u
     let (mode_label, mode_color) = if sub.simulation_mode {
         ("SIM", "#fde68a")
     } else {
-        ("LIVE", "#9ef8c7")
+        ("LIVE", "#a6e1ff")
     };
     let alloc_str = if sub.copy_mode == "proportional" {
         format!("x{:.4}", sub.allocation)
@@ -652,7 +652,7 @@ fn SubscriptionRow(lang: Language, sub: CopySubscription, refresh_subs: Signal<u
             div { style: "display: flex; flex-direction: column; gap: 0.25rem; min-width: 0;",
                 div { style: "display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;",
                     span { style: "color: var(--text-primary); font-weight: 700; font-size: 0.95rem;", "{sub.leader_name}" }
-                    span { style: "font-size: 0.66rem; padding: 0.14rem 0.5rem; border-radius: 999px; border: 1px solid rgba(0,182,133,0.4); color: #9ef8c7;", "{sub.exchange.to_uppercase()}" }
+                    span { style: "font-size: 0.66rem; padding: 0.14rem 0.5rem; border-radius: 999px; border: 1px solid rgba(0, 178, 252, 0.28); color: #a6e1ff;", "{sub.exchange.to_uppercase()}" }
                     span { style: "font-size: 0.66rem; padding: 0.14rem 0.5rem; border-radius: 999px; border: 1px solid {mode_color}; color: {mode_color};", "{mode_label}" }
                 }
                 div { style: "color: rgba(148,163,184,0.78); font-size: 0.78rem;",

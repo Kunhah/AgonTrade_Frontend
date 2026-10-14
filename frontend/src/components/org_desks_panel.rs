@@ -673,7 +673,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                 div { class: "eq-form-error", style: "font-size: 0.85rem;", "{err}" }
             }
             if let Some(msg) = action_message.read().clone() {
-                div { style: "font-size: 0.85rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                div { style: "font-size: 0.85rem; color: var(--eq-cyan, #a6e1ff);", "{msg}" }
             }
             if let Some(err) = action_error.read().clone() {
                 div { class: "eq-form-error", "{err}" }
@@ -1093,7 +1093,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                                 { t(language, "desks.risk.save") }
                                                             }
                                                             if let Some(msg) = message.clone() {
-                                                                span { style: "font-size: 0.78rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                                                                span { style: "font-size: 0.78rem; color: var(--eq-cyan, #a6e1ff);", "{msg}" }
                                                             }
                                                         }
                                                         if let Some(err) = error.clone() {

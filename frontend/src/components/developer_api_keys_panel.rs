@@ -165,11 +165,13 @@ pub fn DeveloperApiKeysPanel(lang: Language, paid: bool) -> Element {
                 div { class: "eq-panel eq-panel--accent eq-panel--tight",
                     style: "padding: 0.85rem 1rem; margin: 0.6rem 0 0.4rem; display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; justify-content: space-between;",
                     span { style: "font-size: 0.9rem;", { t(language, "dev_api_keys.paid_only") } }
-                    Link {
-                        class: "btn btn-primary-custom",
-                        to: crate::app::Route::PricingRoute { lang: language },
-                        { t(language, "dev_api_keys.upgrade") }
-                    }
+                    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                    // Link {
+                        // class: "btn btn-primary-custom",
+                        // to: crate::app::Route::PricingRoute { lang: language },
+                        // { t(language, "dev_api_keys.upgrade") }
+                    // }
                 }
             }
 
@@ -343,7 +345,7 @@ async fn revoke_key(key_id: &str) -> Result<(), String> {
 }
 
 /// MCP server name for the connect command: the brand, lowercased and dashed
-/// ("epochalquant", "axiom-finance"). Matches the backend's `mcp::server_slug`;
+/// ("epochalquant", "agon-trade"). Matches the backend's `mcp::server_slug`;
 /// the brand is written as the exact word so the rebrand script renames it.
 fn mcp_server_name() -> String {
     "EpochalQuant".to_lowercase().replace(' ', "-")

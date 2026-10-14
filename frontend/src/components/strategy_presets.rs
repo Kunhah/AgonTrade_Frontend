@@ -157,7 +157,7 @@ fn StrategyPresetCard(
     #[props(default)] on_use: Option<EventHandler<String>>,
 ) -> Element {
     let use_href = format!("/dashboard?strategy={}", tpl.id);
-    let card_btn_style = "margin-top: auto; align-self: flex-start; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem; border: none; cursor: pointer;";
+    let card_btn_style = "margin-top: auto; align-self: flex-start; padding: 0.55rem 1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem; border: none; cursor: pointer;";
     // "Engine revalidated <date> · <verdict>" line, when a stored run exists.
     let revalidated_line = tpl.last_validated.as_ref().map(|lv| {
         let date = lv
@@ -172,7 +172,7 @@ fn StrategyPresetCard(
     rsx! {
         div {
             style: "display: flex; flex-direction: column; gap: 0.6rem; padding: 1.1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.45);",
-            span { style: "align-self: flex-start; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(0,182,133,0.12); border: 1px solid rgba(0,182,133,0.4); color: #9ef8c7;",
+            span { style: "align-self: flex-start; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(0, 178, 252, 0.084); border: 1px solid rgba(0, 178, 252, 0.28); color: #a6e1ff;",
                 { format!("{} {}", t(lang, "strategy_preset.best_for_label"), tpl.category) } }
             div { style: "display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.5rem;",
                 h3 { style: "margin: 0; font-size: 1.08rem; color: var(--text-primary);", "{tpl.name}" }

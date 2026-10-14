@@ -1,8 +1,13 @@
+// PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+// frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+// This whole file is excluded from the build: its `mod` declaration is commented out.
+
 use dioxus::prelude::*;
 use dioxus_router::Link;
 
 use crate::app::Route;
 use crate::components::business_contact::BusinessContactLink;
+use crate::components::subscription_terms::SubscriptionTerms;
 use crate::data::pricing_data::{feature_matrix, pricing_tiers};
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, pricing_seo};
@@ -75,7 +80,7 @@ pub fn PricingPage(lang: Language) -> Element {
                             ),
                             if tier.featured {
                                 span {
-                                    style: "position: absolute; top: 1rem; right: 1rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #052e22; background: var(--accent-green);",
+                                    style: "position: absolute; top: 1rem; right: 1rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #052e22; background: var(--accent-brand);",
                                     { t(language, "pricing.featured") }
                                 }
                             }
@@ -85,7 +90,7 @@ pub fn PricingPage(lang: Language) -> Element {
                             ul { style: "list-style: none; padding: 0; margin: 0.4rem 0 0; display: flex; flex-direction: column; gap: 0.5rem;",
                                 for bullet_key in tier.bullet_keys {
                                     li { style: "display: flex; gap: 0.5rem; align-items: flex-start; color: var(--text-muted); font-size: 0.88rem; line-height: 1.45;",
-                                        i { class: "fa fa-check", style: "color: var(--accent-green); margin-top: 0.2rem;" }
+                                        i { class: "fa fa-check", style: "color: var(--accent-brand); margin-top: 0.2rem;" }
                                         span { { t(language, bullet_key) } }
                                     }
                                 }
@@ -103,6 +108,15 @@ pub fn PricingPage(lang: Language) -> Element {
                                     style: "margin-top: auto;",
                                     to: Route::RegisterRoute { lang: language },
                                     { t(language, "pricing.cta.start") }
+                                }
+                                if tier.id != "free" {
+                                    // Price, period and renewal rule beside the button.
+                                    SubscriptionTerms {
+                                        lang: language,
+                                        price: t(language, tier.price_key).to_string(),
+                                        billing_period: "monthly".to_string(),
+                                        payment_method: "card".to_string(),
+                                    }
                                 }
                             }
                         }
@@ -144,7 +158,7 @@ pub fn PricingPage(lang: Language) -> Element {
                                             for v in row.values.iter() {
                                                 td { style: format!(
                                                         "text-align: center; padding: 0.6rem 0.9rem; white-space: nowrap; {}",
-                                                        if *v == "✓" { "color: var(--accent-green); font-weight: 700;" }
+                                                        if *v == "✓" { "color: var(--accent-brand); font-weight: 700;" }
                                                         else if *v == "—" { "color: rgba(148,163,184,0.5);" }
                                                         else { "color: var(--text-light);" }
                                                     ),

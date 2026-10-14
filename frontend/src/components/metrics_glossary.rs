@@ -32,10 +32,10 @@ pub fn MetricsGlossaryModal(lang: Language, open: Signal<bool>) -> Element {
             style: "position: fixed; inset: 0; background: rgba(2,6,14,0.78); z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 1.5rem;",
             onclick: move |_| open.set(false),
             div {
-                style: "max-width: 720px; width: 100%; max-height: 86vh; overflow-y: auto; background: #0b1220; border: 1px solid rgba(0,182,133,0.35); border-radius: 12px; padding: 1.5rem;",
+                style: "max-width: 720px; width: 100%; max-height: 86vh; overflow-y: auto; background: #0b1220; border: 1px solid rgba(0, 178, 252, 0.245); border-radius: 12px; padding: 1.5rem;",
                 onclick: move |evt| { evt.stop_propagation(); },
                 div { style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;",
-                    h2 { style: "margin: 0; color: #9ef8c7; font-size: 1.25rem;", { t(lang, "metrics_glossary.title") } }
+                    h2 { style: "margin: 0; color: #a6e1ff; font-size: 1.25rem;", { t(lang, "metrics_glossary.title") } }
                     button {
                         r#type: "button",
                         style: "appearance: none; border: 1px solid rgba(148,163,184,0.4); background: transparent; color: var(--text-primary); padding: 0.35rem 0.75rem; border-radius: 8px; cursor: pointer;",
@@ -72,7 +72,7 @@ pub fn GlossaryButton(lang: Language, open: Signal<bool>) -> Element {
     rsx! {
         button {
             r#type: "button",
-            style: "appearance: none; border: 1px solid rgba(0,182,133,0.45); background: rgba(0,182,133,0.10); color: #9ef8c7; padding: 0.45rem 0.85rem; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.85rem;",
+            style: "appearance: none; border: 1px solid rgba(0, 178, 252, 0.315); background: rgba(0, 178, 252, 0.07); color: #a6e1ff; padding: 0.45rem 0.85rem; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.85rem;",
             onclick: move |_| {
                 let cur = *open.read();
                 open.set(!cur);

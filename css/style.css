@@ -1057,7 +1057,7 @@ a:focus {
 .legal-bg-orb-left {
   top: 120px;
   left: -110px;
-  background: radial-gradient(circle at 35% 35%, rgba(0, 200, 150, 0.2), rgba(0, 200, 150, 0) 72%);
+  background: radial-gradient(circle at 35% 35%, rgba(0, 178, 252, 0.14), rgba(0, 178, 252, 0) 72%);
 }
 
 .legal-bg-orb-right {
@@ -1080,9 +1080,9 @@ a:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  color: var(--accent-green-light);
-  background: rgba(0, 182, 133, 0.12);
-  border: 1px solid rgba(0, 182, 133, 0.3);
+  color: var(--accent-brand-light);
+  background: rgba(0, 178, 252, 0.084);
+  border: 1px solid rgba(0, 178, 252, 0.21);
   padding: 0.35rem 0.8rem;
   border-radius: 999px;
   font-weight: 700;
@@ -1137,7 +1137,7 @@ a:focus {
 .legal-meta-link {
   display: inline-block;
   margin-top: 0.35rem;
-  color: var(--accent-green-light);
+  color: var(--accent-brand-light);
   text-decoration: none;
   font-weight: 600;
 }
@@ -1197,7 +1197,7 @@ a:focus {
 }
 
 .legal-toc-index {
-  color: var(--accent-green-light);
+  color: var(--accent-brand-light);
   font-weight: 700;
 }
 
@@ -1224,9 +1224,9 @@ a:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 200, 150, 0.16);
-  border: 1px solid rgba(0, 200, 150, 0.28);
-  color: var(--accent-green-light);
+  background: rgba(0, 178, 252, 0.112);
+  border: 1px solid rgba(0, 178, 252, 0.196);
+  color: var(--accent-brand-light);
   font-size: 0.78rem;
   font-weight: 700;
 }

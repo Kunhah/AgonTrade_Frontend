@@ -5,6 +5,7 @@ use crate::components::risk_disclosure::{
 // The risk-limit field set is owned by the risk-management panel; the bot form
 // renders the exact same component so a limit configured at creation time and
 // one edited later in the dashboard can never drift apart.
+use crate::components::hyperliquid_connect::HyperliquidConnect;
 use crate::components::risk_management_panel::{RiskFieldsSections, RiskForm};
 #[cfg(target_arch = "wasm32")]
 use crate::components::risk_management_panel::build_body as build_risk_body;
@@ -36,7 +37,7 @@ const BOT_FORM_CSS: &str = r#"
     /* ── Page header (title + subtitle) ───────────────────────────────── */
     .bot-form-heading {
         margin: 0;
-        font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+        font-family: "Inter Tight", "Inter Tight Fallback", "Inter", "Inter Fallback", sans-serif;
         font-size: 1.65rem;
         font-weight: 700;
         letter-spacing: -0.02em;
@@ -49,8 +50,8 @@ const BOT_FORM_CSS: &str = r#"
         margin-bottom: 0.55rem;
         padding: 0.18rem 0.55rem;
         border-radius: 999px;
-        background: rgba(63, 207, 155, 0.12);
-        color: var(--accent-green);
+        background: rgba(0, 178, 252, 0.084);
+        color: var(--accent-brand);
         font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
         font-size: 0.68rem;
         font-weight: 700;
@@ -78,10 +79,10 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-stage--basics {
         padding: 1.25rem 1.25rem 1.4rem;
         border-radius: 22px;
-        border: 1px solid rgba(63, 207, 155, 0.18);
+        border: 1px solid rgba(0, 178, 252, 0.126);
         background:
             linear-gradient(180deg, rgba(8, 18, 28, 0.45), rgba(4, 9, 14, 0.35)),
-            radial-gradient(circle at 0% 0%, rgba(63, 207, 155, 0.07), transparent 55%);
+            radial-gradient(circle at 0% 0%, rgba(0, 178, 252, 0.049), transparent 55%);
     }
 
     .bot-form-stage--advanced {
@@ -109,7 +110,7 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-stage--basics .bot-form-stage__label {
-        border-bottom-color: rgba(63, 207, 155, 0.22);
+        border-bottom-color: rgba(0, 178, 252, 0.154);
     }
 
     .bot-form-stage__kicker {
@@ -124,8 +125,8 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-stage--basics .bot-form-stage__kicker {
-        background: rgba(63, 207, 155, 0.18);
-        color: var(--accent-green);
+        background: rgba(0, 178, 252, 0.126);
+        color: var(--accent-brand);
     }
 
     .bot-form-stage--advanced .bot-form-stage__kicker {
@@ -134,7 +135,7 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-stage__title {
-        font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+        font-family: "Inter Tight", "Inter Tight Fallback", "Inter", "Inter Fallback", sans-serif;
         font-size: 1.04rem;
         font-weight: 700;
         letter-spacing: -0.01em;
@@ -180,7 +181,7 @@ const BOT_FORM_CSS: &str = r#"
         bottom: 1.4rem;
         width: 3px;
         border-radius: 0 3px 3px 0;
-        background: linear-gradient(180deg, var(--accent-green) 0%, transparent 95%);
+        background: linear-gradient(180deg, var(--accent-brand) 0%, transparent 95%);
         opacity: 0.55;
     }
 
@@ -189,10 +190,10 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-section--accent {
-        border-color: rgba(63, 207, 155, 0.28);
+        border-color: rgba(0, 178, 252, 0.196);
         background:
             linear-gradient(180deg, rgba(8, 18, 28, 0.65), rgba(4, 9, 14, 0.6)),
-            radial-gradient(circle at 92% 0%, rgba(63, 207, 155, 0.16), transparent 60%);
+            radial-gradient(circle at 92% 0%, rgba(0, 178, 252, 0.112), transparent 60%);
     }
 
     .bot-form-section--accent::before {
@@ -209,7 +210,7 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-section--collapsible[open]::before {
-        background: linear-gradient(180deg, var(--accent-green) 0%, transparent 95%);
+        background: linear-gradient(180deg, var(--accent-brand) 0%, transparent 95%);
         opacity: 0.55;
     }
 
@@ -229,8 +230,8 @@ const BOT_FORM_CSS: &str = r#"
         width: 1.95rem;
         height: 1.95rem;
         border-radius: 999px;
-        background: rgba(63, 207, 155, 0.12);
-        color: var(--accent-green);
+        background: rgba(0, 178, 252, 0.084);
+        color: var(--accent-brand);
         font-family: "IBM Plex Mono", monospace;
         font-size: 0.78rem;
         font-weight: 700;
@@ -244,7 +245,7 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-section__title {
-        font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+        font-family: "Inter Tight", "Inter Tight Fallback", "Inter", "Inter Fallback", sans-serif;
         font-size: 1.08rem;
         font-weight: 700;
         letter-spacing: -0.01em;
@@ -263,7 +264,7 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-field-label {
         display: block;
         margin-bottom: 0.45rem;
-        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-family: "Inter", "Inter Fallback", sans-serif;
         font-size: 0.84rem;
         font-weight: 600;
         letter-spacing: 0;
@@ -279,13 +280,13 @@ const BOT_FORM_CSS: &str = r#"
         border: 1px solid rgba(255, 255, 255, 0.08);
         color: var(--text-light);
         border-radius: 11px;
-        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-family: "Inter", "Inter Fallback", sans-serif;
         font-size: 0.94rem;
         transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
     }
 
     .bot-form-field:hover {
-        border-color: rgba(141, 227, 187, 0.22);
+        border-color: rgba(127, 211, 255, 0.22);
     }
 
     .bot-form-field:focus,
@@ -293,7 +294,7 @@ const BOT_FORM_CSS: &str = r#"
         outline: none;
         border-color: rgba(74, 222, 128, 0.6);
         background: rgba(6, 14, 22, 0.92);
-        box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.14);
+        box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.098);
     }
 
     .bot-form-field::placeholder {
@@ -346,15 +347,15 @@ const BOT_FORM_CSS: &str = r#"
 
     .bot-form-chip:hover {
         transform: translateY(-1px);
-        border-color: rgba(63, 207, 155, 0.32);
-        background: rgba(63, 207, 155, 0.04);
+        border-color: rgba(0, 178, 252, 0.224);
+        background: rgba(0, 178, 252, 0.028);
     }
 
     .bot-form-chip.is-active {
         border-color: rgba(74, 222, 128, 0.7);
-        background: linear-gradient(135deg, rgba(63, 207, 155, 0.18), rgba(63, 207, 155, 0.06));
+        background: linear-gradient(135deg, rgba(0, 178, 252, 0.126), rgba(0, 178, 252, 0.042));
         color: var(--text-light);
-        box-shadow: 0 0 0 1px rgba(63, 207, 155, 0.18), 0 8px 24px rgba(0, 0, 0, 0.18);
+        box-shadow: 0 0 0 1px rgba(0, 178, 252, 0.126), 0 8px 24px rgba(0, 0, 0, 0.18);
     }
 
     .bot-form-chip.is-active .bot-form-chip__title {
@@ -409,13 +410,13 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-tf-chip:hover {
-        border-color: rgba(63, 207, 155, 0.32);
+        border-color: rgba(0, 178, 252, 0.224);
         color: var(--text-light);
     }
 
     .bot-form-tf-chip.is-active {
         border-color: rgba(74, 222, 128, 0.6);
-        background: rgba(63, 207, 155, 0.16);
+        background: rgba(0, 178, 252, 0.112);
         color: var(--text-light);
     }
 
@@ -465,19 +466,19 @@ const BOT_FORM_CSS: &str = r#"
         padding: 1rem 1.4rem;
         border-radius: 14px;
         border: 1px solid rgba(74, 222, 128, 0.55);
-        background: linear-gradient(135deg, rgba(63, 207, 155, 0.95), rgba(0, 152, 110, 0.95));
+        background: linear-gradient(135deg, rgba(0, 178, 252, 0.95), rgba(0, 120, 200, 0.95));
         color: #04130d;
         cursor: pointer;
         font-weight: 800;
         font-size: 0.98rem;
         letter-spacing: 0.01em;
-        box-shadow: 0 12px 28px rgba(0, 152, 110, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+        box-shadow: 0 12px 28px rgba(0, 120, 200, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
         transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
     }
 
     .bot-form-submit-btn:hover {
         transform: translateY(-1px);
-        box-shadow: 0 16px 36px rgba(0, 152, 110, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+        box-shadow: 0 16px 36px rgba(0, 120, 200, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
     }
 
     .bot-form-secondary-btn {
@@ -494,8 +495,8 @@ const BOT_FORM_CSS: &str = r#"
 
     .bot-form-secondary-btn:hover {
         transform: translateY(-1px);
-        border-color: rgba(63, 207, 155, 0.4);
-        background: rgba(63, 207, 155, 0.06);
+        border-color: rgba(0, 178, 252, 0.28);
+        background: rgba(0, 178, 252, 0.042);
     }
 
     /* Validation-first hero button: walk-forward is the recommended primary
@@ -504,19 +505,19 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-primary-btn {
         padding: 0.85rem 1.4rem;
         border-radius: 12px;
-        border: 1px solid rgba(63, 207, 155, 0.65);
-        background: linear-gradient(135deg, rgba(63, 207, 155, 0.95), rgba(46, 170, 125, 0.95));
+        border: 1px solid rgba(0, 178, 252, 0.65);
+        background: linear-gradient(135deg, rgba(0, 178, 252, 0.95), rgba(46, 170, 125, 0.95));
         color: #04140d;
         cursor: pointer;
         font-weight: 800;
         font-size: 0.92rem;
-        box-shadow: 0 4px 14px rgba(63, 207, 155, 0.25);
+        box-shadow: 0 4px 14px rgba(0, 178, 252, 0.175);
         transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
     }
 
     .bot-form-primary-btn:hover {
         transform: translateY(-1px);
-        box-shadow: 0 6px 20px rgba(63, 207, 155, 0.35);
+        box-shadow: 0 6px 20px rgba(0, 178, 252, 0.245);
     }
 
     .bot-form-submit-btn:disabled,
@@ -535,7 +536,7 @@ const BOT_FORM_CSS: &str = r#"
         margin-right: 0.45rem;
         vertical-align: -0.12em;
         border: 2px solid rgba(255, 255, 255, 0.25);
-        border-top-color: #3fcf9b;
+        border-top-color: #00b2fc;
         border-radius: 50%;
         animation: bot-form-spin 0.7s linear infinite;
     }
@@ -545,8 +546,8 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-hint-panel {
         padding: 0.85rem 1rem;
         border-radius: 12px;
-        border: 1px solid rgba(63, 207, 155, 0.18);
-        background: rgba(63, 207, 155, 0.05);
+        border: 1px solid rgba(0, 178, 252, 0.126);
+        background: rgba(0, 178, 252, 0.035);
         color: rgba(223, 232, 228, 0.85);
         font-size: 0.88rem;
         line-height: 1.55;
@@ -559,8 +560,8 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-hint-panel.is-success {
-        border-color: rgba(63, 207, 155, 0.50);
-        background: rgba(63, 207, 155, 0.12);
+        border-color: rgba(0, 178, 252, 0.50);
+        background: rgba(0, 178, 252, 0.084);
         color: #d1fae5;
     }
 
@@ -580,7 +581,7 @@ const BOT_FORM_CSS: &str = r#"
         border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.07);
         background:
-            radial-gradient(120% 80% at 100% 0%, rgba(0, 200, 150, 0.07), transparent 55%),
+            radial-gradient(120% 80% at 100% 0%, rgba(0, 178, 252, 0.049), transparent 55%),
             linear-gradient(170deg, rgba(14, 22, 38, 0.96), rgba(6, 12, 22, 0.99));
         box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45),
                     inset 0 1px 0 rgba(255, 255, 255, 0.04);
@@ -593,7 +594,7 @@ const BOT_FORM_CSS: &str = r#"
         position: absolute;
         left: 0; right: 0; top: 0;
         height: 3px;
-        background: linear-gradient(90deg, rgba(0, 200, 150, 0.95), rgba(77, 208, 225, 0.85));
+        background: linear-gradient(90deg, rgba(0, 178, 252, 0.95), rgba(77, 208, 225, 0.85));
     }
     .bot-form-result-card.is-mc {
         background:
@@ -638,9 +639,9 @@ const BOT_FORM_CSS: &str = r#"
         width: fit-content;
     }
     .bot-form-result-card__badge.backtest {
-        background: rgba(0, 200, 150, 0.14);
+        background: rgba(0, 178, 252, 0.098);
         color: #6fefc4;
-        border: 1px solid rgba(0, 200, 150, 0.36);
+        border: 1px solid rgba(0, 178, 252, 0.252);
     }
     .bot-form-result-card__badge.montecarlo {
         background: rgba(140, 130, 255, 0.14);
@@ -797,7 +798,7 @@ const BOT_FORM_CSS: &str = r#"
     }
     .bot-form-result-card__bar-fill {
         height: 100%;
-        background: linear-gradient(90deg, rgba(0, 200, 150, 0.45), rgba(77, 208, 225, 0.9));
+        background: linear-gradient(90deg, rgba(63, 207, 155, 0.45), rgba(77, 208, 225, 0.9));
     }
     .bot-form-result-card__bar-fill.loss {
         background: linear-gradient(90deg, rgba(239, 68, 68, 0.65), rgba(245, 158, 11, 0.9));
@@ -837,7 +838,7 @@ const BOT_FORM_CSS: &str = r#"
         font-weight: 700;
         letter-spacing: 0.18em;
         text-transform: uppercase;
-        color: var(--accent-green);
+        color: var(--accent-brand);
     }
 
     .bot-form-review__row {
@@ -878,12 +879,12 @@ const BOT_FORM_CSS: &str = r#"
     }
 
     .bot-form-checkbox-row:hover {
-        border-color: rgba(63, 207, 155, 0.28);
-        background: rgba(63, 207, 155, 0.04);
+        border-color: rgba(0, 178, 252, 0.196);
+        background: rgba(0, 178, 252, 0.028);
     }
 
     .bot-form-checkbox-row input[type="checkbox"] {
-        accent-color: var(--accent-green);
+        accent-color: var(--accent-brand);
         width: 16px;
         height: 16px;
     }
@@ -934,12 +935,12 @@ const BOT_FORM_CSS: &str = r#"
 
     .bot-form-doc-group h5 {
         margin: 0 0 0.5rem;
-        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-family: "Inter", "Inter Fallback", sans-serif;
         font-size: 0.86rem;
         font-weight: 700;
         letter-spacing: 0;
         text-transform: none;
-        color: var(--accent-green-light);
+        color: var(--accent-brand-light);
     }
 
     .bot-form-doc-group ul {
@@ -952,9 +953,9 @@ const BOT_FORM_CSS: &str = r#"
 
     .bot-form-doc-group code {
         font-family: "IBM Plex Mono", monospace;
-        color: var(--accent-green-light);
+        color: var(--accent-brand-light);
         font-size: 0.82rem;
-        background: rgba(63, 207, 155, 0.08);
+        background: rgba(0, 178, 252, 0.056);
         padding: 0.05rem 0.3rem;
         border-radius: 4px;
     }
@@ -962,7 +963,7 @@ const BOT_FORM_CSS: &str = r#"
     /* ── Disclosures ──────────────────────────────────────────────────── */
     .bot-form-disclosure-summary {
         cursor: pointer;
-        color: var(--accent-green-light);
+        color: var(--accent-brand-light);
         font-weight: 600;
         font-size: 0.9rem;
         padding: 0.3rem 0;
@@ -985,8 +986,8 @@ const BOT_FORM_CSS: &str = r#"
         width: 1.05rem;
         height: 1.05rem;
         border-radius: 999px;
-        background: rgba(63, 207, 155, 0.14);
-        color: var(--accent-green);
+        background: rgba(0, 178, 252, 0.098);
+        color: var(--accent-brand);
         font-weight: 700;
         font-size: 0.78rem;
         transition: transform 140ms ease, background 140ms ease;
@@ -994,7 +995,7 @@ const BOT_FORM_CSS: &str = r#"
 
     details[open] > .bot-form-disclosure-summary::before {
         content: '−';
-        background: rgba(63, 207, 155, 0.22);
+        background: rgba(0, 178, 252, 0.154);
     }
 
     /* ── Per-field help: hover tooltip on a "?" badge ─────────────────── */
@@ -1016,7 +1017,7 @@ const BOT_FORM_CSS: &str = r#"
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.06);
         color: var(--text-muted);
-        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-family: "Inter", "Inter Fallback", sans-serif;
         font-weight: 700;
         font-size: 0.75rem;
         line-height: 1;
@@ -1026,8 +1027,8 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-help-tip:hover .bot-form-help-tip__icon,
     .bot-form-help-tip:focus .bot-form-help-tip__icon,
     .bot-form-help-tip:focus-within .bot-form-help-tip__icon {
-        background: rgba(63, 207, 155, 0.22);
-        color: var(--accent-green);
+        background: rgba(0, 178, 252, 0.154);
+        color: var(--accent-brand);
     }
 
     .bot-form-help-tip__body {
@@ -1040,7 +1041,7 @@ const BOT_FORM_CSS: &str = r#"
         padding: 0.65rem 0.8rem;
         border-radius: 10px;
         background: rgba(4, 10, 16, 0.98);
-        border: 1px solid rgba(63, 207, 155, 0.32);
+        border: 1px solid rgba(0, 178, 252, 0.224);
         color: var(--text-light);
         font-size: 0.84rem;
         font-weight: 400;
@@ -1063,7 +1064,7 @@ const BOT_FORM_CSS: &str = r#"
         top: 100%;
         left: 12px;
         border: 6px solid transparent;
-        border-top-color: rgba(63, 207, 155, 0.32);
+        border-top-color: rgba(0, 178, 252, 0.224);
     }
 
     .bot-form-help-tip:hover .bot-form-help-tip__body,
@@ -1083,7 +1084,7 @@ const BOT_FORM_CSS: &str = r#"
         padding: 0;
         background: none;
         border: none;
-        color: var(--accent-green-light);
+        color: var(--accent-brand-light);
         text-decoration: none;
         font-family: inherit;
         font-size: 0.82rem;
@@ -1140,9 +1141,9 @@ const BOT_FORM_CSS: &str = r#"
         gap: 0.45rem;
         padding: 0.55rem 0.95rem;
         border-radius: 10px;
-        border: 1px dashed rgba(63, 207, 155, 0.5);
-        background: rgba(63, 207, 155, 0.06);
-        color: var(--accent-green-light);
+        border: 1px dashed rgba(0, 178, 252, 0.5);
+        background: rgba(0, 178, 252, 0.042);
+        color: var(--accent-brand-light);
         font-weight: 600;
         font-size: 0.88rem;
         text-decoration: none;
@@ -1153,7 +1154,7 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-register-btn:hover {
         border-style: solid;
         border-color: rgba(74, 222, 128, 0.7);
-        background: rgba(63, 207, 155, 0.14);
+        background: rgba(0, 178, 252, 0.098);
         color: var(--text-light);
         transform: translateY(-1px);
     }
@@ -1165,8 +1166,8 @@ const BOT_FORM_CSS: &str = r#"
         width: 1.1rem;
         height: 1.1rem;
         border-radius: 999px;
-        background: rgba(63, 207, 155, 0.22);
-        color: var(--accent-green);
+        background: rgba(0, 178, 252, 0.154);
+        color: var(--accent-brand);
         font-weight: 800;
         font-size: 0.86rem;
         line-height: 1;
@@ -1176,9 +1177,9 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-register-btn--accent {
         border-style: solid;
         border-color: rgba(74, 222, 128, 0.7);
-        background: linear-gradient(135deg, rgba(63, 207, 155, 0.18), rgba(63, 207, 155, 0.06));
+        background: linear-gradient(135deg, rgba(0, 178, 252, 0.126), rgba(0, 178, 252, 0.042));
         color: var(--text-light);
-        box-shadow: 0 0 0 1px rgba(63, 207, 155, 0.18);
+        box-shadow: 0 0 0 1px rgba(0, 178, 252, 0.126);
     }
 
     .bot-form-register-note {
@@ -1200,10 +1201,10 @@ const BOT_FORM_CSS: &str = r#"
 
     .bot-form-indicator-group__title {
         margin: 0 0 0.6rem;
-        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-family: "Inter", "Inter Fallback", sans-serif;
         font-size: 0.88rem;
         font-weight: 700;
-        color: var(--accent-green-light);
+        color: var(--accent-brand-light);
     }
 
     /* ── Inline error under field ─────────────────────────────────────── */
@@ -1275,8 +1276,8 @@ const BOT_FORM_CSS: &str = r#"
     }
     .bot-form-step-tab:hover { background: rgba(255, 255, 255, 0.04); }
     .bot-form-step-tab.is-active {
-        border-color: rgba(63, 207, 155, 0.4);
-        background: rgba(63, 207, 155, 0.08);
+        border-color: rgba(0, 178, 252, 0.28);
+        background: rgba(0, 178, 252, 0.056);
         color: var(--text-light);
     }
     .bot-form-step-tab__marker {
@@ -1295,14 +1296,14 @@ const BOT_FORM_CSS: &str = r#"
         background: rgba(0, 0, 0, 0.2);
     }
     .bot-form-step-tab.is-active .bot-form-step-tab__marker {
-        border-color: var(--accent-green);
+        border-color: var(--accent-brand);
         color: #04121a;
-        background: var(--accent-green);
+        background: var(--accent-brand);
     }
     .bot-form-step-tab.is-done .bot-form-step-tab__marker {
-        border-color: rgba(63, 207, 155, 0.5);
-        color: var(--accent-green);
-        background: rgba(63, 207, 155, 0.12);
+        border-color: rgba(0, 178, 252, 0.5);
+        color: var(--accent-brand);
+        background: rgba(0, 178, 252, 0.084);
     }
     .bot-form-step-tab.has-error .bot-form-step-tab__marker {
         border-color: rgba(248, 113, 113, 0.7);
@@ -1356,8 +1357,8 @@ const BOT_FORM_CSS: &str = r#"
     }
     .bot-form-nav-btn:hover { background: rgba(255, 255, 255, 0.07); }
     .bot-form-nav-btn--primary {
-        border-color: var(--accent-green);
-        background: var(--accent-green);
+        border-color: var(--accent-brand);
+        background: var(--accent-brand);
         color: #04121a;
         font-weight: 700;
     }
@@ -1606,6 +1607,11 @@ pub struct BotFormState {
     /// regime_adx_threshold). Server-side: `indicator_config.strategy_mode`.
     #[serde(default)]
     pub strategy_mode: String,
+    /// Catalog template the form was filled from (`apply_strategy_template`).
+    /// Server-side: `indicator_config.strategy_template_id`; lets analytics
+    /// match the bot to its row in the strategy x pair matrix.
+    #[serde(default)]
+    pub strategy_template_id: String,
     /// Soft-weight floor on ADX. Blank = no filter. When set, signals are
     /// attenuated (not zeroed) when ADX falls below this value.
     /// Server-side: `indicator_config.adx_filter_min`.
@@ -1730,6 +1736,28 @@ pub struct BotFormState {
     #[serde(default)]
     pub mf_block_exits: bool,
 
+    // ── Sentiment entry gate ───────────────────────────────────────────
+    // Maps to the server's top-level `sentiment_filter` (spliced into
+    // `indicator_config.sentiment_filter`). Live-only: backtests can't replay
+    // it. Bounds are 0–100 index points, sent verbatim.
+    #[serde(default)]
+    pub sf_enabled: bool,
+    #[serde(default)]
+    pub sf_min_index: String,
+    #[serde(default)]
+    pub sf_max_index: String,
+    #[serde(default)]
+    pub sf_min_confidence: String,
+    #[serde(default)]
+    pub sf_avoid_crowded_longs: bool,
+    /// Trade through a missing / low-confidence reading instead of holding.
+    #[serde(default)]
+    pub sf_allow_when_unavailable: bool,
+    /// The loaded bot already had a gate, so turning it off must be sent as
+    /// `enabled: false` — omitting it would leave the stored gate in place.
+    #[serde(default)]
+    pub sf_loaded: bool,
+
     pub indicator_config: String,
     /// `"signal"` (default) or `"grid"`. When `"grid"`, the grid_* fields below are
     /// merged into `indicator_config` at submit time.
@@ -1846,7 +1874,9 @@ impl Default for BotFormState {
     fn default() -> Self {
         Self {
             name: String::new(),
-            broker: String::new(),
+            // On-chain by default: a wallet is all a first-time user needs.
+            // The engine routes "wallet" bots to the cheapest venue.
+            broker: "wallet".to_string(),
             symbol: String::new(),
             watchlist: String::new(),
             quantity: String::new(),
@@ -1904,6 +1934,7 @@ impl Default for BotFormState {
             selling_exponent: "2.5".to_string(),
             buying_exponent: "1.0".to_string(),
             strategy_mode: "mean_reversion".to_string(),
+            strategy_template_id: String::new(),
             adx_filter_min: String::new(),
             adx_filter_max: String::new(),
             regime_adx_threshold: "25".to_string(),
@@ -1944,6 +1975,13 @@ impl Default for BotFormState {
             mf_max_volume: String::new(),
             mf_require_range_compression_breakout: false,
             mf_block_exits: false,
+            sf_enabled: false,
+            sf_min_index: String::new(),
+            sf_max_index: String::new(),
+            sf_min_confidence: String::new(),
+            sf_avoid_crowded_longs: false,
+            sf_allow_when_unavailable: false,
+            sf_loaded: false,
             indicator_config: String::new(),
             bot_type: "signal".to_string(),
             grid_lower_price: String::new(),
@@ -2041,11 +2079,56 @@ fn market_condition_summary(form: &BotFormState) -> String {
         }
     }
 
-    if conditions.is_empty() {
+    if form.sf_enabled {
+        match (form.sf_min_index.trim(), form.sf_max_index.trim()) {
+            ("", "") => {}
+            (min, "") => conditions.push(format!("the sentiment index is at least {min}")),
+            ("", max) => conditions.push(format!("the sentiment index is no more than {max}")),
+            (min, max) => conditions.push(format!("the sentiment index is between {min} and {max}")),
+        }
+        if form.sf_avoid_crowded_longs {
+            conditions.push("longs are not crowded".to_string());
+        }
+    }
+
+    let mut summary = if conditions.is_empty() {
         "No entry conditions are enabled: the bot may trade in any market condition.".to_string()
     } else {
         format!("Open new trades only when {}.", conditions.join(" AND "))
+    };
+    if form.sf_enabled && !conditions.is_empty() {
+        summary.push_str(" The sentiment conditions apply to the live bot only; backtests run without them.");
     }
+    summary
+}
+
+/// The `sentiment_filter` object for the payload, or `None` when there is
+/// nothing to send (gate off and never stored).
+fn sentiment_filter_payload(form: &BotFormState) -> Option<Value> {
+    let num = |s: &str| -> Option<f64> {
+        let t = s.trim();
+        if t.is_empty() { None } else { t.parse::<f64>().ok() }
+    };
+    if !form.sf_enabled {
+        return form.sf_loaded.then(|| serde_json::json!({ "enabled": false }));
+    }
+    let mut sf = serde_json::Map::new();
+    sf.insert("enabled".into(), Value::Bool(true));
+    for (key, value) in [
+        ("min_index", num(&form.sf_min_index)),
+        ("max_index", num(&form.sf_max_index)),
+        ("min_confidence", num(&form.sf_min_confidence)),
+    ] {
+        if let Some(v) = value {
+            sf.insert(key.into(), serde_json::json!(v));
+        }
+    }
+    sf.insert("avoid_crowded_longs".into(), Value::Bool(form.sf_avoid_crowded_longs));
+    sf.insert(
+        "when_unavailable".into(),
+        Value::String(if form.sf_allow_when_unavailable { "allow" } else { "hold" }.into()),
+    );
+    Some(Value::Object(sf))
 }
 
 /// Standard timeframes shown as chips. 30m, 1h, 2h, 4h, 1d are neutral —
@@ -2086,6 +2169,7 @@ pub fn BotForm(
     let language = *language_ctx.read();
 
     let mut form = use_signal(BotFormState::default);
+    let mut connected_creds = use_signal(Vec::<StoredCredentialOption>::new);
     // The shared `RiskFieldsSections` component owns its values through a
     // `Signal<RiskForm>`, so the risk step edits this signal and an effect
     // mirrors it into `form.risk`. `form` stays the single source of truth for
@@ -2262,7 +2346,13 @@ pub fn BotForm(
     // Read the form snapshot once per render so all derived strings stay coherent.
     let form_state = form.read().clone();
 
-    let creds_ref = credentials.clone();
+    // Stored credentials plus any connected in this session (e.g. a Hyperliquid
+    // wallet approval), so a fresh connection is selectable without a reload.
+    let creds_ref: Vec<StoredCredentialOption> = credentials
+        .iter()
+        .chain(connected_creds.read().iter())
+        .cloned()
+        .collect();
     let brokers_ref = brokers.clone();
 
     let indicator_valid = {
@@ -2277,6 +2367,7 @@ pub fn BotForm(
     let broker = form_state.broker.trim().to_string();
     let symbol = form_state.symbol.trim().to_string();
     let broker_requires_keys = broker_requires_credentials(&broker);
+    let is_hyperliquid = broker.eq_ignore_ascii_case("hyperliquid");
     let has_stored_credential = !form_state.credential_id.trim().is_empty();
     let has_inline_credentials = !form_state.api_key.trim().is_empty()
         && !form_state.secret_key.trim().is_empty();
@@ -3213,7 +3304,7 @@ pub fn BotForm(
                 }
 
                 if form_state.bot_type == "grid" {
-                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(0, 178, 252, 0.126);",
                         h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Grid configuration" }
                         p { style: "margin: 0 0 0.85rem; font-size: 0.85rem; opacity: 0.75;",
                             "Bot places buy limit orders at every level at-or-below the current price. When a buy fills, a sell is placed one level up; when a sell fills, a buy is placed one level down." }
@@ -3299,7 +3390,7 @@ pub fn BotForm(
                 }
 
                 if form_state.bot_type == "cash_carry" {
-                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(0, 178, 252, 0.126);",
                         h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Funding-yield (cash & carry) configuration" }
                         p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
                             "Delta-neutral: holds spot long and an equal short on the perpetual, collecting the funding longs pay. It is market-neutral (it does not bet on price direction) and earns a steady yield while funding is positive." }
@@ -3369,7 +3460,7 @@ pub fn BotForm(
                 }
 
                 if form_state.bot_type == "funding_fade" {
-                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(0, 178, 252, 0.126);",
                         h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Funding-fade configuration" }
                         p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
                             "Directional contrarian fade: when perpetual funding is crowded (high z-score, longs paying) it goes SHORT; when very negative it goes LONG. Trades only top-conviction signals, holds 24h, equal-weight across the pool. The platform's one walk-forward-validated return edge." }
@@ -3457,7 +3548,7 @@ pub fn BotForm(
                 }
 
                 if form_state.bot_type == "market_making" {
-                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(0, 178, 252, 0.126);",
                         h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Market-making configuration" }
                         p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
                             "Posts resting two-sided quotes around the mid, cancels-and-replaces as price moves, and skews quotes by inventory to stay flat. Sizes are in BASE units (e.g. BTC), spreads in basis points (1 bp = 0.01%)." }
@@ -3598,7 +3689,7 @@ pub fn BotForm(
                 }
 
                 if form_state.bot_type == "donchian" {
-                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(0, 178, 252, 0.126);",
                         h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Donchian breakout configuration" }
                         p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
                             "Classic Turtle-style channel breakout: enters on a new N-bar high (or low, if shorts are allowed) and exits on the opposite M-bar extreme. Order size is in BASE units." }
@@ -3890,7 +3981,7 @@ pub fn BotForm(
                                         span { class: "bot-form-chip__title",
                                             {t(language, risk.label_key())}
                                             if risk == QuickLaunchRisk::Balanced {
-                                                span { style: "margin-left: 0.4rem; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-green);",
+                                                span { style: "margin-left: 0.4rem; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-brand);",
                                                     "Recommended" }
                                             }
                                         }
@@ -3900,7 +3991,7 @@ pub fn BotForm(
                             }
                         }
                         // Live plain-language recap of the two dials combined.
-                        div { style: "margin-top: 0.9rem; padding: 0.7rem 0.85rem; border-radius: 10px; border: 1px solid rgba(63, 207, 155, 0.22); background: rgba(63, 207, 155, 0.06); font-size: 0.85rem; line-height: 1.5;",
+                        div { style: "margin-top: 0.9rem; padding: 0.7rem 0.85rem; border-radius: 10px; border: 1px solid rgba(0, 178, 252, 0.154); background: rgba(0, 178, 252, 0.042); font-size: 0.85rem; line-height: 1.5;",
                             span { style: "color: var(--text-muted);", "This bot: " }
                             span { style: "color: var(--text-light); font-weight: 600;",
                                 {format!("{} speed · {} aggressiveness", quick_style.read().speed_word(), t(language, quick_risk.read().label_key()).to_lowercase())} }
@@ -4153,8 +4244,8 @@ pub fn BotForm(
                 // A readable, always-visible statement of the gates matters
                 // more than exposing another technical knob. It also makes it
                 // obvious what a subsequent backtest is actually testing.
-                div { style: "margin-top: 0.8rem; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(63, 207, 155, 0.28); background: rgba(63, 207, 155, 0.06);",
-                    div { style: "color: #9af0c9; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", "Your entry rule" }
+                div { style: "margin-top: 0.8rem; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(0, 178, 252, 0.196); background: rgba(0, 178, 252, 0.042);",
+                    div { style: "color: #9edcff; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", "Your entry rule" }
                     div { style: "margin-top: 0.28rem; color: #e2e8f0; font-size: 0.86rem; line-height: 1.5;", {market_condition_summary(&form_state)} }
                     div { style: "margin-top: 0.32rem; color: var(--text-muted); font-size: 0.76rem; line-height: 1.45;", "This exact rule is included in the bot payload and its backtest. Protective exits remain active even when an entry condition blocks a new trade." }
                 }
@@ -4479,6 +4570,125 @@ pub fn BotForm(
                                 }
                                 div { style: "margin-top: 0.7rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5;",
                                     {t(language, "bot_form.market_filter.honesty_note")}
+                                }
+                            }
+                        }
+                    }
+                }
+                // ── Sentiment entry gate ──
+                {
+                    let mut f_sf = form.clone();
+                    let mut f_min = form.clone();
+                    let mut f_max = form.clone();
+                    let mut f_conf = form.clone();
+                    let mut f_crowd = form.clone();
+                    let mut f_avail = form.clone();
+                    let mut f_p_contra = form.clone();
+                    let mut f_p_trend = form.clone();
+                    let sf_enabled = form_state.sf_enabled;
+                    let parse = |s: &str| s.trim().parse::<f64>().ok();
+                    let sf_min = parse(&form_state.sf_min_index);
+                    let sf_max = parse(&form_state.sf_max_index);
+                    rsx! {
+                        div { class: "bot-form-indicator-group",
+                            style: if sf_enabled {
+                                "border: 1px solid rgba(34, 197, 94, 0.4); border-radius: 12px; padding: 1rem; background: rgba(34, 197, 94, 0.05); margin-top: 0.75rem;"
+                            } else {
+                                "border: 1px dashed rgba(148, 163, 184, 0.3); border-radius: 12px; padding: 1rem; margin-top: 0.75rem;"
+                            },
+                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                div {
+                                    div { style: "color: #f8fafc; font-weight: 700; font-size: 0.95rem;", {t(language, "bot_form.sentiment.toggle_label")} }
+                                    div { style: "color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; line-height: 1.45; max-width: 70ch;", {t(language, "bot_form.sentiment.toggle_desc")} }
+                                }
+                                label { class: "bot-form-switch",
+                                    style: "display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: sf_enabled,
+                                        onchange: move |evt| f_sf.with_mut(|f| f.sf_enabled = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.85rem; color: #f8fafc;",
+                                        if sf_enabled { {t(language, "common.enabled")} } else { {t(language, "common.disabled")} }
+                                    }
+                                }
+                            }
+                            if sf_enabled {
+                                div { style: "margin-top: 0.8rem;",
+                                    crate::components::sentiment_panel::SentimentReadout { min_index: sf_min, max_index: sf_max }
+                                }
+                                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.7rem;",
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_p_contra.with_mut(|f| {
+                                            f.sf_min_index = String::new();
+                                            f.sf_max_index = "80".into();
+                                            f.sf_avoid_crowded_longs = true;
+                                        }),
+                                        {t(language, "bot_form.sentiment.preset.no_euphoria")}
+                                    }
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_p_trend.with_mut(|f| {
+                                            f.sf_min_index = "40".into();
+                                            f.sf_max_index = String::new();
+                                            f.sf_avoid_crowded_longs = false;
+                                        }),
+                                        {t(language, "bot_form.sentiment.preset.no_fear")}
+                                    }
+                                }
+                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; margin-top: 0.8rem;",
+                                    div { class: "bot-form-field",
+                                        label { {t(language, "bot_form.sentiment.min_index")} }
+                                        input { r#type: "number", min: "0", max: "100", step: "1", placeholder: "—",
+                                            value: "{form_state.sf_min_index}",
+                                            oninput: move |evt| f_min.with_mut(|f| f.sf_min_index = evt.value()),
+                                        }
+                                    }
+                                    div { class: "bot-form-field",
+                                        label { {t(language, "bot_form.sentiment.max_index")} }
+                                        input { r#type: "number", min: "0", max: "100", step: "1", placeholder: "—",
+                                            value: "{form_state.sf_max_index}",
+                                            oninput: move |evt| f_max.with_mut(|f| f.sf_max_index = evt.value()),
+                                        }
+                                    }
+                                    div { class: "bot-form-field",
+                                        label { {t(language, "bot_form.sentiment.min_confidence")} }
+                                        input { r#type: "number", min: "0", max: "100", step: "5", placeholder: "—",
+                                            value: "{form_state.sf_min_confidence}",
+                                            oninput: move |evt| f_conf.with_mut(|f| f.sf_min_confidence = evt.value()),
+                                        }
+                                    }
+                                }
+                                if sf_min.zip(sf_max).is_some_and(|(lo, hi)| lo >= hi) {
+                                    div { style: "margin-top: 0.5rem; color: #fca5a5; font-size: 0.8rem;", {t(language, "bot_form.sentiment.band_invalid")} }
+                                }
+                                label { style: "display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 0.9rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: form_state.sf_avoid_crowded_longs,
+                                        onchange: move |evt| f_crowd.with_mut(|f| f.sf_avoid_crowded_longs = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.83rem; color: #f8fafc; line-height: 1.45;",
+                                        {t(language, "bot_form.sentiment.avoid_crowded")}
+                                        br {}
+                                        span { style: "color: var(--text-muted); font-size: 0.78rem;", {t(language, "bot_form.sentiment.avoid_crowded.hint")} }
+                                    }
+                                }
+                                label { style: "display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 0.7rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: form_state.sf_allow_when_unavailable,
+                                        onchange: move |evt| f_avail.with_mut(|f| f.sf_allow_when_unavailable = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.83rem; color: #f8fafc; line-height: 1.45;",
+                                        {t(language, "bot_form.sentiment.allow_unavailable")}
+                                        br {}
+                                        span { style: "color: var(--text-muted); font-size: 0.78rem;", {t(language, "bot_form.sentiment.allow_unavailable.hint")} }
+                                    }
+                                }
+                                div { style: "margin-top: 0.7rem; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid rgba(234, 179, 8, 0.4); background: rgba(234, 179, 8, 0.08); color: #fde68a; font-size: 0.8rem; line-height: 1.5;",
+                                    {t(language, "bot_form.sentiment.live_only")}
                                 }
                             }
                         }
@@ -4828,6 +5038,26 @@ pub fn BotForm(
                     // into every new bot. Prefer the in-app callback (no page reload) when
                     // a parent supplies one; otherwise fall back to a new-tab link so the
                     // form keeps working when mounted in a modal or other isolated context.
+                    // Hyperliquid is wallet-native: connect + sign once instead of pasting
+                    // exchange keys. The new credential is selected for this bot right away.
+                    if broker.eq_ignore_ascii_case("wallet") {
+                        crate::components::connect_to_trade::ConnectToTradePanel {
+                            lang: language,
+                            futures_first: form_state.leverage.trim().parse::<i32>().map(|l| l > 1).unwrap_or(false),
+                        }
+                    } else if is_hyperliquid {
+                        HyperliquidConnect {
+                            language,
+                            on_connected: move |credential_id: String| {
+                                connected_creds.with_mut(|c| c.push(StoredCredentialOption {
+                                    credential_id: credential_id.clone(),
+                                    broker: "hyperliquid".to_string(),
+                                    label: "Hyperliquid".to_string(),
+                                }));
+                                form.with_mut(|f| f.credential_id = credential_id);
+                            },
+                        }
+                    } else {
                     div { class: "bot-form-register-strip",
                         if let Some(handler) = on_register_credential.clone() {
                             button {
@@ -4866,6 +5096,7 @@ pub fn BotForm(
                             }
                         }
                     }
+                    }
                     div { class: "form-grid",
                         div { class: "form-group",
                             label { class: "bot-form-field-label", {t(language, "bot_form.field.stored_credential")} }
@@ -4882,7 +5113,7 @@ pub fn BotForm(
                                 small { class: "bot-form-field-error", "{msg}" }
                             }
                         }
-                        if !has_stored_credential {
+                        if !has_stored_credential && !is_hyperliquid {
                             div { class: "form-group",
                                 label { class: "bot-form-field-label", {t(language, "bot_form.field.api_key")} }
                                 input {
@@ -6180,6 +6411,7 @@ fn fmt_num(v: f64) -> String {
 /// `config` (single source of truth) rather than hardcoding any values.
 pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDto) {
     let c = &tpl.config;
+    form.strategy_template_id = tpl.id.clone();
     // Standing rule: our validated discovery is on the 1h timeframe.
     form.timeframe = "1h".to_string();
 
@@ -6689,6 +6921,37 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
         }
         None => {
             form.mf_enabled = false;
+        }
+    }
+
+    // ── sentiment gate (same two-source read) ─────────────────────────────
+    let sf_src = bot
+        .get("sentiment_filter")
+        .filter(|v| !v.is_null())
+        .or_else(|| {
+            bot.get("indicator_config")
+                .and_then(|v| v.as_object())
+                .and_then(|ic| ic.get("sentiment_filter"))
+                .filter(|v| !v.is_null())
+        });
+    match sf_src {
+        Some(sf) => {
+            let num = |k: &str| -> String {
+                sf.get(k).and_then(|v| v.as_f64()).map(fmt_num).unwrap_or_default()
+            };
+            form.sf_loaded = true;
+            form.sf_enabled = sf.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+            form.sf_min_index = num("min_index");
+            form.sf_max_index = num("max_index");
+            form.sf_min_confidence = num("min_confidence");
+            form.sf_avoid_crowded_longs =
+                sf.get("avoid_crowded_longs").and_then(|v| v.as_bool()).unwrap_or(false);
+            form.sf_allow_when_unavailable =
+                sf.get("when_unavailable").and_then(|v| v.as_str()) == Some("allow");
+        }
+        None => {
+            form.sf_enabled = false;
+            form.sf_loaded = false;
         }
     }
 
@@ -7257,6 +7520,23 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
                     serde_json::to_value(n).unwrap(),
                 );
                 indicator_config = Some(Value::Object(cfg_map));
+            }
+        }
+    }
+
+    // Catalog template id rides on indicator_config so analytics can place the
+    // bot in the strategy x pair matrix.
+    let template_id = form.strategy_template_id.trim();
+    if !template_id.is_empty() {
+        match indicator_config.as_mut() {
+            Some(Value::Object(m)) => {
+                m.insert("strategy_template_id".to_string(), Value::String(template_id.to_string()));
+            }
+            Some(_) => {}
+            None => {
+                let mut m = serde_json::Map::new();
+                m.insert("strategy_template_id".to_string(), Value::String(template_id.to_string()));
+                indicator_config = Some(Value::Object(m));
             }
         }
     }
@@ -7875,6 +8155,11 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         }
     }
 
+    // Sentiment gate. Sent when on, or when switching off a stored one.
+    if let Some(sf) = sentiment_filter_payload(form) {
+        body.insert("sentiment_filter".to_string(), sf);
+    }
+
     body.insert(
         "chain".to_string(),
         serde_json::to_value(optional_string(&form.chain)).unwrap(),
@@ -8427,7 +8712,7 @@ pub fn render_backtest_result_card(value: &Value) -> Element {
                 }
                 if window_months >= 1.0 {
                     div {
-                        style: "color: #9ef8c7; font-size: 0.9rem; font-weight: 700; margin-top: 0.35rem;",
+                        style: "color: #a6e1ff; font-size: 0.9rem; font-weight: 700; margin-top: 0.35rem;",
                         "Avg. {pct(monthly_return)}/month over the backtest window"
                     }
                 }
@@ -9913,7 +10198,17 @@ fn parse_bot_create_response(text: &str) -> Result<(String, Option<String>), Str
 fn broker_requires_credentials(broker: &str) -> bool {
     !matches!(
         broker.trim().to_ascii_lowercase().as_str(),
-        "pancakeswap" | "sushiswap" | "onchain"
+        "pancakeswap" | "sushiswap" | "onchain" | "wallet"
+    )
+}
+
+/// Venues that are "your wallet" to the user. The trading engine picks
+/// among them (cheapest DEX route for spot, the perps protocol for
+/// leverage), so the app shows them under one name.
+pub fn is_wallet_venue(broker: &str) -> bool {
+    matches!(
+        broker.trim().to_ascii_lowercase().as_str(),
+        "wallet" | "hyperliquid" | "hl" | "onchain" | "pancakeswap" | "sushiswap" | "gmx" | "gmx_v2" | "gmxv2"
     )
 }
 
@@ -10322,6 +10617,48 @@ mod tests {
     /// The emit → hydrate round-trip must land back on the same UI values, for
     /// both the create-payload shape (root key) and the persisted-bot shape
     /// (nested under `indicator_config`).
+    #[test]
+    fn sentiment_gate_is_absent_until_enabled() {
+        let form = base_form();
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        assert!(payload.get("sentiment_filter").is_none());
+    }
+
+    /// Switching off a stored gate must be sent explicitly: the update path
+    /// keeps whatever block it isn't given.
+    #[test]
+    fn disabling_a_stored_sentiment_gate_sends_enabled_false() {
+        let mut form = base_form();
+        form.sf_loaded = true;
+        form.sf_enabled = false;
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        assert_eq!(payload["sentiment_filter"], serde_json::json!({ "enabled": false }));
+    }
+
+    #[test]
+    fn sentiment_gate_round_trips_through_hydration() {
+        let mut form = base_form();
+        form.sf_enabled = true;
+        form.sf_max_index = "80".into();
+        form.sf_min_confidence = "50".into();
+        form.sf_avoid_crowded_longs = true;
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        let sf = payload.get("sentiment_filter").expect("emitted").clone();
+        assert_eq!(sf["max_index"], 80.0);
+        assert!(sf.get("min_index").is_none(), "blank bounds are omitted, not zero");
+        assert_eq!(sf["when_unavailable"], "hold");
+
+        let bot = serde_json::json!({ "indicator_config": { "sentiment_filter": sf } });
+        let mut back = BotFormState::default();
+        apply_payload_to_form(&mut back, &bot);
+        assert!(back.sf_enabled && back.sf_loaded && back.sf_avoid_crowded_longs);
+        assert_eq!(back.sf_max_index, "80");
+        assert_eq!(back.sf_min_index, "");
+        assert_eq!(back.sf_min_confidence, "50");
+        assert!(!back.sf_allow_when_unavailable);
+        assert!(market_condition_summary(&back).contains("no more than 80"));
+    }
+
     #[test]
     fn market_filter_round_trips_through_hydration() {
         let mut form = base_form();

@@ -209,7 +209,7 @@ fn render_checklist(language: Language, guide: &ConnectionGuide) -> Element {
                 strong { { t(language, "dashboard.brokers.connect.required_fields") } ": " }
                 "{required}"
             }
-            div { style: "color: var(--accent-green, #4ade80);",
+            div { style: "color: var(--accent-brand, #00b2fc);",
                 strong { "✓ " { t(language, "dashboard.brokers.connect.enable_permissions") } ": " }
                 "{enable}"
             }

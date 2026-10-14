@@ -137,13 +137,13 @@ pub fn NotificationBell(lang: Language) -> Element {
 
             if is_open {
                 div {
-                    style: "position: absolute; right: 0; top: 2.4rem; width: 340px; max-height: 440px; overflow-y: auto; background: #0b1620; border: 1px solid rgba(45,212,191,0.2); border-radius: 10px; box-shadow: 0 18px 44px rgba(0,0,0,0.45); z-index: 1000;",
+                    style: "position: absolute; right: 0; top: 2.4rem; width: 340px; max-height: 440px; overflow-y: auto; background: #0b1620; border: 1px solid rgba(0, 178, 252, 0.14); border-radius: 10px; box-shadow: 0 18px 44px rgba(0,0,0,0.45); z-index: 1000;",
                     div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.7rem 0.9rem; border-bottom: 1px solid rgba(255,255,255,0.08);",
                         strong { style: "color: #e6fff8; font-size: 0.92rem;", { t(lang, "notif.title") } }
                         if unread > 0 {
                             button {
                                 r#type: "button",
-                                style: "background: none; border: none; color: #2dd4bf; cursor: pointer; font-size: 0.8rem;",
+                                style: "background: none; border: none; color: #00b2fc; cursor: pointer; font-size: 0.8rem;",
                                 onclick: mark_all,
                                 { t(lang, "notif.mark_all_read") }
                             }
@@ -158,7 +158,7 @@ pub fn NotificationBell(lang: Language) -> Element {
                         for item in snapshot.items.iter() {
                             {
                                 let dot = severity_color(&item.severity);
-                                let bg = if item.read { "transparent" } else { "rgba(45,212,191,0.06)" };
+                                let bg = if item.read { "transparent" } else { "rgba(0, 178, 252, 0.042)" };
                                 let href = item.action_url.clone();
                                 let when = short_datetime(&item.created_at);
                                 rsx! {
@@ -190,7 +190,7 @@ fn severity_color(severity: &str) -> &'static str {
         "error" => "#ef4444",
         "warning" => "#f59e0b",
         "success" => "#22c55e",
-        _ => "#2dd4bf",
+        _ => "#00b2fc",
     }
 }
 

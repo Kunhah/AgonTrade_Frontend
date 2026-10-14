@@ -19,9 +19,27 @@ set -eu
 brand="$1"
 shift
 
+#
+# Logo paths are rewritten too, because a brand's logos need not share the source's
+# file names or format: Agon ships PNG/ICO, so every reference to an EpochalQuant
+# SVG is pointed at a `brand-*` file overlaid from brands/agon/images/. Keep the
+# `brand-` prefix on overlay rasters: the Dockerfile's raster prune spares it.
+# "Agon Trade" already says trade, so "EpochalQuant Trading" collapses to it
+# rather than reading "Agon Trade Trading".
 case "$brand" in
   epochalquant) exit 0 ;;
-  axiom) name="Axiom Finance" ;;
+  agon)
+    name="Agon Trade"
+    logos='
+      s{image/svg\+xml(\\?" href=\\?")/images/favicon\.svg}{image/x-icon$1/images/brand-favicon.ico}g;
+      s{/images/favicon\.svg}{/images/brand-favicon.ico}g;
+      s{/images/EpochalQuantLogoV3\(nobg\)\.svg}{/images/brand-icon.png}g;
+      s{/images/EpochalQuantLogoV3\(logo\)\.svg}{/images/brand-touch-icon.png}g;
+      s{/images/EpochalQuantLogoV2\((?:nobg|logonobg)\)\.svg}{/images/brand-icon-512.png}g;
+      s{/images/EpochalQuantLogoV2(?:\(logo\))?\.svg}{/images/brand-touch-icon.png}g;
+      s/\bEpochalQuant Trading\b/Agon Trade/g;
+    '
+    ;;
   *) echo "apply_brand: unknown brand '$brand'" >&2; exit 2 ;;
 esac
 
@@ -33,7 +51,7 @@ for dir in "$@"; do
       -name '*.rs' -o -name '*.json' -o -name '*.html' -o -name '*.css' -o \
       -name '*.js' -o -name '*.md' -o -name '*.txt' -o -name '*.xml' \
     \) -print0 \
-    | xargs -0 -r perl -pi -e "s/\\bEpochalQuant\\b/$name/g"
+    | xargs -0 -r perl -pi -e "$logos s/\\bEpochalQuant\\b/$name/g"
 
   if [ "$(basename "$dir")" = images ] && [ -d "$brand_dir/images" ]; then
     cp "$brand_dir"/images/* "$dir"/

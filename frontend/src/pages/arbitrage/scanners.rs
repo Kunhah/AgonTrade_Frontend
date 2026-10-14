@@ -7,6 +7,11 @@
 //!   and a slippage buffer.
 //! * Perp convergence - delta-neutral perp/perp spreads measured against each
 //!   pair's own usual offset. Signals only; it places no orders.
+//! * P2P - fiat <-> USDT ad books across seven venues (see `p2p.rs`).
+//!   Signals only; P2P settles by bank transfer.
+//! * Funding - perp/perp and spot/perp funding routes across eleven perp
+//!   venues, checked against last week's payments (see `funding.rs`).
+//! * Triangular and DEX <-> CEX - see `dex_routes.rs`.
 //!
 //! Every "use in paper" button hands the candidate to the Bots tab editor via
 //! the page context and switches to it, so the operator reviews the seeded
@@ -19,6 +24,10 @@ enum Screen {
     Stablecoin,
     Volatile,
     Perp,
+    P2p,
+    Funding,
+    Triangular,
+    DexCex,
 }
 
 /// Single-venue paper grids the operator asked to test directly. User-supplied
@@ -48,10 +57,13 @@ fn scanner_venue_type(venue: &str) -> &'static str {
 
 /// A search box treated as a small OR search, so its advertised example
 /// ("PYUSD or Bybit") matches either term instead of that literal phrase.
+/// The placeholder is translated, so the pt-br/es "or" (" OU ", " O ") splits too.
 fn search_terms(raw: &str) -> Vec<String> {
     raw.trim()
         .to_uppercase()
         .replace('|', " OR ")
+        .replace(" OU ", " OR ")
+        .replace(" O ", " OR ")
         .split(" OR ")
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
@@ -71,7 +83,7 @@ fn send_to_bots(mut ctx: ArbCtx, fields: Value) {
 }
 
 /// Status + venue-failure banner shared by the three scanners.
-fn venue_status(v: &Value, unavailable_title: &str, partial_title: &str) -> Element {
+fn venue_status(lang: Language, v: &Value, unavailable_title: &str, partial_title: &str) -> Element {
     let status = str_field(v, "status");
     if status != "unavailable" && status != "partial" {
         return rsx!();
@@ -89,7 +101,7 @@ fn venue_status(v: &Value, unavailable_title: &str, partial_title: &str) -> Elem
                     let name = str_field(&venue, "venue");
                     let detail = {
                         let d = str_field(&venue, "detail");
-                        if d.is_empty() || d == "—" { "unavailable".to_string() } else { d }
+                        if d.is_empty() || d == "—" { t(lang, "arbitrage.scan.unavailable").to_string() } else { d }
                     };
                     rsx! { p { class: "arb-opp-sub", "{name}: {detail}" } }
                 }
@@ -102,29 +114,51 @@ fn venue_status(v: &Value, unavailable_title: &str, partial_title: &str) -> Elem
 pub(super) fn ScannersTab(lang: Language) -> Element {
     let mut screen = use_signal(|| Screen::Stablecoin);
     rsx! {
-        h2 { class: "arb-section-h", "Scanners" }
-        p { class: "arb-sub", "Market screens that find candidates for a bot. Each one ranks what the market looks like right now or historically; none of them trades. “Use in paper” loads a candidate into the Bots editor for review." }
-        div { class: "arb-filters",
+        div { class: "arb-filters", style: "margin-top: 0;",
             button {
                 class: if screen() == Screen::Stablecoin { "arb-filter active" } else { "arb-filter" },
                 onclick: move |_| screen.set(Screen::Stablecoin),
-                "Stablecoin deviation"
+                { t(lang, "arbitrage.scan.tab.stablecoin") }
             }
             button {
                 class: if screen() == Screen::Volatile { "arb-filter active" } else { "arb-filter" },
                 onclick: move |_| screen.set(Screen::Volatile),
-                "Volatile routes"
+                { t(lang, "arbitrage.scan.tab.volatile") }
             }
             button {
                 class: if screen() == Screen::Perp { "arb-filter active" } else { "arb-filter" },
                 onclick: move |_| screen.set(Screen::Perp),
-                "Perp convergence"
+                { t(lang, "arbitrage.scan.tab.perp") }
+            }
+            button {
+                class: if screen() == Screen::P2p { "arb-filter active" } else { "arb-filter" },
+                onclick: move |_| screen.set(Screen::P2p),
+                { t(lang, "arbitrage.scan.tab.p2p") }
+            }
+            button {
+                class: if screen() == Screen::Funding { "arb-filter active" } else { "arb-filter" },
+                onclick: move |_| screen.set(Screen::Funding),
+                { t(lang, "arbitrage.scan.tab.funding") }
+            }
+            button {
+                class: if screen() == Screen::Triangular { "arb-filter active" } else { "arb-filter" },
+                onclick: move |_| screen.set(Screen::Triangular),
+                { t(lang, "arbitrage.scan.tab.triangular") }
+            }
+            button {
+                class: if screen() == Screen::DexCex { "arb-filter active" } else { "arb-filter" },
+                onclick: move |_| screen.set(Screen::DexCex),
+                { t(lang, "arbitrage.scan.tab.dexcex") }
             }
         }
         match screen() {
             Screen::Stablecoin => rsx!( StablecoinScanner { lang } ),
-            Screen::Volatile => rsx!( VolatileScanner {} ),
-            Screen::Perp => rsx!( PerpSpreadScanner {} ),
+            Screen::Volatile => rsx!( VolatileScanner { lang } ),
+            Screen::Perp => rsx!( PerpSpreadScanner { lang } ),
+            Screen::P2p => rsx!( super::p2p::P2pScanner { lang } ),
+            Screen::Funding => rsx!( super::funding::FundingScanner { lang } ),
+            Screen::Triangular => rsx!( super::dex_routes::TriangularScanner { lang } ),
+            Screen::DexCex => rsx!( super::dex_routes::DexCexScanner { lang } ),
         }
     }
 }
@@ -197,21 +231,21 @@ fn StablecoinScanner(lang: Language) -> Element {
         div { class: "arb-card", style: "margin-bottom: 1rem;",
             div { class: "arb-opp-head",
                 div {
-                    h3 { "Stablecoin deviation strategy · recurring stablecoin deviations" }
-                    p { class: "arb-opp-sub", "Finds lesser-known pairs with at least one year of recurring 0.25%+ daily movement. It does not require the coin to be cheap at this exact moment." }
+                    h3 { { t(lang, "arbitrage.scan.stable.title") } }
+                    p { class: "arb-opp-sub", { t(lang, "arbitrage.scan.stable.sub") } }
                 }
                 button {
                     class: "arb-btn ghost",
                     disabled: loading,
                     onclick: move |_| stablecoin_screen.restart(),
-                    if loading { "Screening…" } else { "Refresh" }
+                    { t(lang, if loading { "arbitrage.scan.screening" } else { "arbitrage.scan.refresh" }) }
                 }
             }
 
             // Requested one-venue paper grids.
             div { class: "arb-card", style: "margin: 0.8rem 0;",
-                strong { "Requested paper tests" }
-                p { class: "arb-opp-sub", "Load one market directly into a single-venue paper grid. These are user-supplied volatility tests, not scanner-approved recommendations; freshness, L2 walls, fees and the exit target are still enforced." }
+                strong { { t(lang, "arbitrage.scan.requested") } }
+                p { class: "arb-opp-sub", { t(lang, "arbitrage.scan.requested_sub") } }
                 div { class: "arb-presets",
                     for (symbol, venue) in SUGGESTED_GRID_PAPER_TESTS.iter().copied() {
                         button {
@@ -254,7 +288,7 @@ fn StablecoinScanner(lang: Language) -> Element {
                                     "makerFeeOverridesBps": maker,
                                 }));
                             },
-                            "{symbol} · {venue} → load"
+                            { tf(lang, "arbitrage.scan.load", &[("symbol", symbol.to_string()), ("venue", venue.to_string())]) }
                         }
                     }
                 }
@@ -262,49 +296,48 @@ fn StablecoinScanner(lang: Language) -> Element {
 
             div { class: "arb-form-grid",
                 div { class: "arb-field",
-                    label { "Search pair / venue" }
-                    input { value: "{scanner_search}", placeholder: "PYUSD or Bybit", oninput: move |e| scanner_search.set(e.value()) }
+                    label { { t(lang, "arbitrage.scan.search") } }
+                    input { value: "{scanner_search}", placeholder: format!("PYUSD {} Bybit", t(lang, "arbitrage.scan.or")), oninput: move |e| scanner_search.set(e.value()) }
                 }
                 div { class: "arb-field",
-                    label { "Minimum history days" }
+                    label { { t(lang, "arbitrage.scan.min_history") } }
                     input { r#type: "number", min: "1", value: "{scanner_min_history}", oninput: move |e| scanner_min_history.set(e.value()) }
                 }
                 div { class: "arb-field",
-                    label { "Minimum daily range (bps)" }
+                    label { { t(lang, "arbitrage.scan.min_range") } }
                     input { r#type: "number", min: "0", value: "{scanner_min_range}", oninput: move |e| scanner_min_range.set(e.value()) }
                 }
                 div { class: "arb-field",
-                    label { "Maximum open peg-breach days" }
+                    label { { t(lang, "arbitrage.scan.max_breach") } }
                     input { r#type: "number", min: "0", value: "{scanner_max_breach}", oninput: move |e| scanner_max_breach.set(e.value()) }
                 }
                 div { class: "arb-field",
-                    label { "Minimum supports" }
+                    label { { t(lang, "arbitrage.scan.min_supports") } }
                     input { r#type: "number", min: "2", max: "4", value: "{scanner_min_supports}", oninput: move |e| scanner_min_supports.set(e.value()) }
                 }
             }
             if let Some(v) = screen_value.as_ref() {
                 {
-                    let line = format!(
-                        "Status: {} · {} catalog assets · {} stable markets · {} shown",
-                        str_field(v, "status"),
-                        str_field(v, "catalog_assets"),
-                        str_field(v, "stablecoin_markets_considered"),
-                        shown_candidates.len()
-                    );
+                    let line = tf(lang, "arbitrage.scan.stable.status", &[
+                        ("status", str_field(v, "status")),
+                        ("assets", str_field(v, "catalog_assets")),
+                        ("markets", str_field(v, "stablecoin_markets_considered")),
+                        ("shown", shown_candidates.len().to_string()),
+                    ]);
                     rsx! { p { class: "arb-opp-sub", "{line}" } }
                 }
-                { venue_status(v, "Scanner has no exchange data. This is a connectivity/deployment failure, not a filter result.", "Some venues were unavailable, so this is a smaller-than-normal market universe.") }
+                { venue_status(lang, v, t(lang, "arbitrage.scan.no_data_detail"), t(lang, "arbitrage.scan.partial")) }
             }
             if loading {
-                div { class: "arb-empty", "Loading stablecoin scanner…" }
+                div { class: "arb-empty", { t(lang, "arbitrage.scan.stable.loading") } }
             } else if screen_value.is_none() {
                 div { class: "arb-empty", { t(lang, "arbitrage.unreachable") } }
             } else if shown_candidates.is_empty() {
-                div { class: "arb-empty", "No qualified pair matches these filters. Rejected rows remain visible below with their reasons." }
+                div { class: "arb-empty", { t(lang, "arbitrage.scan.stable.none") } }
             } else {
                 div { class: "arb-note",
-                    strong { "How to run the method: " }
-                    "choose a historically qualified pair below and click “Use stablecoin deviation strategy in paper,” review its detected support levels and connected venues in the Bots editor, then save. The bot divides capital across 2–4 live order-book walls, posts a bid one tick ahead of a buy wall, and after a fill posts the exit immediately before a sell wall. It stops qualifying coins that remain outside 0.99–1.01 for more than five daily closes."
+                    strong { { t(lang, "arbitrage.scan.stable.howto_h") } }
+                    { t(lang, "arbitrage.scan.stable.howto") }
                 }
                 div { class: "arb-grid", style: "margin-top: 0.8rem;",
                     for candidate in shown_candidates.iter().cloned() {
@@ -332,7 +365,7 @@ fn StablecoinScanner(lang: Language) -> Element {
                                 let s = supports.iter().map(|support| {
                                     format!("{:.4} ({}×)", f(support, "price"), str_field(support, "touches"))
                                 }).collect::<Vec<_>>().join(", ");
-                                if s.is_empty() { "none".to_string() } else { s }
+                                if s.is_empty() { t(lang, "arbitrage.scan.none_word").to_string() } else { s }
                             };
                             let accts_for_seed = accts.clone();
                             rsx! {
@@ -341,18 +374,20 @@ fn StablecoinScanner(lang: Language) -> Element {
                                         h3 { "#{rank} {pair}" }
                                         span { class: "arb-pill", "{venue}" }
                                     }
-                                    p { class: "arb-opp-sub", "{matching_venues} matching venues · current discount {current_discount} bps" }
-                                    p { class: "arb-opp-sub", "{history} days · historical average range {range} bps/day" }
-                                    p { class: "arb-opp-sub", "{net_range} bps/day left after the {round_trip_cost} bps round trip ({maker_fee} maker + {taker_fee} taker)" }
-                                    p { class: "arb-opp-sub", "Supports (last {support_window} days): {support_text}" }
+                                    p { class: "arb-opp-sub", { tf(lang, "arbitrage.scan.stable.venues", &[("venues", matching_venues), ("discount", current_discount)]) } }
+                                    p { class: "arb-opp-sub", { tf(lang, "arbitrage.scan.stable.history", &[("days", history), ("range", range)]) } }
+                                    p { class: "arb-opp-sub",
+                                        { tf(lang, "arbitrage.scan.stable.net", &[("net", net_range), ("cost", round_trip_cost), ("maker", maker_fee), ("taker", taker_fee)]) }
+                                    }
+                                    p { class: "arb-opp-sub", { tf(lang, "arbitrage.scan.stable.supports", &[("days", support_window), ("list", support_text)]) } }
                                     if !risk_text.is_empty() {
-                                        p { class: "arb-opp-sub warn", "Warnings: {risk_text}" }
+                                        p { class: "arb-opp-sub warn", { tf(lang, "arbitrage.scan.warnings", &[("list", risk_text)]) } }
                                     }
                                     button {
                                         class: "arb-btn",
                                         r#type: "button",
                                         onclick: move |_| seed_stablecoin_candidate(ctx, &candidate, &accts_for_seed),
-                                        "Use stablecoin deviation strategy in paper"
+                                        { t(lang, "arbitrage.scan.stable.use") }
                                     }
                                 }
                             }
@@ -362,7 +397,7 @@ fn StablecoinScanner(lang: Language) -> Element {
             }
             if let Some(rejected) = screen_value.as_ref().map(|value| array_at(value, "rejected_preview")) {
                 details { style: "margin-top: 0.8rem;",
-                    summary { "Rejected preview ({rejected.len()})" }
+                    summary { { tf(lang, "arbitrage.scan.rejected", &[("n", rejected.len().to_string())]) } }
                     for candidate in rejected.iter() {
                         {
                             let rejected_pair = format!("{}/{}", str_field(candidate, "base"), str_field(candidate, "quote"));
@@ -378,7 +413,7 @@ fn StablecoinScanner(lang: Language) -> Element {
                     }
                 }
             }
-            p { class: "arb-opp-sub", "These controls rank historical watchlist candidates; they do not manufacture an entry. Current thin depth, low volume, single-venue coverage and broad depeg are shown as warnings and are rechecked before every paper or live order." }
+            p { class: "arb-opp-sub", { t(lang, "arbitrage.scan.stable.footer") } }
         }
     }
 }
@@ -499,7 +534,7 @@ fn seed_stablecoin_candidate(mut ctx: ArbCtx, candidate: &Value, accts: &[Value]
 }
 
 #[component]
-fn VolatileScanner() -> Element {
+fn VolatileScanner(lang: Language) -> Element {
     let ctx = use_context::<ArbCtx>();
     let mut screen = use_resource(|| async move {
         fetch("/api/arbitrage/api/v1/volatile-screen").await
@@ -533,42 +568,41 @@ fn VolatileScanner() -> Element {
         div { class: "arb-card",
             div { class: "arb-opp-head",
                 div {
-                    h3 { "Volatile cross-exchange scanner · immediate spot routes" }
-                    p { class: "arb-opp-sub", "Finds net-positive routes to buy on one venue and sell on another after configured fees and a slippage buffer." }
+                    h3 { { t(lang, "arbitrage.scan.vol.title") } }
+                    p { class: "arb-opp-sub", { t(lang, "arbitrage.scan.vol.sub") } }
                 }
                 button {
                     class: "arb-btn ghost",
                     disabled: loading,
                     onclick: move |_| screen.restart(),
-                    if loading { "Screening…" } else { "Refresh" }
+                    { t(lang, if loading { "arbitrage.scan.screening" } else { "arbitrage.scan.refresh" }) }
                 }
             }
             div { class: "arb-form-grid",
                 div { class: "arb-field",
-                    label { "Search pair / venue" }
-                    input { value: "{search}", placeholder: "BTC or Binance", oninput: move |e| search.set(e.value()) }
+                    label { { t(lang, "arbitrage.scan.search") } }
+                    input { value: "{search}", placeholder: format!("BTC {} Binance", t(lang, "arbitrage.scan.or")), oninput: move |e| search.set(e.value()) }
                 }
                 div { class: "arb-field",
-                    label { "Minimum net edge (bps)" }
+                    label { { t(lang, "arbitrage.scan.min_net_edge") } }
                     input { r#type: "number", min: "0", step: "1", value: "{min_edge}", oninput: move |e| min_edge.set(e.value()) }
                 }
             }
             if loading {
-                div { class: "arb-empty", "Screening routes…" }
+                div { class: "arb-empty", { t(lang, "arbitrage.scan.vol.loading") } }
             } else if let Some(v) = value.as_ref() {
                 {
-                    let line = format!(
-                        "Status: {} · {} volatile markets · {} positive routes · {} shown",
-                        str_field(v, "status"),
-                        str_field(v, "volatile_markets_considered"),
-                        str_field(v, "positive_routes_considered"),
-                        visible.len()
-                    );
+                    let line = tf(lang, "arbitrage.scan.vol.status", &[
+                        ("status", str_field(v, "status")),
+                        ("markets", str_field(v, "volatile_markets_considered")),
+                        ("routes", str_field(v, "positive_routes_considered")),
+                        ("shown", visible.len().to_string()),
+                    ]);
                     rsx! { p { class: "arb-opp-sub", "{line}" } }
                 }
-                { venue_status(v, "Scanner has no exchange data.", "Some venues were unavailable, so this is a smaller-than-normal market universe.") }
+                { venue_status(lang, v, t(lang, "arbitrage.scan.no_data"), t(lang, "arbitrage.scan.partial")) }
                 if visible.is_empty() {
-                    div { class: "arb-empty", "No positive route matches these filters. Rejected rows remain visible below with their reasons." }
+                    div { class: "arb-empty", { t(lang, "arbitrage.scan.vol.none") } }
                 } else {
                     div { class: "arb-grid",
                         for c in visible.iter().cloned() {
@@ -597,12 +631,14 @@ fn VolatileScanner() -> Element {
                                     div { class: "arb-card",
                                         div { class: "arb-opp-head",
                                             h3 { "#{rank} {pair}" }
-                                            span { class: "arb-opp-edge pos", "{net} bps net" }
+                                            span { class: "arb-opp-edge pos", { tf(lang, "arbitrage.scan.bps_net", &[("n", net.clone())]) } }
                                         }
-                                        p { class: "arb-opp-sub", "Buy {buy_venue} at {buy_ask} → sell {sell_venue} at {sell_bid}" }
-                                        p { class: "arb-opp-sub", "{net} bps net from {gross} bps gross" }
-                                        p { class: "arb-opp-sub", "Fees: {buy_fee} + {sell_fee} bps · slippage buffer {slip} bps" }
-                                        p { class: "arb-opp-sub", "Top depth: ${buy_depth} buy · ${sell_depth} sell" }
+                                        p { class: "arb-opp-sub",
+                                            { tf(lang, "arbitrage.scan.vol.route", &[("buy", buy_venue.clone()), ("ask", buy_ask), ("sell", sell_venue.clone()), ("bid", sell_bid)]) }
+                                        }
+                                        p { class: "arb-opp-sub", { tf(lang, "arbitrage.scan.vol.net_gross", &[("net", net), ("gross", gross)]) } }
+                                        p { class: "arb-opp-sub", { tf(lang, "arbitrage.scan.vol.fees", &[("buy", buy_fee), ("sell", sell_fee), ("slip", slip)]) } }
+                                        p { class: "arb-opp-sub", { tf(lang, "arbitrage.scan.vol.depth", &[("buy", buy_depth), ("sell", sell_depth)]) } }
                                         if !risk_text.is_empty() {
                                             p { class: "arb-opp-sub warn", "{risk_text}" }
                                         }
@@ -634,7 +670,7 @@ fn VolatileScanner() -> Element {
                                                     "selectedExchanges": venues,
                                                 }));
                                             },
-                                            "Use route in paper"
+                                            { t(lang, "arbitrage.scan.vol.use") }
                                         }
                                     }
                                 }
@@ -646,7 +682,7 @@ fn VolatileScanner() -> Element {
                     let rejected = array_at(v, "rejected_preview");
                     rsx! {
                         details { style: "margin-top: 0.8rem;",
-                            summary { "Rejected preview ({rejected.len()})" }
+                            summary { { tf(lang, "arbitrage.scan.rejected", &[("n", rejected.len().to_string())]) } }
                             for c in rejected.iter() {
                                 {
                                     let line = format!(
@@ -664,15 +700,15 @@ fn VolatileScanner() -> Element {
                     }
                 }
             } else {
-                div { class: "arb-empty", "The volatile scanner could not be reached. The arbitrage service may be down or still starting." }
+                div { class: "arb-empty", { t(lang, "arbitrage.scan.vol.unreachable") } }
             }
-            p { class: "arb-opp-sub", "Routes are a moment-in-time screen, not a promise of execution. The bot rechecks both order books, depth, fees and net edge immediately before placing an order." }
+            p { class: "arb-opp-sub", { t(lang, "arbitrage.scan.vol.footer") } }
         }
     }
 }
 
 #[component]
-fn PerpSpreadScanner() -> Element {
+fn PerpSpreadScanner(lang: Language) -> Element {
     let mut screen = use_resource(|| async move {
         fetch("/api/arbitrage/api/v1/perp-spread-screen").await
     });
@@ -683,64 +719,65 @@ fn PerpSpreadScanner() -> Element {
         div { class: "arb-card",
             div { class: "arb-opp-head",
                 div {
-                    h3 { "Perp convergence scanner · delta-neutral, held to close" }
-                    p { class: "arb-opp-sub", "Long the cheaper perp venue, short the richer one, hold until the pair returns to its usual offset. Edge is the deviation from that offset - not the raw gap, most of which never converges." }
+                    h3 { { t(lang, "arbitrage.scan.perp.title") } }
+                    p { class: "arb-opp-sub", { t(lang, "arbitrage.scan.perp.sub") } }
                 }
                 button {
                     class: "arb-btn ghost",
                     disabled: loading,
                     onclick: move |_| screen.restart(),
-                    if loading { "Scanning…" } else { "Refresh" }
+                    { t(lang, if loading { "arbitrage.scan.scanning" } else { "arbitrage.scan.refresh" }) }
                 }
             }
             if loading {
-                div { class: "arb-empty", "Scanning perps…" }
+                div { class: "arb-empty", { t(lang, "arbitrage.scan.perp.loading") } }
             } else if let Some(v) = value.as_ref() {
                 {
                     let collisions = f(v, "ticker_collisions");
-                    let mut line = format!(
-                        "Status: {} · {} contracts on both venues · {} with a trusted baseline · widest raw gap {:.1} bps",
-                        str_field(v, "status"),
-                        str_field(v, "pairs_compared"),
-                        str_field(v, "pairs_warm"),
-                        f(v, "widest_raw_spread_bps")
-                    );
+                    let mut line = tf(lang, "arbitrage.scan.perp.status", &[
+                        ("status", str_field(v, "status")),
+                        ("pairs", str_field(v, "pairs_compared")),
+                        ("warm", str_field(v, "pairs_warm")),
+                        ("gap", format!("{:.1}", f(v, "widest_raw_spread_bps"))),
+                    ]);
                     if collisions > 0.0 {
-                        line.push_str(&format!(" · {collisions} ticker collision(s) excluded"));
+                        line.push_str(&tf(lang, "arbitrage.scan.perp.collisions", &[("n", collisions.to_string())]));
                     }
                     rsx! { p { class: "arb-opp-sub", "{line}" } }
                 }
-                { venue_status(v, "Scanner has no perp venue data.", "One perp venue was unavailable, so only part of the universe was compared.") }
+                { venue_status(lang, v, t(lang, "arbitrage.scan.perp.no_data"), t(lang, "arbitrage.scan.perp.partial")) }
                 if f(v, "pairs_warm") == 0.0 {
-                    div { class: "arb-note", "Baselines are still building. Each pair needs its normal offset observed over time before a deviation means anything, so nothing qualifies during the first several minutes of a fresh scanner." }
+                    div { class: "arb-note", { t(lang, "arbitrage.scan.perp.warming") } }
                 }
                 {
                     let candidates = array_at(v, "candidates");
                     rsx! {
                         if candidates.is_empty() {
-                            div { class: "arb-empty", "No convergence candidate clears fees, funding and the baseline right now. Rejected rows below show which gate each one failed." }
+                            div { class: "arb-empty", { t(lang, "arbitrage.scan.perp.none") } }
                         } else {
                             div { class: "arb-grid",
                                 for row in candidates.iter() {
                                     {
-                                        let depth = if bool_field(row, "depth_verified") { "depth confirmed on both legs" } else { "depth not probed" };
+                                        let depth = t(lang, if bool_field(row, "depth_verified") { "arbitrage.scan.perp.depth_ok" } else { "arbitrage.scan.perp.depth_no" });
                                         let funding = f(row, "funding_carry_bps");
                                         let head = format!("#{} {}", str_field(row, "rank"), str_field(row, "symbol"));
-                                        let net = format!("{:.1} bps net", f(row, "net_edge_bps"));
-                                        let legs = format!(
-                                            "Long {} at {} · short {} at {}",
-                                            str_field(row, "long_venue"), format_price(f(row, "long_ask")),
-                                            str_field(row, "short_venue"), format_price(f(row, "short_bid"))
-                                        );
-                                        let gap = format!(
-                                            "Raw gap {:.1} bps, of which {:.1} can converge (baseline {:.1} bps)",
-                                            f(row, "entry_spread_bps"), f(row, "deviation_bps"), f(row, "baseline_spread_bps")
-                                        );
-                                        let costs = format!(
-                                            "Fees {:.1} bps round trip · funding {}{:.1} bps over the hold",
-                                            f(row, "roundtrip_fee_bps"), if funding >= 0.0 { "+" } else { "" }, funding
-                                        );
-                                        let obs = format!("{} baseline observations · {depth}", str_field(row, "observations"));
+                                        let net = tf(lang, "arbitrage.scan.bps_net", &[("n", format!("{:.1}", f(row, "net_edge_bps")))]);
+                                        let legs = tf(lang, "arbitrage.scan.perp.legs", &[
+                                            ("long", str_field(row, "long_venue")),
+                                            ("ask", format_price(f(row, "long_ask"))),
+                                            ("short", str_field(row, "short_venue")),
+                                            ("bid", format_price(f(row, "short_bid"))),
+                                        ]);
+                                        let gap = tf(lang, "arbitrage.scan.perp.gap", &[
+                                            ("raw", format!("{:.1}", f(row, "entry_spread_bps"))),
+                                            ("dev", format!("{:.1}", f(row, "deviation_bps"))),
+                                            ("base", format!("{:.1}", f(row, "baseline_spread_bps"))),
+                                        ]);
+                                        let costs = tf(lang, "arbitrage.scan.perp.costs", &[
+                                            ("fees", format!("{:.1}", f(row, "roundtrip_fee_bps"))),
+                                            ("funding", format!("{}{funding:.1}", if funding >= 0.0 { "+" } else { "" })),
+                                        ]);
+                                        let obs = tf(lang, "arbitrage.scan.perp.obs", &[("n", str_field(row, "observations")), ("depth", depth.to_string())]);
                                         rsx! {
                                             div { class: "arb-card",
                                                 div { class: "arb-opp-head",
@@ -778,18 +815,20 @@ fn PerpSpreadScanner() -> Element {
                     let rejected = array_at(v, "rejected_preview");
                     rsx! {
                         details { style: "margin-top: 0.8rem;",
-                            summary { "Rejected preview ({rejected.len()})" }
+                            summary { { tf(lang, "arbitrage.scan.rejected", &[("n", rejected.len().to_string())]) } }
                             for row in rejected.iter() {
                                 {
                                     let reason = {
                                         let r = str_field(row, "reject_reason");
-                                        if r.is_empty() || r == "—" { "unspecified".to_string() } else { r }
+                                        if r.is_empty() || r == "—" { t(lang, "arbitrage.scan.unspecified").to_string() } else { r }
                                     };
-                                    let line = format!(
-                                        "{} · long {} / short {} · raw {:.1} bps: {reason}",
-                                        str_field(row, "symbol"), str_field(row, "long_venue"),
-                                        str_field(row, "short_venue"), f(row, "entry_spread_bps")
-                                    );
+                                    let line = tf(lang, "arbitrage.scan.perp.rejected_line", &[
+                                        ("symbol", str_field(row, "symbol")),
+                                        ("long", str_field(row, "long_venue")),
+                                        ("short", str_field(row, "short_venue")),
+                                        ("raw", format!("{:.1}", f(row, "entry_spread_bps"))),
+                                        ("reason", reason),
+                                    ]);
                                     rsx! { p { class: "arb-opp-sub", "{line}" } }
                                 }
                             }
@@ -797,9 +836,9 @@ fn PerpSpreadScanner() -> Element {
                     }
                 }
             } else {
-                div { class: "arb-empty", "The perp scanner could not be reached. The arbitrage service may be down or still starting." }
+                div { class: "arb-empty", { t(lang, "arbitrage.scan.perp.unreachable") } }
             }
-            p { class: "arb-opp-sub", "Signals only - this strategy places no orders. Both legs are perpetuals, so the position carries funding and needs margin on each venue; the gap is realised at convergence, never instantly." }
+            p { class: "arb-opp-sub", { t(lang, "arbitrage.scan.perp.footer") } }
         }
     }
 }

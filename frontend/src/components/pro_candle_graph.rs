@@ -236,7 +236,7 @@ pub fn ProCandleGraph(
                 div {
                     style: "display: flex; align-items: center; gap: 0.85rem; min-width: 0;",
                     div {
-                        style: "width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #19d79b 0%, #0f6f54 100%); display: grid; place-items: center; color: #071015; font-weight: 700; font-size: 0.85rem;",
+                        style: "width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #7fd3ff 0%, #00b2fc 100%); display: grid; place-items: center; color: #04101f; font-weight: 700; font-size: 0.85rem;",
                         {pair.chars().filter(|ch| ch.is_alphanumeric()).take(3).collect::<String>()}
                     }
                     div {
@@ -267,7 +267,7 @@ pub fn ProCandleGraph(
                     span {
                         style: format!(
                             "display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.32rem 0.55rem; border-radius: 999px; background: rgba(255,255,255,0.04); color: {}; font-size: 0.75rem; font-weight: 600;",
-                            if is_connected { "#86f1c7" } else if is_connecting { "#ffd784" } else { "#ff9aa6" }
+                            if is_connected { "#8fd8ff" } else if is_connecting { "#ffd784" } else { "#ff9aa6" }
                         ),
                         span {
                             style: format!(
@@ -626,7 +626,7 @@ pub fn ProCandleGraph(
                                 text {
                                     x: CHART_WIDTH - PADDING_RIGHT + 38.0,
                                     y: last_y + 3.5,
-                                    fill: "#86f1c7",
+                                    fill: "#8fd8ff",
                                     "text-anchor": "middle",
                                     "font-size": "10.5px",
                                     "font-family": VALUE_FONT,

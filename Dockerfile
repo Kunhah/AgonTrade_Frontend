@@ -153,10 +153,10 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
     cargo fetch
 
 # Which site this image is. The same source ships as more than one brand:
-# `epochalquant` (the default) builds the tree as-is, any other value rewrites the
-# display name and logos before compiling -- see scripts/apply_brand.sh. Every
-# frontend change therefore reaches every brand; publish_images.sh builds them all.
-ARG SITE_BRAND=epochalquant
+# `agon` (the default, the brand being launched) rewrites the display name and
+# logos before compiling -- see scripts/apply_brand.sh; `epochalquant` builds the
+# tree as-is. Every frontend change therefore reaches every brand.
+ARG SITE_BRAND=agon
 COPY scripts/apply_brand.sh scripts/apply_brand.sh
 
 # Copy backend-related sources first so frontend-only changes don't invalidate
@@ -271,7 +271,7 @@ ARG EQ_TURNSTILE_SITE_KEY="0x4AAAAAADHwLKSe157r_GKX"
 ENV EQ_TURNSTILE_SITE_KEY=${EQ_TURNSTILE_SITE_KEY}
 # Public site origin baked into canonical/OG/hreflang URLs by the SSG. Override
 # at build time with --build-arg EPOCHALQUANT_SITE_URL=https://your-domain.
-ARG EPOCHALQUANT_SITE_URL="https://epochalquant.cloud"
+ARG EPOCHALQUANT_SITE_URL="https://agontrade.io"
 ENV EPOCHALQUANT_SITE_URL=${EPOCHALQUANT_SITE_URL}
 # Force SSG to derive the cache-bust `?v=` string from the WASM content hash.
 # If the WASM can't be read at this point the build MUST fail rather than fall
@@ -292,7 +292,8 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
 # fonts go straight into the runtime stage as their own layer.
 #
 # images/ and static/ DO stay here, because each holds files the compression pass
-# below must see: images/ has 7 SVGs (logo + favicon, loaded on every page) and
+# below must see: images/ has 7 SVGs (logo + favicon, loaded on every page; a
+# brand build points its pages at brand-* rasters instead) and
 # static/downloads/ has two .html guides. What we actually want out of the volatile
 # layer is the bulk -- 20.8MB of raster and 19.6MB of APKs -- and that is pruned
 # after compression instead (see the prune step below).
@@ -369,8 +370,11 @@ RUN set -eux; \
 # Keep these patterns in sync with the runtime stage's stable COPYs. A file matched
 # here but not re-supplied there would silently vanish from the image -- the
 # asset-graph gate in publish_images.sh is the backstop that would catch it.
+#
+# `brand-*` files are the exception: apply_brand.sh overlays them from brands/, so the
+# runtime stage's `COPY images` cannot re-supply them. They are small and stay here.
 RUN set -eux; \
-    find web-dist/images -type f \( \
+    find web-dist/images -type f ! -name 'brand-*' \( \
         -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o \
         -iname '*.webp' -o -iname '*.gif' -o -iname '*.ico' \
     \) -delete; \

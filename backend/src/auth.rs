@@ -18,10 +18,13 @@ use crate::email_service::{EmailService, TrialEmailDay};
 use crate::passwords::{hash_password, verify_password, PasswordError, PasswordVerification};
 use crate::shared::postgres;
 
+#[path = "auth_signup.rs"]
+pub mod signup;
+
 const ROLE_USER_CODE: &str = "10001";
 const ROLE_ADMIN_CODE: &str = "941732879";
 const ROLE_ADMIN_ALIASES: &[&str] = &["warden-7f9c42"];
-const TERMS_VERSION: &str = "2026-02-ai-draft-v1";
+const TERMS_VERSION: &str = "2026-10-14-age-v2";
 const PRIVACY_VERSION: &str = "2026-02-ai-draft-v1";
 const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$5v2YvH6vJ9l6A5PoZQ3j2Q$7fJ5FhV2QZ/2qk6ju5M2s8hN0Xngf3QmAqS0QY1i4V0";
 const TOTP_PERIOD_SECONDS: i64 = 30;
@@ -57,6 +60,10 @@ pub struct RegisterRequest {
     /// server-side; see [`crate::turnstile`].
     #[serde(default)]
     pub cf_turnstile_token: Option<String>,
+    /// Plan picked on the form (`tier=pro&billing=annual&...`), replayed as
+    /// checkout parameters when the confirmation link signs the user in.
+    #[serde(default)]
+    pub signup_plan: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +85,19 @@ pub struct RegisterResponse {
     pub success: bool,
     pub message: String,
     pub user_id: Option<Uuid>,
+    /// True when the account is already active (the sign-in provider verified
+    /// the email) and the response carries session cookies.
+    #[serde(default)]
+    pub session_started: bool,
+}
+
+/// Everything `register_user` produced, including what must not go back in
+/// the JSON body (the session tokens).
+pub struct RegisterOutcome {
+    pub response: RegisterResponse,
+    pub session: Option<LoginResponse>,
+    /// Wallet proven during sign-up, to link for trading.
+    pub wallet_address: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -551,25 +571,48 @@ impl AuthService {
             .await
             .map_err(|e| AuthError::Database(format!("failed Postgres auth init: {e}")))?;
         initialize_auth_schema(&pool).await?;
+        signup::initialize_signup_schema(&pool).await?;
+        for statement in crate::renewal_notices::SCHEMA {
+            sqlx::query(statement)
+                .execute(&pool)
+                .await
+                .map_err(|e| AuthError::Database(e.to_string()))?;
+        }
         Ok(Self {
             pool,
             email_service,
         })
     }
 
+    /// Create an account from the register form. `signup_token` is the
+    /// pending sign-up from Google, X, Discord or a wallet, when the visitor
+    /// started there; those accounts need no password.
     pub async fn register_user(
         &self,
         payload: RegisterRequest,
+        signup_token: Option<Uuid>,
         consent_ip: Option<String>,
         consent_user_agent: Option<String>,
-    ) -> Result<RegisterResponse, AuthError> {
+    ) -> Result<RegisterOutcome, AuthError> {
         let username = payload.username.trim().to_string();
         let email = payload.email.trim().to_lowercase();
-        if username.is_empty() || payload.password.trim().is_empty() || email.is_empty() {
+        let password_required = signup_token.is_none();
+        if username.is_empty()
+            || email.is_empty()
+            || (password_required && payload.password.trim().is_empty())
+        {
             return Err(AuthError::Validation(
                 "Username, email, and password are required".into(),
             ));
         }
+        if let Some(token) = signup_token {
+            if self.signup_intent(token).await?.is_none() {
+                return Err(AuthError::Validation(
+                    "Your sign-in expired. Please choose a sign-in method again.".into(),
+                ));
+            }
+        }
+        let signup_plan = signup::sanitize_signup_plan(payload.signup_plan.as_deref());
         if !payload.terms_accepted || !payload.privacy_accepted || !payload.risk_acknowledged {
             return Err(AuthError::Validation(
                 "Terms of Service, Privacy Policy, and risk acknowledgment are required".into(),
@@ -602,7 +645,13 @@ impl AuthService {
             return Err(AuthError::AlreadyExists("Email already in use".into()));
         }
 
-        let password_hash = hash_password(&payload.password).map_err(map_password_error)?;
+        let password = if payload.password.trim().is_empty() {
+            Uuid::new_v4().to_string()
+        } else {
+            payload.password.clone()
+        };
+        let consent_ip_for_trial = consent_ip.clone();
+        let password_hash = hash_password(&password).map_err(map_password_error)?;
         let confirmation_token = Uuid::new_v4().to_string();
         let user_id = Uuid::new_v4();
         let created_at = Utc::now();
@@ -652,6 +701,38 @@ impl AuthService {
             Err(err) => return Err(AuthError::Database(err.to_string())),
         }
 
+        self.store_signup_plan(user_id, signup_plan).await;
+
+        let mut completion = None;
+        if let Some(token) = signup_token {
+            match self
+                .complete_pending_signup(token, user_id, &email, consent_ip_for_trial.as_deref())
+                .await
+            {
+                Ok(done) => completion = Some(done),
+                Err(err) => {
+                    let _ = self.delete_user_by_id(user_id).await;
+                    return Err(err);
+                }
+            }
+        }
+        if let Some(done) = completion.as_mut() {
+            if let Some(session) = done.session.take() {
+                self.record_subscription_event(user_id, &email, 0, 0, "signup", "signup", None)
+                    .await;
+                return Ok(RegisterOutcome {
+                    response: RegisterResponse {
+                        success: true,
+                        message: "Account created.".into(),
+                        user_id: Some(user_id),
+                        session_started: true,
+                    },
+                    session: Some(session),
+                    wallet_address: done.wallet_address.take(),
+                });
+            }
+        }
+
         if let Err(err) = self
             .send_confirmation_email(&email, &username, &confirmation_token)
             .await
@@ -672,10 +753,15 @@ impl AuthService {
         self.record_subscription_event(user_id, &email, 0, 0, "signup", "signup", None)
             .await;
 
-        Ok(RegisterResponse {
-            success: true,
-            message: "Account created. Check your email to confirm.".into(),
-            user_id: Some(user_id),
+        Ok(RegisterOutcome {
+            response: RegisterResponse {
+                success: true,
+                message: "Account created. Check your email to confirm.".into(),
+                user_id: Some(user_id),
+                session_started: false,
+            },
+            session: None,
+            wallet_address: completion.and_then(|done| done.wallet_address),
         })
     }
 
@@ -856,125 +942,6 @@ impl AuthService {
         let is_admin = is_admin_user(&user);
         let post_login_path = post_login_path_for_user(&user);
 
-        Ok(LoginResponse {
-            success: true,
-            username: user.username,
-            user_id: user.id,
-            email: user.email,
-            tier: user.tier.as_i32(),
-            is_admin,
-            post_login_path,
-            access_token,
-            refresh_token,
-            expires_in,
-        })
-    }
-
-    pub async fn authenticate_oauth(
-        &self,
-        email: String,
-        username: String,
-    ) -> Result<LoginResponse, AuthError> {
-        let email = email.trim().to_lowercase();
-        let username = username.trim().to_string();
-        if email.is_empty() || username.is_empty() {
-            return Err(AuthError::Validation(
-                "Email and username are required".into(),
-            ));
-        }
-
-        let user = match self.fetch_user_by_email(&email).await? {
-            Some(user) => user,
-            None => {
-                if self.fetch_user(&username).await?.is_some() {
-                    return Err(AuthError::AlreadyExists("Username already exists".into()));
-                }
-                let user_id = Uuid::new_v4();
-                let password_hash =
-                    hash_password(&Uuid::new_v4().to_string()).map_err(map_password_error)?;
-                let created_at = Utc::now();
-                let roles = vec![default_role_code()];
-                let result = sqlx::query(
-                    r#"
-                    INSERT INTO users (
-                        id, username, email, password_hash, tier, roles, is_active, email_verified,
-                        confirmation_token, two_factor_enabled, created_at, updated_at
-                    ) VALUES (
-                        $1, $2, $3, $4, 0, $5, TRUE, TRUE,
-                        NULL, FALSE, $6, $6
-                    )
-                    "#,
-                )
-                .bind(user_id)
-                .bind(&username)
-                .bind(&email)
-                .bind(password_hash)
-                .bind(&roles)
-                .bind(created_at)
-                .execute(&self.pool)
-                .await;
-                match result {
-                    Ok(_) => {}
-                    Err(err) if is_unique_violation(&err) => {
-                        return self.authenticate_oauth_existing(&email, &username).await;
-                    }
-                    Err(err) => return Err(AuthError::Database(err.to_string())),
-                }
-                self.fetch_user_by_email(&email)
-                    .await?
-                    .ok_or(AuthError::InvalidCredentials)?
-            }
-        };
-
-        if !user.is_active {
-            return Err(AuthError::InvalidCredentials);
-        }
-        if !user.confirmed {
-            return Err(AuthError::Unconfirmed);
-        }
-        if is_admin_user(&user) {
-            return Err(AuthError::AdminOauthBlocked);
-        }
-
-        let (access_token, refresh_token, expires_in) =
-            generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
-        self.persist_refresh_session(&user, &refresh_token, None)
-            .await?;
-        let is_admin = is_admin_user(&user);
-        let post_login_path = post_login_path_for_user(&user);
-
-        Ok(LoginResponse {
-            success: true,
-            username: user.username,
-            user_id: user.id,
-            email: user.email,
-            tier: user.tier.as_i32(),
-            is_admin,
-            post_login_path,
-            access_token,
-            refresh_token,
-            expires_in,
-        })
-    }
-
-    async fn authenticate_oauth_existing(
-        &self,
-        email: &str,
-        _username: &str,
-    ) -> Result<LoginResponse, AuthError> {
-        let user = self
-            .fetch_user_by_email(email)
-            .await?
-            .ok_or(AuthError::InvalidCredentials)?;
-        if is_admin_user(&user) {
-            return Err(AuthError::AdminOauthBlocked);
-        }
-        let (access_token, refresh_token, expires_in) =
-            generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
-        self.persist_refresh_session(&user, &refresh_token, None)
-            .await?;
-        let is_admin = is_admin_user(&user);
-        let post_login_path = post_login_path_for_user(&user);
         Ok(LoginResponse {
             success: true,
             username: user.username,

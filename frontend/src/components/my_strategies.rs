@@ -83,7 +83,7 @@ async fn api_post<T: serde::de::DeserializeOwned>(_path: &str, _body: Value) -> 
 fn status_pill_style(status: &str) -> &'static str {
     match status {
         "live" => "padding: 0.16rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #22c55e; border: 1px solid rgba(34,197,94,0.5); background: rgba(34,197,94,0.12);",
-        "validated" => "padding: 0.16rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #2dd4bf; border: 1px solid rgba(45,212,191,0.5); background: rgba(45,212,191,0.1);",
+        "validated" => "padding: 0.16rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #2dd4bf; border: 1px solid rgba(45, 212, 191,0.5); background: rgba(45, 212, 191,0.1);",
         "paper" => "padding: 0.16rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #eab308; border: 1px solid rgba(234,179,8,0.5); background: rgba(234,179,8,0.1);",
         "deprecated" => "padding: 0.16rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #f87171; border: 1px solid rgba(248,113,113,0.45); background: rgba(248,113,113,0.08);",
         _ => "padding: 0.16rem 0.6rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #94a3b8; border: 1px solid rgba(148,163,184,0.4); background: rgba(148,163,184,0.08);",
@@ -162,7 +162,7 @@ pub fn MyStrategiesSection(lang: Language) -> Element {
                 }
                 button {
                     r#type: "button",
-                    style: "padding: 0.5rem 0.95rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.86rem; border: none; cursor: pointer;",
+                    style: "padding: 0.5rem 0.95rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; font-size: 0.86rem; border: none; cursor: pointer;",
                     onclick: move |_| {
                         let showing = *show_create.read();
                         show_create.set(!showing);
@@ -234,7 +234,7 @@ pub fn MyStrategiesSection(lang: Language) -> Element {
                                 div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.65rem;",
                                     button {
                                         r#type: "button",
-                                        style: "padding: 0.4rem 0.8rem; border-radius: 7px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.78rem; border: none; cursor: pointer;",
+                                        style: "padding: 0.4rem 0.8rem; border-radius: 7px; background: #00b2fc; color: #02110b; font-weight: 700; font-size: 0.78rem; border: none; cursor: pointer;",
                                         disabled: any_busy,
                                         title: "Full battery (backtest + causal permutation + walk-forward + Monte Carlo). The run is stored as evidence; if its walk-forward passes, it unlocks promotion to validated.",
                                         onclick: {
@@ -490,7 +490,7 @@ fn CreateStrategyForm(
             }
             button {
                 r#type: "button",
-                style: "align-self: flex-start; padding: 0.5rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.86rem; border: none; cursor: pointer;",
+                style: "align-self: flex-start; padding: 0.5rem 1rem; border-radius: 8px; background: #00b2fc; color: #02110b; font-weight: 700; font-size: 0.86rem; border: none; cursor: pointer;",
                 disabled: *submitting.read(),
                 onclick: move |_| {
                     let name = new_name.read().trim().to_string();

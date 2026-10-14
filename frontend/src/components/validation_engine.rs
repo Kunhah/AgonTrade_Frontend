@@ -135,8 +135,8 @@ pub fn ValidationEngine(lang: Language, #[props(default = false)] compact: bool)
                     }
                     // Soft halo behind the live node.
                     radialGradient { id: "eqLiveGlow",
-                        stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.5" }
-                        stop { offset: "100%", stop_color: "#3fcf9b", stop_opacity: "0" }
+                        stop { offset: "0%", stop_color: "#00b2fc", stop_opacity: "0.5" }
+                        stop { offset: "100%", stop_color: "#00b2fc", stop_opacity: "0" }
                     }
                 }
 

@@ -461,7 +461,7 @@ pub fn OrgSamlPanel(lang: Language, org_id: String) -> Element {
                                     }
                                 }
                                 if let Some(msg) = save_message.read().clone() {
-                                    span { style: "font-size: 0.85rem; color: var(--eq-mint, #9ef8c7);", "{msg}" }
+                                    span { style: "font-size: 0.85rem; color: var(--eq-cyan, #a6e1ff);", "{msg}" }
                                 }
                             }
                             if let Some(err) = save_error.read().clone() {

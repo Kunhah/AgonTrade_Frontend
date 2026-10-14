@@ -20,6 +20,9 @@ use uuid::Uuid;
 
 use crate::shared::cassandra;
 
+mod marketing;
+pub use marketing::{unsubscribe_confirm, unsubscribe_page};
+
 const EMAIL_CONSISTENCY: Consistency = Consistency::Quorum;
 
 #[derive(Debug, Error)]
@@ -512,13 +515,13 @@ impl EmailService {
 
     pub async fn send_welcome_email(&self, email: &str, username: &str) -> Result<(), EmailError> {
         let html = welcome_email_html(username);
-        self.send_email(&[email.to_string()], "Welcome to EpochalQuant", &html)
+        self.send_marketing(&[email.to_string()], "Welcome to EpochalQuant", &html)
             .await
     }
 
     pub async fn send_newsletter_welcome_email(&self, email: &str) -> Result<(), EmailError> {
         let html = newsletter_welcome_html();
-        self.send_email(
+        self.send_marketing(
             &[email.to_string()],
             "Welcome to the EpochalQuant newsletter",
             &html,
@@ -558,7 +561,7 @@ impl EmailService {
     ) -> Result<(), EmailError> {
         let subject = trial_email_subject(day);
         let html = trial_sequence_html(day, username, &self.app_base_url);
-        self.send_email(&[email.to_string()], subject, &html).await
+        self.send_marketing(&[email.to_string()], subject, &html).await
     }
 
     pub async fn send_custom_email(
@@ -608,7 +611,7 @@ impl EmailService {
             &self.app_base_url,
             guide_locale(lang),
         );
-        self.send_email(
+        self.send_marketing(
             &[email.to_string()],
             "Your three EpochalQuant guides",
             &html,
@@ -651,7 +654,7 @@ impl EmailService {
             ),
         );
 
-        self.send_email(
+        self.send_marketing(
             &[payload.email],
             "Complete your EpochalQuant subscription",
             &html,
@@ -881,7 +884,7 @@ impl EmailService {
             self.send_ab_test_campaign(campaign_id, created_at, &recipients, &variants)
                 .await
         } else {
-            self.send_email(&recipients, &payload.subject, &payload.html)
+            self.send_marketing(&recipients, &payload.subject, &payload.html)
                 .await
         };
 
@@ -950,7 +953,7 @@ impl EmailService {
             let send_outcome = if assigned.is_empty() {
                 Ok(())
             } else {
-                self.send_email(assigned, &variant.subject, &variant.html)
+                self.send_marketing(assigned, &variant.subject, &variant.html)
                     .await
             };
             let (status, sent_at) = match send_outcome {
@@ -1117,8 +1120,10 @@ impl EmailService {
         })
     }
 
-    /// Marketing / non-critical send. Subject to the suppression list, the
-    /// daily cost cap, the IP-warmup ceiling, and the reputation kill-switch.
+    /// Non-critical service send (alerts, reports, confirmations). Subject to
+    /// the suppression list, the daily cost cap, the IP-warmup ceiling, and the
+    /// reputation kill-switch. Marketing goes through `send_marketing` instead,
+    /// which adds the unsubscribe link and company details.
     async fn send_email(
         &self,
         recipients: &[String],
@@ -1299,6 +1304,19 @@ impl EmailService {
         let email = mailbox.email.to_string();
         let name = mailbox.name.clone().unwrap_or_default();
         Ok((name, email))
+    }
+
+    /// Account or billing notice the subscriber must get even after opting
+    /// out of marketing (e.g. the renewal notice). No unsubscribe footer.
+    pub async fn send_account_notice(
+        &self,
+        recipient: &str,
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        validate_email(recipient)?;
+        self.send_email(&[recipient.to_string()], subject, html)
+            .await
     }
 
     pub async fn send_internal_email(
@@ -1966,6 +1984,15 @@ async fn build_session(contact_points: &str, keyspace: &str) -> Result<Session, 
             &[],
         )
         .await;
+    // Marketing opt-outs from the unsubscribe link (see `marketing`). Separate
+    // from the suppression list: an opted-out address still gets account and
+    // billing mail.
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS email_marketing_optout (address text PRIMARY KEY, created_at timestamp)",
+            &[],
+        )
+        .await;
 
     Ok(session)
 }
@@ -2149,18 +2176,18 @@ fn brand_email_document(title: &str, content_html: &str) -> String {
     body {{ margin: 0; padding: 0; font-family: Inter, Arial, sans-serif; background: #060a10; color: #ffffff; }}
     .wrapper {{ padding: 28px 12px; background: linear-gradient(160deg, #060a10 0%, #0f1722 45%, #0d1824 100%); }}
     .card {{ max-width: 640px; margin: 0 auto; border-radius: 16px; overflow: hidden; background: #0f1722; border: 1px solid rgba(255,255,255,0.08); }}
-    .header {{ padding: 18px 24px; border-bottom: 1px solid rgba(255,255,255,0.08); background: linear-gradient(130deg, rgba(0,200,150,0.12), rgba(15,23,34,0.95)); }}
-    .brand {{ margin: 0; font-size: 20px; font-weight: 800; color: #00c896; letter-spacing: 0.2px; }}
+    .header {{ padding: 18px 24px; border-bottom: 1px solid rgba(255,255,255,0.08); background: linear-gradient(130deg, rgba(0, 178, 252, 0.084), rgba(15,23,34,0.95)); }}
+    .brand {{ margin: 0; font-size: 20px; font-weight: 800; color: #00b2fc; letter-spacing: 0.2px; }}
     .tag {{ margin: 6px 0 0 0; color: #8b9cb3; font-size: 13px; }}
     .hero {{ padding: 22px 24px; }}
     h1 {{ margin: 0 0 10px 0; font-size: 28px; line-height: 1.2; color: #ffffff; }}
     p {{ margin: 10px 0; color: #8b9cb3; line-height: 1.6; }}
     strong {{ color: #eafef8; }}
-    a {{ color: #00f5b4; }}
+    a {{ color: #00b2fc; }}
     .highlight {{ color: #eafef8; font-weight: 700; }}
-    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; border-radius: 10px; text-decoration: none; font-weight: 700; color: #04130f; background: linear-gradient(135deg, #00c896, #00f5b4); }}
+    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; border-radius: 10px; text-decoration: none; font-weight: 700; color: #04130f; background: linear-gradient(135deg, #00b2fc, #00b2fc); }}
     .cta-gold {{ background: linear-gradient(135deg, #f4c46b, #f59e0b); color: #1f1300; }}
-    .code-block {{ display: inline-block; margin: 8px 0; padding: 10px 14px; border-radius: 10px; letter-spacing: 5px; font-size: 22px; font-weight: 800; color: #eafef8; background: rgba(0, 200, 150, 0.14); border: 1px solid rgba(0, 200, 150, 0.4); }}
+    .code-block {{ display: inline-block; margin: 8px 0; padding: 10px 14px; border-radius: 10px; letter-spacing: 5px; font-size: 22px; font-weight: 800; color: #eafef8; background: rgba(0, 178, 252, 0.098); border: 1px solid rgba(0, 178, 252, 0.28); }}
     .list {{ margin: 14px 0; padding-left: 18px; color: #b5c4d8; }}
     .subtle {{ color: #8b9cb3; font-size: 12px; }}
     .footer {{ padding: 16px 24px 22px 24px; border-top: 1px solid rgba(255,255,255,0.08); color: #8b9cb3; font-size: 12px; background: rgba(255,255,255,0.02); }}
@@ -2429,7 +2456,7 @@ fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
         .map(|(index, (route, title, blurb))| {
             format!(
                 r#"<div style="margin:0 0 18px;padding:16px 18px;border:1px solid #1e293b;border-radius:12px;background:#0b1118;">
-  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">{index:02}</div>
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#00b2fc;">{index:02}</div>
   <a href="{base}/{locale}/{route}" style="display:block;margin:0 0 6px;font-size:17px;font-weight:700;color:#f8fafc;text-decoration:none;">{title}</a>
   <p style="margin:0;color:#94a3b8;font-size:14px;line-height:1.6;">{blurb}</p>
 </div>"#,
@@ -2452,19 +2479,19 @@ fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
   <p>Here are the free tools and workflow guides you requested.</p>
 </div>
 <div style="margin:0 0 18px;padding:18px;border:1px solid #1e293b;border-radius:12px;background:#0b1118;">
-  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">OFFLINE MICRO-TOOL</div>
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#00b2fc;">OFFLINE MICRO-TOOL</div>
   <h2 style="margin:0 0 8px;color:#f8fafc;font-size:20px;">{journal_heading}</h2>
   <p style="margin:0 0 14px;color:#94a3b8;font-size:14px;line-height:1.6;">{journal_body}</p>
   <a class="cta" href="{journal_url}">{journal_cta}</a>
 </div>
 <div style="margin:0 0 18px;padding:18px;border:1px solid #26785c;border-radius:12px;background:#0b1118;">
-  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">OFFLINE MICRO-TOOL</div>
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#00b2fc;">OFFLINE MICRO-TOOL</div>
   <h2 style="margin:0 0 8px;color:#f8fafc;font-size:20px;">{risk_heading}</h2>
   <p style="margin:0 0 14px;color:#94a3b8;font-size:14px;line-height:1.6;">{risk_body}</p>
   <a class="cta" href="{risk_card_url}">{risk_cta}</a>
 </div>
 <div style="margin:0 0 18px;padding:18px;border:1px solid #26785c;border-radius:12px;background:#0b1118;">
-  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#3fcf9b;">FREE ANDROID APP</div>
+  <div style="margin:0 0 6px;font-family:monospace;font-size:12px;letter-spacing:2px;color:#00b2fc;">FREE ANDROID APP</div>
   <p style="margin:0 0 4px;color:#94a3b8;font-size:14px;line-height:1.5;">{vision_heading}</p>
   <h2 style="margin:0 0 8px;color:#f8fafc;font-size:20px;">{vision_name}</h2>
   <p style="margin:0 0 14px;color:#94a3b8;font-size:14px;line-height:1.6;">{vision_body}</p>

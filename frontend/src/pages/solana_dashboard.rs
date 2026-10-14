@@ -68,7 +68,7 @@ const PAGE_CSS: &str = r#"
     }
     .sol-tab:hover { color: #fff; }
     .sol-tab-active {
-        background: linear-gradient(135deg, rgba(0,182,133,0.18), rgba(76,217,180,0.12));
+        background: linear-gradient(135deg, rgba(0, 178, 252, 0.126), rgba(51, 191, 255,0.12));
         color: #fff;
     }
     .sol-grid {
@@ -151,7 +151,7 @@ const PAGE_CSS: &str = r#"
     }
     .sol-btn {
         padding: 0.55rem 1rem;
-        background: linear-gradient(135deg, #00c896, #00a37a);
+        background: linear-gradient(135deg, #00b2fc, #00a37a);
         color: #001a14;
         border: none;
         border-radius: 8px;
@@ -169,8 +169,8 @@ const PAGE_CSS: &str = r#"
     .sol-pill {
         display: inline-block;
         padding: 0.2rem 0.55rem;
-        background: rgba(0,200,150,0.15);
-        color: #4cd9b4;
+        background: rgba(0, 178, 252, 0.105);
+        color: #33bfff;
         border-radius: 999px;
         font-size: 0.7rem;
         text-transform: uppercase;
@@ -192,8 +192,8 @@ const PAGE_CSS: &str = r#"
         font-size: 0.85rem;
         margin-top: 0.5rem;
         padding: 0.5rem 0.75rem;
-        background: rgba(0,200,150,0.08);
-        border-left: 3px solid #00c896;
+        background: rgba(0, 178, 252, 0.056);
+        border-left: 3px solid #00b2fc;
         border-radius: 4px;
         word-break: break-all;
     }
@@ -1004,7 +1004,7 @@ fn ActionPanel(lang: Language) -> Element {
                                         href: "{url}",
                                         target: "_blank",
                                         rel: "noopener noreferrer",
-                                        style: "display: inline-block; margin-top: 0.4rem; color: #4cd9b4; font-size: 0.85rem;",
+                                        style: "display: inline-block; margin-top: 0.4rem; color: #33bfff; font-size: 0.85rem;",
                                         { format!("{} ↗", t(lang, "solana.actions.view_solscan")) }
                                     }
                                 }

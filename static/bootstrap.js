@@ -185,6 +185,15 @@ const markHydrated = async (startedAt, ssrHtml, path) => {
   window.__eqBootStage = "hydrated";
   document.documentElement.setAttribute("data-eq-boot", "hydrated");
   hideBootNotice();
+  // The SSR tree is only a fallback for a failed boot. Once the client tree has
+  // proven itself it is removed, not just hidden: hidden, it still duplicated
+  // every id on the page, so in-page links (#pipeline, #bots, #safety) could
+  // resolve to the invisible copy and scroll nowhere, and the document carried
+  // two h1s.
+  if (clientTreeReady()) {
+    const ssrRoot = document.querySelector("[data-eq-ssr-root]");
+    if (ssrRoot && ssrRoot.id !== "eq-client-root") ssrRoot.remove();
+  }
   await initVaultFallback();
   const elapsed = Math.round(performance.now() - startedAt);
   const children = document.getElementById("eq-client-root")?.children.length ?? 0;
@@ -1230,6 +1239,8 @@ const setCookieConsentFallback = (value) => {
     }
   } catch (_) {}
   window.__eqAnalyticsConsent = value === "accepted";
+  // gtm.js waits for this before fetching anything from Google.
+  window.dispatchEvent(new CustomEvent("eq:analytics-consent", { detail: value === "accepted" }));
 };
 
 const removeCookieReopenFallback = () => {

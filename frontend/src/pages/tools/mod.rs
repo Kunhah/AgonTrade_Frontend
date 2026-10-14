@@ -47,7 +47,7 @@ pub struct ToolCard {
 
 pub const TOOL_CARDS: &[ToolCard] = &[
     ToolCard { id: RISK_CARD, icon: "fa-calculator", key: "risk" },
-    ToolCard { id: JOURNAL_ANALYZER, icon: "fa-table-list", key: "journal" },
+    ToolCard { id: JOURNAL_ANALYZER, icon: "fa-table", key: "journal" },
     ToolCard { id: PORTFOLIO_BACKTEST, icon: "fa-chart-line", key: "portfolio" },
     ToolCard { id: CHART_READER, icon: "fa-camera", key: "reader" },
 ];

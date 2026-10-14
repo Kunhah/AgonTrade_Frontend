@@ -150,7 +150,7 @@ pub fn SiteBanner(lang: Language) -> Element {
             id: "eq-site-banner",
             role: "region",
             "aria-label": t(lang, "banner.aria_label"),
-            style: "position: fixed; top: 0; left: 0; right: 0; z-index: 1035; height: var(--eq-banner-h); display: flex; align-items: center; gap: 0.75rem; padding: 0 clamp(0.75rem, 3vw, 1.5rem); background: linear-gradient(90deg, rgba(45, 212, 191, 0.16), rgba(96, 165, 250, 0.16)), rgba(6, 14, 24, 0.98); border-bottom: 1px solid rgba(148, 163, 184, 0.18); backdrop-filter: blur(12px);",
+            style: "position: fixed; top: 0; left: 0; right: 0; z-index: 1035; height: var(--eq-banner-h); display: flex; align-items: center; gap: 0.75rem; padding: 0 clamp(0.75rem, 3vw, 1.5rem); background: linear-gradient(90deg, rgba(0, 178, 252, 0.112), rgba(96, 165, 250, 0.16)), rgba(6, 14, 24, 0.98); border-bottom: 1px solid rgba(148, 163, 184, 0.18); backdrop-filter: blur(12px);",
             if let Some(image_url) = active.image_url.as_deref() {
                 img {
                     src: "{image_url}",
@@ -165,7 +165,7 @@ pub fn SiteBanner(lang: Language) -> Element {
                 to: Route::NewsRoute { lang },
                 style: "flex: 1; min-width: 0; display: block; color: #e2e8f0; text-decoration: none; font-size: 0.9rem; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;",
                 span {
-                    style: "color: #7fe9c4; font-weight: 600; margin-right: 0.5rem;",
+                    style: "color: #8fd8ff; font-weight: 600; margin-right: 0.5rem;",
                     { t(lang, "banner.tag") }
                 }
                 { active.text.clone() }

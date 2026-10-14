@@ -10,7 +10,7 @@
    anyone understand or do anything, and a fragment shader behind a
    pricing table is just expensive wallpaper. What replaced it is one
    scene, in one place, that is *about* the product: an orbital system
-   of coins — the exchanges and the pairs they list — around the EQ chip,
+   of coins — the exchanges and the pairs they list — around the Agon coin,
    in the landing page's "pairs and exchanges" section.
 
    Why this is JavaScript and not Rust: the WASM bundle is already the
@@ -88,7 +88,7 @@
   /* ==================================================================
      2. The opening scene
      ------------------------------------------------------------------
-     The orbit of exchanges and pairs around the EQ chip on the landing
+     The orbit of exchanges and pairs around the Agon coin on the landing
      page. Built here rather than in the rsx! for three reasons: it is
      ~6 KB of SVG that nobody needs in the WASM bundle or in the SSR
      body, it is entirely decorative, and mounting it into an element the
@@ -198,28 +198,37 @@
     return outer;
   }
 
-  /* The candlestick chip. Not a coin: a dark instrument face with three
-     candles on it. It is the piece that makes the scene about trading
-     rather than about owning tokens, which is the actual product. */
-  function candleGroup() {
-    var g = svgEl("g", { transform: "translate(100 100) scale(3.25) translate(-12 -12)" });
-    var candles = [
-      [6.2, 4.6, 19.4, 7.6, 15.4, "#5fe3b4"],
-      [12.0, 3.2, 17.2, 6.2, 12.4, "#ff6b81"],
-      [17.8, 7.0, 21.0, 9.6, 18.6, "#5fe3b4"]
-    ];
-    for (var i = 0; i < candles.length; i++) {
-      var c = candles[i];
-      g.appendChild(svgEl("path", {
-        d: "M" + c[0] + " " + c[1] + "V" + c[2],
-        stroke: c[5], "stroke-width": 1.1, "stroke-linecap": "round"
-      }));
-      g.appendChild(svgEl("rect", {
-        x: c[0] - 1.7, y: c[3], width: 3.4, height: Math.max(1.2, c[4] - c[3]),
-        rx: 0.7, fill: c[5]
-      }));
+  /* The Agon mark: the three strokes of the "A", in the logo kit's own
+     coordinates (LogosAgonTrade/02_Simbolo, viewBox 104 103 500 500).
+     The two long strokes are white on the blue coin, the short one keeps
+     the brand cyan. Same relief passes as every other glyph, so the mark
+     is struck into the metal instead of printed on it. */
+  var AGON_MARK = [
+    { c: "#ffffff", d: "M381,192L380,192 378,190 376,190 373,188 370,188 369,187 360,187 359,188 356,188 353,190 351,190 345,195 344,195 341,199 341,200 335,207 334,210 331,213 331,214 329,216 329,217 327,219 325,223 319,230 319,231 317,233 315,237 312,240 310,244 302,254 302,255 300,257 298,261 295,264 293,268 290,271 290,272 288,274 286,278 283,281 281,285 273,295 273,296 271,298 271,299 269,301 267,305 264,308 264,309 259,315 257,319 254,322 254,323 252,325 250,329 247,332 247,333 245,335 243,339 235,349 235,350 233,352 233,353 231,355 229,359 221,369 221,370 219,372 217,376 214,379 214,380 212,382 210,386 207,389 207,390 205,392 203,396 200,399 200,400 195,406 195,407 193,409 191,413 183,423 183,424 181,426 179,430 176,433 174,437 171,440 171,441 168,444 166,448 163,451 163,452 161,454 159,458 156,461 156,462 154,464 152,468 146,475 145,477 145,479 144,480 144,482 143,483 143,496 148,506 155,512 159,514 162,514 163,515 177,515 178,514 180,514 184,512 186,510 187,510 192,505 192,504 194,502 196,498 199,495 201,491 204,488 204,487 206,485 208,481 214,474 215,471 221,464 221,463 223,461 225,457 228,454 228,453 230,451 232,447 238,440 238,439 243,433 245,429 248,426 248,425 250,423 252,419 255,416 255,415 260,409 262,405 265,402 265,401 267,399 269,395 272,392 272,391 274,389 276,385 282,378 282,377 287,371 287,370 289,368 291,364 294,361 294,360 299,354 299,353 301,351 303,347 306,344 306,343 308,341 310,337 313,334 315,330 318,327 320,323 328,313 328,312 330,310 332,306 335,303 335,302 337,300 337,299 339,297 341,293 349,283 349,282 351,280 353,276 356,273 356,272 358,270 360,266 363,263 365,259 368,256 368,255 373,249 375,245 378,242 380,238 386,231 386,230 389,226 389,224 391,220 391,208 390,207 390,204 388,200 386,198 386,197Z" },
+    { c: "#00b2fc", d: "M373,362L372,362 368,359 366,359 365,358 362,358 361,357 352,357 351,358 348,358 342,361 340,363 339,363 334,368 334,369 332,371 330,375 327,378 325,382 317,392 317,393 315,395 313,399 310,402 308,406 305,409 303,413 297,420 297,421 295,423 293,427 290,430 288,434 280,444 280,445 278,447 276,451 273,454 273,455 268,461 268,462 266,464 266,465 264,467 264,468 262,470 260,474 257,477 257,478 255,480 253,484 250,487 250,488 246,493 245,495 245,497 244,498 244,509 247,515 250,518 258,522 285,522 286,521 291,520 293,518 297,516 301,512 301,511 304,508 304,507 306,505 308,501 311,498 311,497 313,495 315,491 318,488 318,487 320,485 322,481 325,478 327,474 335,464 335,463 337,461 337,460 339,458 341,454 344,451 346,447 349,444 349,443 354,437 354,436 356,434 358,430 364,423 366,419 369,416 371,412 374,409 374,408 379,402 379,401 382,397 382,395 384,391 384,379 383,378 383,376 382,375 382,373 381,371 379,369 379,368Z" },
+    { c: "#ffffff", d: "M397,276L391,282 386,292 386,297 385,298 385,302 386,303 386,307 387,308 387,310 389,314 399,328 400,331 408,342 409,345 411,347 411,348 413,350 413,351 423,365 424,368 430,376 431,379 433,381 433,382 443,396 444,399 448,404 449,407 454,413 455,416 461,424 462,427 464,429 464,430 466,432 466,433 468,435 468,436 470,438 470,439 472,441 472,442 474,444 474,445 476,447 476,448 478,450 478,451 480,453 480,454 482,456 482,457 484,459 484,460 494,474 495,477 497,479 499,483 502,486 503,489 511,500 512,503 514,505 516,509 521,514 529,518 532,518 533,519 544,519 545,518 548,518 554,515 560,510 560,509 564,504 565,502 565,500 566,499 566,486 565,485 564,480 559,473 558,470 552,462 551,459 549,457 549,456 547,454 547,453 545,451 545,450 535,436 534,433 526,422 525,419 523,417 523,416 513,402 512,399 504,388 503,385 501,383 501,382 491,368 490,365 480,351 479,348 477,346 477,345 475,343 475,342 473,340 473,339 471,337 471,336 461,322 460,319 450,305 449,302 443,294 442,291 440,289 438,285 435,282 435,281 431,277 430,277 428,275 424,273 422,273 421,272 418,272 417,271 411,271 410,272 406,272 405,273 403,273Z" }
+  ];
+
+  function agonGroup() {
+    /* The mark's box is 143..566 x 187..522; centred, ~118 units wide on
+       the 200 unit face. The relief offsets are in face units, so they
+       are divided by the scale to land at the same depth as the glyphs. */
+    var k = 0.28;
+    var outer = svgEl("g", {
+      transform: "translate(100 101) scale(" + k + ") translate(-354.5 -354.5)"
+    });
+    for (var pass = 0; pass < RELIEF.length; pass++) {
+      var r = RELIEF[pass];
+      var g = svgEl("g", {
+        transform: "translate(" + (r.dx * 3.25 / k).toFixed(2) + " " + (r.dy * 3.25 / k).toFixed(2) + ")",
+        opacity: r.op
+      });
+      for (var i = 0; i < AGON_MARK.length; i++) {
+        g.appendChild(svgEl("path", { d: AGON_MARK[i].d, fill: r.color || AGON_MARK[i].c }));
+      }
+      outer.appendChild(g);
     }
-    return g;
+    return outer;
   }
 
   /* Palette per token. These hues are the reason the scene earns its
@@ -248,7 +257,8 @@
        to travel, which is the plastic-counter look. */
     sol:   { a: "#79edc8", b: "#7442e0", c: "#170637", rim: "#a97cf5", glyph: "#06101a", m: 0.44, ticker: "SOL" },
     usdc:  { a: "#a8d3fb", b: "#1f66b5", c: "#041a34", rim: "#6aa8e6", glyph: "#ffffff", ticker: "USDC" },
-    chart: { a: "#41627c", b: "#132433", c: "#03080e", rim: "#5fcfa4", glyph: null, ticker: "EQ" },
+    /* The core: Agon blue (#002B86) with the brand cyan on the lip. */
+    agon:  { a: "#5c8df5", b: "#0a3a9e", c: "#010a24", rim: "#00b2fc", glyph: "#ffffff", m: 0.5, ticker: "AGON" },
     /* Tokens with no drawn glyph carry their ticker on both faces. */
     bnb:   { a: "#fff0b3", b: "#e0ad1c", c: "#3a2a02", rim: "#ffd966", glyph: "#2a1d00", ticker: "BNB" },
     xrp:   { a: "#e3e8ee", b: "#5b6773", c: "#0d1116", rim: "#b3bdc7", glyph: "#0b0f14", ticker: "XRP" },
@@ -273,7 +283,7 @@
   function labelText(label, color, opacity) {
     var t = svgEl("text", {
       x: 100, y: 100, "text-anchor": "middle", "dominant-baseline": "central",
-      "font-family": '"IBM Plex Sans", system-ui, sans-serif',
+      "font-family": '"Inter", "Inter Fallback", system-ui, sans-serif',
       "font-weight": "700",
       "font-size": labelSize(label),
       "letter-spacing": label.length > 4 ? "0.5" : "2",
@@ -401,8 +411,8 @@
         }));
       }
       svg.appendChild(labelText(pal.ticker, pal.glyph || "#8de3bb", "0.92"));
-    } else if (kind === "chart") {
-      svg.appendChild(candleGroup());
+    } else if (kind === "agon") {
+      svg.appendChild(agonGroup());
     } else {
       var gk = kind === "usdc" ? "usd" : kind;
       if (GLYPHS[gk]) svg.appendChild(glyphGroup(gk, pal.glyph));
@@ -541,7 +551,7 @@
      The arrangement: every market, one engine
      ------------------------------------------------------------------
      The section this scene sits in is about reach — four exchanges and
-     the pairs they list — so the scene is an orbital system. The EQ chip
+     the pairs they list — so the scene is an orbital system. The Agon coin
      is the core, held inside two gyroscope rings. The four exchanges ride
      a tight inner orbit and stay turned toward the reader so their names
      can be read; the pairs ride a wide outer orbit in the other direction
@@ -558,7 +568,7 @@
      PERSP and ORIGIN must agree with `perspective` / `perspective-origin`
      on `.eq-scene` in eq-fx.css. The link overlay is drawn by projecting
      3D points through them. */
-  var PERSP = 1150;
+  var PERSP = 1600;
   var ORIGIN = { x: 0.5, y: 0.5 };
 
   /* `r` and `size` are fractions of the scene's scale S (see `layoutScene`);
@@ -568,16 +578,16 @@
      `narrow: false` drops a coin below 600px, where ten tokens on one ring
      turn into a traffic jam. */
   var ORBITS = [
-    { name: "venues", r: 0.23, tx: 62, tz: -14, speed: 0.20, size: 0.108, segs: 40, face: "swing",
+    { name: "venues", r: 0.25, tx: 58, tz: -12, speed: 0.20, size: 0.104, segs: 40, face: "swing",
       coins: [{ k: "x_binance" }, { k: "x_coinbase" }, { k: "x_kraken" }, { k: "x_bybit" }] },
-    { name: "pairs", r: 0.395, tx: 68, tz: 9, speed: -0.11, size: 0.072, segs: 28, face: "spin",
+    { name: "pairs", r: 0.47, tx: 66, tz: 8, speed: -0.09, size: 0.068, segs: 28, face: "spin",
       coins: [
         { k: "btc" }, { k: "eth" }, { k: "sol" }, { k: "usdc" }, { k: "bnb" },
         { k: "xrp" }, { k: "ada", narrow: false }, { k: "doge", narrow: false },
         { k: "avax", narrow: false }, { k: "link", narrow: false }
       ] }
   ];
-  var CORE = { k: "chart", size: 0.165, segs: 64 };
+  var CORE = { k: "agon", size: 0.15, segs: 64 };
   var LINK_PACKETS = 2;
 
   var D2R = Math.PI / 180;
@@ -621,11 +631,13 @@
     var r = sc.wrap.getBoundingClientRect();
     if (!r.width || !r.height) return;
     sc.w = r.width; sc.h = r.height;
-    /* The scale everything is measured in. The outer ring is ~0.8 S wide
+    /* The scale everything is measured in. The outer ring is ~0.94 S wide
        (more on its near side, which the perspective magnifies) and, tilted,
-       about 0.3 S tall plus the coins on it, so the width binds on a wide
-       box and the height on a short one. */
-    var S = Math.min(r.width, r.height * 1.3);
+       about 0.4 S tall plus the coins on it, so the width binds on a wide
+       box and the height on a short one. The stage on the landing is a
+       full-width band, so on desktop it is the width that binds and the
+       orbit spans the band. */
+    var S = Math.min(r.width * 0.98, r.height * 1.75);
     sc.S = S;
     sc.narrow = r.width < 600;
     /* On a phone the rings are bound by the screen width, which leaves the

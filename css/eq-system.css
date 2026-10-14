@@ -5,8 +5,8 @@
    deliberate: this file is the only place allowed to correct the layers beneath
    it, so every rule here is either (a) a token the rest of the system should be
    built on, or (b) a documented correction of a defect measured in the shipped
-   CSS. It never introduces a new visual world — the dark ground, the mint and
-   gold accents, IBM Plex Sans and Space Grotesk are the committed identity and
+   CSS. It never introduces a new visual world — the dark ground, the cyan and
+   gold accents, Inter Tight and Inter (with IBM Plex Mono figures) are the committed identity and
    stay exactly as they are.
 
    Sections
@@ -24,7 +24,7 @@
     12  Navigation state — the current page had no indication of any kind
     13  Anchor targets — the fixed header covered every anchored heading
     14  Headings — balance, tracking and orphan control
-    15  Selection — the mint wash inverted badly on the mint fills
+    15  Selection — the cyan wash inverted badly on the cyan fills
     16  Content-driven overflow — hashes and addresses broke the layout
     17  Inline code — Bootstrap's magenta was the color of every <code>
     18  Forced colors — Windows High Contrast had no baseline at all
@@ -39,16 +39,100 @@
    1  TOKEN FOUNDATION
    --------------------------------------------------------------------------------
    Three token namespaces shipped independently before this file: the landing
-   palette (--primary-dark / --accent-green), the eq-panel set (--eq-surface-*),
+   palette (--primary-dark / --accent-brand), the eq-panel set (--eq-surface-*),
    and the pre-hydration boot palette in index.html (--eq-bg / --eq-accent). They
-   disagreed on the accent: #3fcf9b, #00c896 and #00b685 all claimed the same
-   role, so the mint visibly shifted the moment the WASM tree replaced the boot
+   disagreed on the accent: #00b2fc, #00b2fc and #00b2fc all claimed the same
+   role, so the cyan visibly shifted the moment the WASM tree replaced the boot
    shell. The aliases below make one green canonical without restyling anything.
 
    The scales are the substantive addition. The shipped CSS used 62 distinct font
    sizes and 63 distinct spacing values — steps of 0.01rem apart, which is 0.16px
    and therefore not a step at all. New work uses these tokens.
    ================================================================================ */
+
+/* --- Faces. Inter Tight (display), Inter (text) and IBM Plex Mono
+       (figures), self-hosted from /fonts, Latin subset only (covers EN, PT
+       and ES), SIL OFL 1.1 — licences beside the files. Inter Tight and
+       Inter are variable (100–900); Plex Mono ships the three weights in
+       use. Only Inter Tight is preloaded (index.html): it sets the first
+       headline, everything else swaps in. (Chosen by the owner on
+       2026-10-09 over Space Grotesk + Plex Sans.)
+
+       Each face has a "… Fallback" twin on local Arial / Courier New with
+       size and line metrics matched to it, measured from the font files.
+       The stacks list it second, so the swap from fallback to web font
+       moves no line breaks. */
+@font-face {
+  font-family: "Inter Tight";
+  src: url("/fonts/inter-tight-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/ibm-plex-mono-600-latin.woff2") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter Tight Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Helvetica");
+  size-adjust: 96.5%;
+  ascent-override: 100.3%;
+  descent-override: 25%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Helvetica");
+  size-adjust: 106.7%;
+  ascent-override: 90.8%;
+  descent-override: 22.6%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono Fallback";
+  src: local("Courier New"), local("Liberation Mono"), local("Courier");
+  size-adjust: 100%;
+  ascent-override: 102.5%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+}
 
 :root {
   /* --- Type scale. 11 / 12 / 13 / 14 / 16 / 18 / 22 / 28 / 36 then fluid.
@@ -74,8 +158,8 @@
 
   /* Tracking. Negative on display so large type does not read loose; positive on
      the uppercase micro-labels, which are unreadable without it. */
-  --eq-tracking-display: -0.028em;
-  --eq-tracking-heading: -0.015em;
+  --eq-tracking-display: -0.008em;
+  --eq-tracking-heading: 0;
   --eq-tracking-body: 0;
   --eq-tracking-label: 0.08em;
 
@@ -96,18 +180,21 @@
   --eq-space-20: 5rem;
   --eq-space-24: 6rem;
 
-  /* --- Canonical accent. #3fcf9b is the most-used of the three and carries the
-         best contrast on the dark ground (10.13:1), so it wins the role. The two
-         legacy names are re-pointed at it rather than deleted: page code still
-         references them by name. */
-  --eq-accent: #3fcf9b;
-  --eq-accent-strong: #8de3bb;
-  --eq-accent-ink-on: #04120c;   /* text laid on a mint fill — 13.4:1 */
+  /* --- Canonical accent: Agon cyan (#00b2fc, 8.4:1 on the ground) for
+         action, live state, nav and focus. Gains are not the accent: they use
+         --eq-gain (green), so a blue cell never reads as "up". Page code uses the
+         landing.css names for the same values: --accent-brand and --gain. */
+  --eq-accent: #00b2fc;
+  --eq-accent-strong: #7fd3ff;
+  --eq-accent-ink-on: #04101f;   /* text laid on a cyan fill — 8.0:1 */
+  --eq-accent-deep: #002b86;     /* Agon blue: washes and atmosphere only */
+  --eq-gain: #3fcf9b;            /* positive P&L, up deltas, heat-scale high end */
+  --eq-gain-strong: #8de3bb;
 
   /* --- Focus. Two layers so the ring survives on any ground: a dark separator
-         hugging the element, then the mint ring outside it. On the mint buttons
+         hugging the element, then the cyan ring outside it. On the cyan buttons
          the separator is what makes the ring visible at all. */
-  --eq-focus-color: #8de3bb;
+  --eq-focus-color: #7fd3ff;
   --eq-focus-halo: #04070c;
   --eq-focus-width: 2px;
   --eq-focus-offset: 2px;
@@ -117,7 +204,7 @@
          bled into the background. These read as edges. */
   --eq-edge: rgba(211, 223, 236, 0.16);       /* 1.9:1 — quiet internal divisions */
   --eq-edge-strong: rgba(211, 223, 236, 0.26); /* 2.6:1 — card and panel boundaries */
-  --eq-edge-accent: rgba(141, 227, 187, 0.34);
+  --eq-edge-accent: rgba(127, 211, 255, 0.34);
 
   /* --- Depth. Every shadow carries a real offset and a soft blur; none of them
          is a zero-offset colored halo. */
@@ -190,9 +277,9 @@
    The result was a keyboard user with no indication of where they were on any
    page: a WCAG 2.4.7 (AA) failure across the whole product.
 
-   The ring below is authored rather than default: mint, offset off the control
+   The ring below is authored rather than default: cyan, offset off the control
    so it never sits on the label, and backed by a dark separator ring so it also
-   reads when the control itself is mint. :focus-visible keeps it off mouse
+   reads when the control itself is cyan. :focus-visible keeps it off mouse
    clicks, so the visual quiet the original rule was reaching for is preserved.
    ================================================================================ */
 
@@ -202,7 +289,7 @@
   /* `outline` already follows the element's own border-radius in every current
      engine, so the ring wraps pills and cards correctly without being told the
      shape. No box-shadow here: these elements sit on the dark ground where the
-     mint reads on its own, and overwriting box-shadow would flatten the
+     cyan reads on its own, and overwriting box-shadow would flatten the
      elevation of anything that carries one. */
   outline: var(--eq-focus-width) solid var(--eq-focus-color) !important;
   outline-offset: var(--eq-focus-offset) !important;
@@ -223,7 +310,7 @@
   outline: var(--eq-focus-width) solid var(--eq-focus-color) !important;
   outline-offset: var(--eq-focus-offset) !important;
   /* These do get the dark separator. .btn-primary-custom is filled with the same
-     mint as the ring, so without a dark band between them the ring dissolves
+     cyan as the ring, so without a dark band between them the ring dissolves
      into the button. It also beats the unconditional `box-shadow: none
      !important` that .navbar-toggler still carries. */
   box-shadow: 0 0 0 var(--eq-focus-offset) var(--eq-focus-halo) !important;
@@ -415,10 +502,10 @@ samp {
 
    Page code sets these through the `style` attribute, so an attribute-match with
    !important is the only lever short of editing 62k lines of Rust. The codebase
-   already established this technique in responsive.css. The floor is 11px, and
-   it deliberately stops at 0.63rem: the 0.64–0.68rem band is 79 declarations of
-   working micro-label and lifting it would reflow dense layouts for a much
-   smaller legibility gain.
+   already established this technique in responsive.css. The floor is 11px
+   everywhere (DESIGN.md, the Eleven Floor Rule). It used to stop at 0.63rem and
+   leave the 0.64–0.68rem micro-label band alone; that band is now lifted too,
+   and the landing's own class rules were raised in landing.css to match.
    ================================================================================ */
 
 [style*="font-size: 0.5"],
@@ -432,7 +519,17 @@ samp {
 [style*="font-size: 0.63"],
 [style*="font-size:0.63"],
 [style*="font-size: 0.6rem"],
-[style*="font-size:0.6rem"] {
+[style*="font-size:0.6rem"],
+[style*="font-size: 0.64"],
+[style*="font-size:0.64"],
+[style*="font-size: 0.65"],
+[style*="font-size:0.65"],
+[style*="font-size: 0.66"],
+[style*="font-size:0.66"],
+[style*="font-size: 0.67"],
+[style*="font-size:0.67"],
+[style*="font-size: 0.68"],
+[style*="font-size:0.68"] {
   font-size: var(--eq-text-2xs) !important;
 }
 
@@ -677,14 +774,14 @@ input[type="range"] {
 
 .navbar .nav-link[aria-current="page"],
 .nav-link[aria-current="page"] {
-  color: #cbf5e1 !important;
-  background: rgba(63, 207, 155, 0.12);
+  color: #d2edff !important;
+  background: rgba(0, 178, 252, 0.084);
   box-shadow: inset 0 0 0 1px var(--eq-edge-accent);
 }
 
 /* Hover on the page you are already on should not read as "go somewhere". */
 .navbar .nav-link[aria-current="page"]:hover {
-  background: rgba(63, 207, 155, 0.17);
+  background: rgba(0, 178, 252, 0.119);
   color: #dcfaec !important;
 }
 
@@ -692,7 +789,7 @@ input[type="range"] {
    more weight — there is no row context to compare against. */
 @media (max-width: 1199.98px) {
   .navbar .nav-link[aria-current="page"] {
-    background: rgba(63, 207, 155, 0.14);
+    background: rgba(0, 178, 252, 0.098);
     font-weight: 700;
   }
 }
@@ -701,7 +798,7 @@ input[type="range"] {
 .footer-links a[aria-current="page"],
 .profile-tab[aria-current="page"],
 [role="tab"][aria-selected="true"] {
-  color: #cbf5e1;
+  color: #d2edff;
 }
 
 /* ================================================================================
@@ -737,7 +834,7 @@ article[id] {
   }
 
   @keyframes eq-target-arrive {
-    from { background-color: rgba(63, 207, 155, 0.14); }
+    from { background-color: rgba(0, 178, 252, 0.098); }
     to   { background-color: transparent; }
   }
 }
@@ -784,8 +881,8 @@ li {
 /* ================================================================================
    15  SELECTION
    --------------------------------------------------------------------------------
-   The global selection wash is mint on dark, which inverts badly over the mint
-   fills: mint-on-mint leaves the selected text with no highlight at all. On
+   The global selection wash is cyan on dark, which inverts badly over the cyan
+   fills: cyan-on-cyan leaves the selected text with no highlight at all. On
    those surfaces the selection flips to the dark ink instead.
    ================================================================================ */
 
@@ -831,7 +928,7 @@ code {
    --------------------------------------------------------------------------------
    bootstrap.css:509 sets `code { color: #e83e8c }` — Bootstrap 4's magenta. It is
    the color of every unstyled `<code>` on the site, and this product's ground is
-   dark with a mint accent, so the API paths on the business page, the endpoint
+   dark with a cyan accent, so the API paths on the business page, the endpoint
    names in the guides and the inline identifiers in the research posts all
    rendered hot pink. It also lands at 4.0:1 on this ground, under the AA floor
    for body text.
@@ -842,7 +939,7 @@ code {
    ================================================================================ */
 
 :not(pre) > code {
-  color: var(--eq-accent-ink, #cbf5e1);
+  color: var(--eq-accent-ink, #d2edff);
   background: rgba(255, 255, 255, 0.055);
   border: 1px solid var(--eq-edge);
   border-radius: 5px;
@@ -860,7 +957,7 @@ pre code,
 .bot-form-code code,
 .affiliate-link-preview code,
 [class$="-code"] > code {
-  color: var(--eq-accent-ink, #cbf5e1);
+  color: var(--eq-accent-ink, #d2edff);
   background: none;
   border: 0;
   padding: 0;
@@ -874,7 +971,7 @@ pre code,
    with a small system palette. Backgrounds, box-shadows and background-images
    are dropped wholesale — which is most of how this product draws structure.
    Panels lose their fill, hairline borders composited from rgba lose their
-   contrast, and the focus ring from Section 3 loses the mint that made it read.
+   contrast, and the focus ring from Section 3 loses the cyan that made it read.
 
    Everything below re-states, in system colors, only the things that carry
    meaning: the boundary of a surface, the focus indicator, the state of a
@@ -1147,14 +1244,14 @@ pre code,
   /* The two hue breaks. Both are held to roughly the same lightness as the
      ladder steps they sit between, so they read as a change of colour and not
      as a change of level. */
-  --eq-ground-violet: #15111f;
+  --eq-ground-violet: #12100b;
   --eq-ground-teal: #06171a;
 
   /* Chapter accents. One per band, used only for the top rule. */
   --eq-chapter-neutral: rgba(211, 223, 236, 0.16);
-  --eq-chapter-mint: rgba(63, 207, 155, 0.42);
+  --eq-chapter-cyan: rgba(0, 178, 252, 0.294);
   --eq-chapter-blue: rgba(106, 166, 255, 0.38);
-  --eq-chapter-violet: rgba(167, 139, 250, 0.40);
+  --eq-chapter-violet: rgba(231, 192, 120, 0.40);
   --eq-chapter-gold: rgba(208, 176, 106, 0.44);
 }
 
@@ -1172,7 +1269,7 @@ pre code,
 }
 
 .eq-band--engine {
-  --eq-chapter: var(--eq-chapter-mint);
+  --eq-chapter: var(--eq-chapter-cyan);
   background: linear-gradient(180deg, var(--eq-ground-rise-1), #070d16);
 }
 
@@ -1182,7 +1279,7 @@ pre code,
 }
 
 .eq-band--mesh {
-  --eq-chapter: var(--eq-chapter-mint);
+  --eq-chapter: var(--eq-chapter-cyan);
   background: linear-gradient(180deg, var(--eq-ground-rise-2), #0a1120);
 }
 
@@ -1207,7 +1304,7 @@ pre code,
   background:
     radial-gradient(120% 38% at 16% 0%, rgba(167, 139, 250, 0.22), transparent 72%),
     radial-gradient(78% 30% at 94% 4%, rgba(208, 176, 106, 0.14), transparent 74%),
-    radial-gradient(130% 44% at 50% 44%, rgba(124, 92, 255, 0.10), transparent 78%),
+    radial-gradient(130% 44% at 50% 44%, rgba(231, 192, 120, 0.06), transparent 78%),
     linear-gradient(180deg, #17131f 0%, #120f1b 34%, #0a0812 72%, #05040b 100%);
 }
 
@@ -1226,10 +1323,10 @@ pre code,
   opacity: 1;
 }
 
-/* The closing call to action, lit from below in the brand mint so the eye is
+/* The closing call to action, lit from below in the brand cyan so the eye is
    pulled down into the button. */
 .eq-band--glow {
-  --eq-chapter: var(--eq-chapter-mint);
+  --eq-chapter: var(--eq-chapter-cyan);
   background: linear-gradient(180deg, #05080d 0%, var(--eq-ground-teal) 100%);
 }
 
@@ -1241,7 +1338,7 @@ pre code,
 /* The business page runs its own band class. It had the same problem — a 1.6%
    white wash over the page ground — and gets the same treatment. */
 .biz-band {
-  border-top: 1px solid var(--eq-chapter-mint);
+  border-top: 1px solid var(--eq-chapter-cyan);
   border-bottom: 1px solid var(--eq-chapter-neutral);
   background: linear-gradient(180deg, var(--eq-ground-rise-1), #070c14);
 }
@@ -1256,7 +1353,7 @@ pre code,
 }
 
 .biz-cta {
-  border-top: 1px solid var(--eq-chapter-mint);
+  border-top: 1px solid var(--eq-chapter-cyan);
   background: linear-gradient(180deg, #05080d 0%, var(--eq-ground-teal) 100%);
 }
 

@@ -8,7 +8,7 @@
 //! `backend/src/arbitrage_proxy.rs`). All data here is read live from that
 //! service's Axum API (`/api/v1/...`).
 //!
-//! Branding follows EpochalQuant's accent system (`--accent-green` and friends)
+//! Branding follows EpochalQuant's accent system (`--accent-brand` and friends)
 //! so white-label tenants re-skin it for free, while the layout draws on the
 //! mint/teal arbitrage design language the feature shipped with.
 
@@ -27,6 +27,21 @@ use std::collections::BTreeMap;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, dashboard_seo};
 
+/// `t()` with `{name}` placeholders filled in, so a translation can put the
+/// values wherever its grammar needs them.
+fn tf(lang: Language, key: &'static str, args: &[(&str, String)]) -> String {
+    let mut out = t(lang, key).to_string();
+    for (name, value) in args {
+        out = out.replace(&format!("{{{name}}}"), value);
+    }
+    out
+}
+
+/// Singular or plural key by count (`{n}` is filled in).
+fn tn(lang: Language, one: &'static str, many: &'static str, n: usize) -> String {
+    tf(lang, if n == 1 { one } else { many }, &[("n", n.to_string())])
+}
+
 const PAGE_CSS: &str = r#"
     /* === Arbitrage operator console ===
        Recreates the standalone Arbitrage dashboard's console aesthetic — mono
@@ -34,22 +49,22 @@ const PAGE_CSS: &str = r#"
        status chips, a console hero with an accent rule + radial glow — on
        EpochalQuant's green/gold branding. Green is primary (matches the source's
        green), gold is the secondary accent (our twist). Everything keys off
-       --accent-green & friends so white-label tenants re-skin it for free. */
+       --accent-brand & friends so white-label tenants re-skin it for free. */
     .arb-shell {
-        --arb-accent: var(--accent-green, #3fcf9b);
-        --arb-accent-strong: var(--accent-green-light, #8de3bb);
+        --arb-accent: var(--accent-brand, #00b2fc);
+        --arb-accent-strong: var(--accent-brand-light, #7fd3ff);
         --arb-accent-2: var(--accent-gold, #d0b06a);
         --arb-bg-0: #05080d;
         --arb-bg-1: #0b1118;
         --arb-bg-2: #11151e;
         --arb-line-1: rgba(211, 223, 236, 0.10);
         --arb-line-2: rgba(211, 223, 236, 0.20);
-        --arb-line-3: rgba(63, 207, 155, 0.32);
+        --arb-line-3: rgba(0, 178, 252, 0.224);
         --arb-text-1: #f5f7fb;
         --arb-text-2: rgba(237, 243, 248, 0.86);
         --arb-text-3: #8a98a8;
         --arb-text-4: rgba(223, 227, 239, 0.42);
-        --arb-good: #00c896;
+        --arb-good: #3fcf9b;
         --arb-warn: #f2c879;
         --arb-bad: #ff6b6b;
         --arb-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
@@ -70,8 +85,8 @@ const PAGE_CSS: &str = r#"
         overflow: hidden;
         border: 1px solid var(--arb-line-1);
         border-radius: 2px;
-        padding: 1.9rem 1.7rem;
-        margin-bottom: 1.6rem;
+        padding: 1.4rem 1.6rem;
+        margin-bottom: 1.8rem;
         background:
             linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 42%),
             var(--arb-bg-1);
@@ -93,7 +108,7 @@ const PAGE_CSS: &str = r#"
         width: 24rem;
         height: 24rem;
         pointer-events: none;
-        background: radial-gradient(circle, var(--accent-green-glow, rgba(63, 207, 155, 0.18)), transparent 64%);
+        background: radial-gradient(circle, var(--accent-brand-glow, rgba(0, 178, 252, 0.126)), transparent 64%);
     }
     .arb-hero > * { position: relative; }
     .arb-eyebrow {
@@ -106,7 +121,7 @@ const PAGE_CSS: &str = r#"
         margin: 0 0 0.55rem 0;
     }
     .arb-h {
-        font-size: clamp(1.7rem, 3.4vw, 2.55rem);
+        font-size: clamp(1.5rem, 2.8vw, 2.1rem);
         font-weight: 800;
         letter-spacing: -0.02em;
         margin: 0 0 0.4rem 0;
@@ -146,35 +161,6 @@ const PAGE_CSS: &str = r#"
     .arb-plan .meter b { color: var(--arb-text-1); font-variant-numeric: tabular-nums; margin-left: 0.15rem; }
     .arb-plan .live-on { color: var(--arb-accent-strong); font-weight: 700; }
     .arb-plan .live-off { color: var(--arb-warn); font-weight: 700; }
-    .arb-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.4rem;
-        margin: 1.4rem 0;
-        padding-bottom: 0.9rem;
-        border-bottom: 1px solid var(--arb-line-1);
-    }
-    .arb-tab {
-        appearance: none;
-        font-family: var(--arb-mono);
-        border: 1px solid var(--arb-line-1);
-        background: rgba(255, 255, 255, 0.02);
-        color: var(--arb-text-3);
-        padding: 0.5rem 1rem;
-        border-radius: 2px;
-        font-size: 0.76rem;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        cursor: pointer;
-        transition: all 0.15s ease;
-    }
-    .arb-tab:hover { border-color: var(--arb-line-3); color: var(--arb-text-1); }
-    .arb-tab.active {
-        background: var(--arb-accent);
-        border-color: var(--arb-accent);
-        color: var(--arb-bg-0);
-    }
     .arb-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
@@ -188,7 +174,7 @@ const PAGE_CSS: &str = r#"
         background: rgba(255, 255, 255, 0.025);
         transition: border-color 160ms ease, background-color 160ms ease;
     }
-    .arb-card:hover { border-color: rgba(63, 207, 155, 0.30); background: rgba(255, 255, 255, 0.04); }
+    .arb-card:hover { border-color: rgba(0, 178, 252, 0.21); background: rgba(255, 255, 255, 0.04); }
     .arb-card h3 { margin: 0 0 0.4rem 0; font-size: 1rem; font-weight: 700; color: var(--arb-text-1); }
     .arb-card p { margin: 0; color: var(--arb-text-3); font-size: 0.88rem; line-height: 1.5; }
     .arb-metric { display: flex; align-items: baseline; gap: 0.5rem; margin-top: 0.7rem; }
@@ -460,7 +446,7 @@ const PAGE_CSS: &str = r#"
     .arb-field textarea:focus {
         outline: none;
         border-color: var(--arb-line-3);
-        box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.12);
+        box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.084);
     }
     .arb-field input[type="checkbox"] {
         width: auto;
@@ -558,7 +544,7 @@ const PAGE_CSS: &str = r#"
     .arb-cfg-title:focus {
         outline: none;
         border-color: var(--arb-line-3);
-        box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.12);
+        box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.084);
     }
     .arb-cfg-name {
         flex: 1 1 auto;
@@ -976,7 +962,6 @@ const PAGE_CSS: &str = r#"
     /* === Extra breathing room ===
        The tabs felt cramped — widen the vertical rhythm between sections,
        cards, form rows, and stat grids so each block can breathe. */
-    .arb-tabs { margin: 2rem 0 1.5rem; gap: 0.55rem; }
     .arb-section-h { margin: 2.6rem 0 1.3rem; }
     .arb-table { margin-bottom: 1.1rem; }
     .arb-grid { gap: 1.5rem; margin: 0.4rem 0 1rem; }
@@ -985,7 +970,7 @@ const PAGE_CSS: &str = r#"
     .arb-form-grid { gap: 1.5rem 1.25rem; margin: 1.3rem 0 0.6rem; }
     .arb-field { gap: 0.45rem; }
     .arb-form-actions { margin-top: 2rem; gap: 0.85rem; }
-    .arb-plan { gap: 0.7rem 1.4rem; margin-top: 1.5rem; }
+    .arb-plan { gap: 0.7rem 1.4rem; margin-top: 1.1rem; }
     .arb-filters { margin: 0.6rem 0 1.7rem; gap: 0.55rem; }
     .arb-note { margin-top: 1.8rem; padding: 1.05rem 1.2rem; line-height: 1.6; }
     .arb-perf-section { margin-top: 1.9rem; }
@@ -1015,19 +1000,216 @@ const PAGE_CSS: &str = r#"
     .arb-bar .fill { height: 100%; }
     .arb-bar .fill.good { background: var(--arb-good); }
     .arb-bar .fill.warn { background: var(--arb-warn); }
+    .arb-bar .fill.bad { background: var(--arb-bad); }
     .arb-stat .sv.warn { color: var(--arb-warn); }
     .arb-opp-sub.warn { color: var(--arb-warn); }
     .arb-note.err { border-color: var(--arb-bad); color: var(--arb-bad); }
     .arb-btn.danger { border-color: var(--arb-bad); color: var(--arb-bad); background: transparent; }
+
+    /* === Layout: grouped side nav + one main column ===
+       The views are grouped by job (monitor, build, markets, setup) instead of
+       ten equal tabs; every view gets the same page header, and bot-scoped
+       views share one focus bar. */
+    .arb-layout {
+        display: grid;
+        grid-template-columns: 200px minmax(0, 1fr);
+        gap: 2rem;
+        align-items: start;
+    }
+    .arb-main { min-width: 0; }
+    .arb-nav {
+        position: sticky;
+        top: 6rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.3rem;
+    }
+    .arb-nav-h {
+        font-family: var(--arb-mono);
+        font-size: 0.64rem;
+        font-weight: 700;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--arb-text-4);
+        margin: 0 0 0.35rem 0.8rem;
+    }
+    .arb-nav-item {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        width: 100%;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        border-left: 2px solid transparent;
+        padding: 0.5rem 0.8rem;
+        color: var(--arb-text-3);
+        font: inherit;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .arb-nav-item:hover { color: var(--arb-text-1); background: rgba(255, 255, 255, 0.03); }
+    .arb-nav-item.active {
+        color: var(--arb-text-1);
+        border-left-color: var(--arb-accent);
+        background: color-mix(in srgb, var(--arb-accent) 10%, transparent);
+    }
+    .arb-nav-item:focus-visible { outline: 2px solid var(--arb-accent); outline-offset: -2px; }
+    .arb-nav-badge {
+        font-family: var(--arb-mono);
+        font-size: 0.66rem;
+        font-weight: 700;
+        padding: 0.05rem 0.4rem;
+        border: 1px solid var(--arb-line-2);
+        color: var(--arb-text-3);
+        font-variant-numeric: tabular-nums;
+    }
+    .arb-nav-badge.live { border-color: var(--arb-line-3); color: var(--arb-accent-strong); }
+
+    .arb-page-head {
+        margin-bottom: 1.4rem;
+        padding-bottom: 1.1rem;
+        border-bottom: 1px solid var(--arb-line-1);
+    }
+    .arb-page-head h2 {
+        margin: 0 0 0.4rem 0;
+        font-size: 1.45rem;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: var(--arb-text-1);
+    }
+    .arb-page-head p { margin: 0; color: var(--arb-text-3); font-size: 0.9rem; line-height: 1.6; max-width: 80ch; }
+
+    /* Bot focus bar - pinned above Overview, Bots, Live Feed and History. */
+    .arb-focusbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.9rem 1.4rem;
+        padding: 0.9rem 1.1rem;
+        margin-bottom: 1.8rem;
+        border: 1px solid var(--arb-line-1);
+        border-left: 2px solid var(--arb-accent);
+        background: var(--arb-bg-1);
+    }
+    .arb-focusbar-id { display: flex; align-items: center; gap: 0.2rem; flex: 1 1 280px; min-width: 0; }
+    .arb-focusbar-id .arb-field { flex: 1; min-width: 0; }
+    .arb-focusbar-id .arb-field label { font-size: 0.66rem; }
+    .arb-focusbar-chips { margin: 0; }
+    .arb-focusbar-k {
+        margin: 0 0 0.2rem 0;
+        font-family: var(--arb-mono);
+        font-size: 0.66rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--arb-text-3);
+    }
+    .arb-focusbar-v { margin: 0; color: var(--arb-text-1); font-size: 0.92rem; }
+
+    /* Overview setup checklist. */
+    .arb-steps {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 0.7rem;
+        margin-bottom: 0.4rem;
+    }
+    .arb-step {
+        appearance: none;
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        text-align: left;
+        font: inherit;
+        padding: 0.9rem 1rem;
+        border: 1px solid var(--arb-line-1);
+        background: rgba(255, 255, 255, 0.02);
+        color: var(--arb-text-2);
+        cursor: pointer;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .arb-step:hover { border-color: var(--arb-line-3); }
+    .arb-step .n {
+        font-family: var(--arb-mono);
+        font-size: 0.66rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--arb-text-4);
+    }
+    .arb-step .t { font-weight: 700; color: var(--arb-text-1); }
+    .arb-step .d { font-size: 0.8rem; line-height: 1.45; color: var(--arb-text-3); }
+    .arb-step.done .n { color: var(--arb-good); }
+    .arb-step.done .t { color: var(--arb-text-3); }
+    .arb-step.current { border-color: var(--arb-accent); background: color-mix(in srgb, var(--arb-accent) 8%, transparent); }
+    .arb-step.current .n { color: var(--arb-accent-strong); }
+
+    /* Results-window toggle heading the P&L and performance sections. */
+    .arb-scopebar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem 1rem;
+        margin-top: 2.6rem;
+        padding: 0.7rem 0;
+        border-top: 1px solid var(--arb-line-1);
+        border-bottom: 1px solid var(--arb-line-1);
+    }
+    .arb-scopebar .arb-filters { margin: 0; }
+    .arb-scopebar-k {
+        font-family: var(--arb-mono);
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--arb-text-3);
+    }
+
+    /* Right-aligned actions row at the top of a view (e.g. Latency refresh). */
+    .arb-toolbar { display: flex; justify-content: flex-end; gap: 0.6rem; margin-bottom: 1rem; }
+
+    @media (max-width: 900px) {
+        .arb-layout { grid-template-columns: 1fr; gap: 1.2rem; }
+        .arb-nav {
+            position: static;
+            flex-direction: row;
+            gap: 1rem;
+            overflow-x: auto;
+            padding-bottom: 0.4rem;
+            border-bottom: 1px solid var(--arb-line-1);
+            scrollbar-width: thin;
+        }
+        .arb-nav-group { display: flex; align-items: center; flex: none; gap: 0.1rem; }
+        .arb-nav-h { margin: 0 0.35rem 0 0; }
+        .arb-nav-item {
+            width: auto;
+            white-space: nowrap;
+            padding: 0.55rem 0.7rem;
+            border-left: 0;
+            border-bottom: 2px solid transparent;
+        }
+        .arb-nav-item.active { border-bottom-color: var(--arb-accent); }
+        .arb-hero { padding: 1.2rem 1.1rem; }
+    }
 "#;
 
 mod prediction_extra;
+mod dex_routes;
+mod funding;
+mod p2p;
+mod p2p_paper;
 mod presets;
 mod scanners;
+mod risk;
 mod workspace;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ArbTab {
+    Terminal,
     Overview,
     Bots,
     Scanners,
@@ -1039,6 +1221,133 @@ enum ArbTab {
     Backtest,
     Sweep,
 }
+
+impl ArbTab {
+    const ALL: [ArbTab; 11] = [
+        ArbTab::Terminal,
+        ArbTab::Overview,
+        ArbTab::Bots,
+        ArbTab::Scanners,
+        ArbTab::Accounts,
+        ArbTab::Feed,
+        ArbTab::Prediction,
+        ArbTab::Latency,
+        ArbTab::History,
+        ArbTab::Backtest,
+        ArbTab::Sweep,
+    ];
+
+    /// URL fragment, so a view can be linked to and survives a reload.
+    fn slug(self) -> &'static str {
+        match self {
+            ArbTab::Terminal => "terminal",
+            ArbTab::Overview => "overview",
+            ArbTab::Bots => "bots",
+            ArbTab::Scanners => "scanners",
+            ArbTab::Accounts => "accounts",
+            ArbTab::Feed => "feed",
+            ArbTab::Prediction => "prediction",
+            ArbTab::Latency => "latency",
+            ArbTab::History => "history",
+            ArbTab::Backtest => "backtest",
+            ArbTab::Sweep => "sweep",
+        }
+    }
+
+    fn from_slug(slug: &str) -> Option<ArbTab> {
+        ArbTab::ALL.into_iter().find(|t| t.slug() == slug)
+    }
+
+    fn label(self, lang: Language) -> &'static str {
+        t(lang, match self {
+            ArbTab::Terminal => "arbitrage.tab.terminal",
+            ArbTab::Overview => "arbitrage.tab.overview",
+            ArbTab::Bots => "arbitrage.tab.bots",
+            ArbTab::Scanners => "arbitrage.tab.scanners",
+            ArbTab::Accounts => "arbitrage.tab.accounts",
+            ArbTab::Feed => "arbitrage.tab.feed",
+            ArbTab::Prediction => "arbitrage.tab.prediction",
+            ArbTab::Latency => "arbitrage.tab.latency",
+            ArbTab::History => "arbitrage.tab.history",
+            ArbTab::Backtest => "arbitrage.tab.backtest",
+            ArbTab::Sweep => "arbitrage.tab.sweep",
+        })
+    }
+
+    /// Page header title; the Prediction and Latency views keep their longer
+    /// descriptive titles.
+    fn title(self, lang: Language) -> &'static str {
+        match self {
+            ArbTab::Prediction => t(lang, "arbitrage.prediction.title"),
+            ArbTab::Latency => t(lang, "arbitrage.latency.title"),
+            ArbTab::Bots => t(lang, "arbitrage.bots.title"),
+            ArbTab::Accounts => t(lang, "arbitrage.accounts.title"),
+            other => other.label(lang),
+        }
+    }
+
+    fn subtitle(self, lang: Language) -> &'static str {
+        t(lang, match self {
+            ArbTab::Terminal => "arbitrage.terminal.subtitle",
+            ArbTab::Overview => "arbitrage.overview.subtitle",
+            ArbTab::Bots => "arbitrage.bots.subtitle",
+            ArbTab::Scanners => "arbitrage.scanners.subtitle",
+            ArbTab::Accounts => "arbitrage.accounts.subtitle",
+            ArbTab::Feed => "arbitrage.feed.subtitle",
+            ArbTab::Prediction => "arbitrage.prediction.subtitle",
+            ArbTab::Latency => "arbitrage.latency.subtitle",
+            ArbTab::History => "arbitrage.history.subtitle",
+            ArbTab::Backtest => "arbitrage.backtest.subtitle",
+            ArbTab::Sweep => "arbitrage.sweep.subtitle",
+        })
+    }
+
+    /// Views that read one bot's slice of the service; the focus bar sits
+    /// above them so the bot they follow is always visible and switchable.
+    fn bot_scoped(self) -> bool {
+        matches!(self, ArbTab::Overview | ArbTab::Bots | ArbTab::Feed | ArbTab::History)
+    }
+}
+
+/// Sidebar sections, in operating order: watch what is running, build bots,
+/// read the markets, then the account plumbing underneath.
+const NAV_GROUPS: &[(&str, &[ArbTab])] = &[
+    ("arbitrage.nav.monitor", &[ArbTab::Terminal, ArbTab::Overview, ArbTab::Feed, ArbTab::History]),
+    ("arbitrage.nav.build", &[ArbTab::Bots, ArbTab::Scanners, ArbTab::Backtest]),
+    ("arbitrage.nav.markets", &[ArbTab::Prediction, ArbTab::Latency]),
+    ("arbitrage.nav.setup", &[ArbTab::Accounts, ArbTab::Sweep]),
+];
+
+/// The view a deep link (`/arbitrage#history`) asked for. Read from the
+/// fragment captured at boot, since the router strips it on launch.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+fn tab_from_url() -> Option<ArbTab> {
+    ArbTab::from_slug(&crate::take_boot_hash()?)
+}
+
+#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+fn tab_from_url() -> Option<ArbTab> {
+    None
+}
+
+/// Mirror the open view into the URL fragment without adding history entries.
+#[cfg(target_arch = "wasm32")]
+fn tab_to_url(tab: ArbTab) {
+    let Some(window) = web_sys::window() else { return };
+    let location = window.location();
+    let path = format!(
+        "{}{}#{}",
+        location.pathname().unwrap_or_default(),
+        location.search().unwrap_or_default(),
+        tab.slug()
+    );
+    if let Ok(history) = window.history() {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn tab_to_url(_tab: ArbTab) {}
 
 /// Page-wide state shared by the tabs, so they read as one workspace: which bot
 /// is in focus (Overview, Bots, Live Feed and History all follow it), what the
@@ -1071,7 +1380,8 @@ pub fn ArbitragePage(lang: Language) -> Element {
     let seo = dashboard_seo(lang);
     use_effect(move || apply_seo(&seo));
 
-    let tab = use_signal(|| ArbTab::Overview);
+    let tab = use_signal(|| tab_from_url().unwrap_or(ArbTab::Terminal));
+    use_effect(move || tab_to_url(tab()));
     let entitlement = use_resource(|| async move { fetch("/api/arbitrage/api/v1/entitlement").await });
     let profiles = use_resource(|| async move { fetch("/api/arbitrage/api/v1/profiles").await });
     let accounts = use_resource(|| async move { fetch("/api/arbitrage/api/v1/accounts").await });
@@ -1112,6 +1422,19 @@ pub fn ArbitragePage(lang: Language) -> Element {
         }
     });
 
+    // Nav badges: saved/active bots and connected accounts, from the shared lists.
+    let bots = workspace::profile_list(&ctx);
+    let active_bots = bots.iter().filter(|b| bool_field(b, "is_active")).count();
+    let account_count = workspace::account_list(&ctx).len();
+    let badge = move |this: ArbTab| -> Option<(String, bool)> {
+        match this {
+            ArbTab::Bots if !bots.is_empty() => Some((format!("{active_bots}/{}", bots.len()), active_bots > 0)),
+            ArbTab::Accounts if account_count > 0 => Some((account_count.to_string(), false)),
+            _ => None,
+        }
+    };
+    let current = tab();
+
     rsx! {
         style { {PAGE_CSS} }
         div { class: "arb-shell",
@@ -1124,45 +1447,61 @@ pub fn ArbitragePage(lang: Language) -> Element {
                 { render_plan(lang, &entitlement) }
             }
 
-            nav { class: "arb-tabs",
-                ArbTabButton { tab, this: ArbTab::Overview, label: t(lang, "arbitrage.tab.overview").to_string() }
-                ArbTabButton { tab, this: ArbTab::Bots, label: t(lang, "arbitrage.tab.bots").to_string() }
-                ArbTabButton { tab, this: ArbTab::Scanners, label: "Scanners".to_string() }
-                ArbTabButton { tab, this: ArbTab::Accounts, label: t(lang, "arbitrage.tab.accounts").to_string() }
-                ArbTabButton { tab, this: ArbTab::Feed, label: t(lang, "arbitrage.tab.feed").to_string() }
-                ArbTabButton { tab, this: ArbTab::Prediction, label: t(lang, "arbitrage.tab.prediction").to_string() }
-                ArbTabButton { tab, this: ArbTab::Latency, label: t(lang, "arbitrage.tab.latency").to_string() }
-                ArbTabButton { tab, this: ArbTab::History, label: t(lang, "arbitrage.tab.history").to_string() }
-                ArbTabButton { tab, this: ArbTab::Backtest, label: t(lang, "arbitrage.tab.backtest").to_string() }
-                ArbTabButton { tab, this: ArbTab::Sweep, label: t(lang, "arbitrage.tab.sweep").to_string() }
-            }
+            div { class: "arb-layout",
+                nav { class: "arb-nav",
+                    for (group, tabs) in NAV_GROUPS.iter() {
+                        div { class: "arb-nav-group",
+                            p { class: "arb-nav-h", { t(lang, group) } }
+                            for this in tabs.iter().copied() {
+                                ArbNavItem { tab, this, label: this.label(lang).to_string(), badge: badge(this) }
+                            }
+                        }
+                    }
+                }
 
-            {
-                match tab() {
-                    ArbTab::Overview => rsx!( OverviewTab { lang } ),
-                    ArbTab::Bots => rsx!( BotsTab { lang } ),
-                    ArbTab::Scanners => rsx!( scanners::ScannersTab { lang } ),
-                    ArbTab::Accounts => rsx!( AccountsTab { lang } ),
-                    ArbTab::Feed => rsx!( LiveFeedTab { lang } ),
-                    ArbTab::Prediction => rsx!( PredictionTab { lang } ),
-                    ArbTab::Latency => rsx!( LatencyTab { lang } ),
-                    ArbTab::History => rsx!( HistoryTab { lang } ),
-                    ArbTab::Backtest => rsx!( BacktestTab { lang } ),
-                    ArbTab::Sweep => rsx!( AutoSweepTab { lang } ),
+                main { class: "arb-main",
+                    div { class: "arb-page-head",
+                        h2 { { current.title(lang) } }
+                        p { { current.subtitle(lang) } }
+                    }
+                    if current.bot_scoped() {
+                        workspace::FocusBar { lang }
+                    }
+                    {
+                        match current {
+                            ArbTab::Terminal => rsx!( crate::components::terminal::arb::ArbTerminal { lang, variant: crate::components::terminal::bot::Variant::Full } ),
+                            ArbTab::Overview => rsx!( OverviewTab { lang } ),
+                            ArbTab::Bots => rsx!( BotsTab { lang } ),
+                            ArbTab::Scanners => rsx!( scanners::ScannersTab { lang } ),
+                            ArbTab::Accounts => rsx!( AccountsTab { lang } ),
+                            ArbTab::Feed => rsx!( LiveFeedTab { lang } ),
+                            ArbTab::Prediction => rsx!( PredictionTab { lang } ),
+                            ArbTab::Latency => rsx!( LatencyTab { lang } ),
+                            ArbTab::History => rsx!( HistoryTab { lang } ),
+                            ArbTab::Backtest => rsx!( BacktestTab { lang } ),
+                            ArbTab::Sweep => rsx!( AutoSweepTab { lang } ),
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/// One sidebar entry, with an optional count badge (`live` = something running).
 #[component]
-fn ArbTabButton(mut tab: Signal<ArbTab>, this: ArbTab, label: String) -> Element {
+fn ArbNavItem(mut tab: Signal<ArbTab>, this: ArbTab, label: String, badge: Option<(String, bool)>) -> Element {
     let active = tab() == this;
     rsx! {
         button {
-            class: if active { "arb-tab active" } else { "arb-tab" },
+            class: if active { "arb-nav-item active" } else { "arb-nav-item" },
+            r#type: "button",
+            aria_current: if active { "page" } else { "false" },
             onclick: move |_| tab.set(this),
-            "{label}"
+            span { "{label}" }
+            if let Some((text, live)) = badge {
+                span { class: if live { "arb-nav-badge live" } else { "arb-nav-badge" }, "{text}" }
+            }
         }
     }
 }
@@ -1170,31 +1509,33 @@ fn ArbTabButton(mut tab: Signal<ArbTab>, this: ArbTab, label: String) -> Element
 #[component]
 fn OverviewTab(lang: Language) -> Element {
     rsx! {
-        // Live workspace status for the bot in focus.
+        // Setup checklist and live health for the bot in focus.
         workspace::OverviewStatus { lang }
-
-        h3 { class: "arb-section-h", "Strategies" }
-        div { class: "arb-grid",
-            div { class: "arb-card",
-                h3 { { t(lang, "arbitrage.overview.crossvenue.title") } }
-                p { { t(lang, "arbitrage.overview.crossvenue.body") } }
-            }
-            div { class: "arb-card",
-                h3 { { t(lang, "arbitrage.overview.maker.title") } }
-                p { { t(lang, "arbitrage.overview.maker.body") } }
-            }
-            div { class: "arb-card",
-                h3 { { t(lang, "arbitrage.overview.riskgated.title") } }
-                p { { t(lang, "arbitrage.overview.riskgated.body") } }
-            }
-            div { class: "arb-card",
-                h3 { { t(lang, "arbitrage.overview.paperfirst.title") } }
-                p { { t(lang, "arbitrage.overview.paperfirst.body") } }
-            }
-        }
 
         // Realized PnL breakdown + projected return + per-pair/-exchange performance.
         PnlBreakdownPanel { lang }
+
+        details { class: "arb-preset-row", style: "margin-top: 2rem;",
+            summary { { t(lang, "arbitrage.overview.strategies") } }
+            div { class: "arb-grid", style: "margin-top: 1rem;",
+                div { class: "arb-card",
+                    h3 { { t(lang, "arbitrage.overview.crossvenue.title") } }
+                    p { { t(lang, "arbitrage.overview.crossvenue.body") } }
+                }
+                div { class: "arb-card",
+                    h3 { { t(lang, "arbitrage.overview.maker.title") } }
+                    p { { t(lang, "arbitrage.overview.maker.body") } }
+                }
+                div { class: "arb-card",
+                    h3 { { t(lang, "arbitrage.overview.riskgated.title") } }
+                    p { { t(lang, "arbitrage.overview.riskgated.body") } }
+                }
+                div { class: "arb-card",
+                    h3 { { t(lang, "arbitrage.overview.paperfirst.title") } }
+                    p { { t(lang, "arbitrage.overview.paperfirst.body") } }
+                }
+            }
+        }
     }
 }
 
@@ -1438,14 +1779,12 @@ fn PredictionTab(lang: Language) -> Element {
     });
 
     rsx! {
-        h2 { class: "arb-section-h", { t(lang, "arbitrage.prediction.title") } }
-        p { class: "arb-sub", { t(lang, "arbitrage.prediction.subtitle") } }
-        div { class: "arb-note", { t(lang, "arbitrage.prediction.paper") } }
+        div { class: "arb-note", style: "margin-top: 0;", { t(lang, "arbitrage.prediction.paper") } }
 
         // Does the recorded scanner data show a real, fillable edge - and the
         // non-custodial wallet a live bot would trade.
-        prediction_extra::EdgeVerdict {}
-        prediction_extra::DelegationCard {}
+        prediction_extra::EdgeVerdict { lang }
+        prediction_extra::DelegationCard { lang }
 
         // Per-user bots: create/configure/activate. Paper-first.
         PredictionBotsPanel { lang }
@@ -1575,9 +1914,6 @@ fn AccountsTab(lang: Language) -> Element {
     let mut accounts = use_resource(|| async move { fetch("/api/arbitrage/api/v1/accounts").await });
 
     rsx! {
-        h2 { class: "arb-section-h", { t(lang, "arbitrage.accounts.title") } }
-        p { class: "arb-sub", { t(lang, "arbitrage.accounts.subtitle") } }
-
         // Add-an-exchange console: connect any supported centralized venue with
         // API keys, or a non-custodial on-chain wallet. New CEX connections land
         // in the accounts list below and can be assigned to any arbitrage bot.
@@ -1982,9 +2318,6 @@ fn BotsTab(lang: Language) -> Element {
     );
 
     rsx! {
-        h2 { class: "arb-section-h", { t(lang, "arbitrage.bots.title") } }
-        p { class: "arb-sub", { t(lang, "arbitrage.bots.subtitle") } }
-
         // The focused bot's saved configuration and actions.
         workspace::BotWorkspace { lang }
 
@@ -1993,8 +2326,8 @@ fn BotsTab(lang: Language) -> Element {
         div { class: "arb-botbar",
             p { class: "arb-sub", style: "margin: 0;",
                 match editing_name {
-                    Some(name) => rsx! { "Editing " b { "{name}" } " - save to update the bot, or cancel to start a new one." },
-                    None => rsx! { "New bot - pick a strategy preset or fill in the fields, then create it. Credentials are managed in Accounts." },
+                    Some(name) => rsx! { { t(lang, "arbitrage.form.editing_pre") } b { "{name}" } { t(lang, "arbitrage.form.editing_post") } },
+                    None => rsx! { { t(lang, "arbitrage.form.new_bot") } },
                 }
             }
         }
@@ -2139,6 +2472,21 @@ struct BotPreset {
 /// (Balanced / Selective / Volume / Cushion / Latency), plus stablecoin-maker,
 /// conservative, triangular, and funding-carry starters. One click fills the
 /// tuning fields; the user still picks symbols + accounts.
+/// i18n key for a tuning preset's button label.
+fn bot_preset_key(name: &str) -> &'static str {
+    match name {
+        "Balanced" => "arbitrage.form.preset.balanced",
+        "Selective" => "arbitrage.form.preset.selective",
+        "High volume" => "arbitrage.form.preset.high_volume",
+        "Cushioned" => "arbitrage.form.preset.cushioned",
+        "Low latency" => "arbitrage.form.preset.low_latency",
+        "Stablecoin maker" => "arbitrage.form.preset.stable_maker",
+        "Conservative" => "arbitrage.form.preset.conservative",
+        "Triangular" => "arbitrage.form.preset.triangular",
+        _ => "arbitrage.form.preset.funding_carry",
+    }
+}
+
 const BOT_PRESETS: &[BotPreset] = &[
     BotPreset { name: "Balanced",         exec: "taker",      min_edge: "12", quote_age: "400", slippage: "5",  min_success: "0.40", min_edge_exp: "1",  miss_penalty: "6",  concurrent: "16", notional: "50" },
     BotPreset { name: "Selective",        exec: "taker",      min_edge: "18", quote_age: "300", slippage: "4",  min_success: "0.55", min_edge_exp: "4",  miss_penalty: "12", concurrent: "8",  notional: "50" },
@@ -2335,7 +2683,7 @@ fn default_maker_fee_bps(exchange_type: &str) -> f64 {
 /// A parameter label with an inline "?" that reveals an explanation on hover.
 /// Falls back to a plain label when the parameter has no registered help text.
 fn label_help(lang: Language, key: &'static str) -> Element {
-    let help = param_help(key);
+    let help = param_help_key(key).map(|k| t(lang, k)).unwrap_or("");
     rsx! {
         label {
             { t(lang, key) }
@@ -2349,48 +2697,56 @@ fn label_help(lang: Language, key: &'static str) -> Element {
     }
 }
 
-/// Plain-English explanation for each bot-form parameter, keyed by its i18n label
-/// key. Inline (English-only) like `describe_trade_phrase` — tooltips don't need
-/// translation yet, and keeping them here avoids ballooning the i18n tables.
-fn param_help(key: &str) -> &'static str {
-    match key {
-        "arb_botform.label.name" => "A short name so you can recognize this bot later.",
-        "arb_botform.label.description" => "Optional notes about what this bot does.",
-        "arb_botform.label.symbols" => "Comma-separated pairs to trade, e.g. BTC/USDT, ETH/USDT. They all share the tuning below.",
-        "arb_botform.label.min_edge" => "Minimum net edge (after fees) a spread must clear before the bot trades it, in basis points (1 bps = 0.01%).",
-        "arb_botform.label.trade_notional" => "Target size per trade in USD. When set, it overrides the base-asset trade size.",
-        "arb_botform.label.price_scale" => "Decimal places for limit prices — higher means finer price granularity.",
-        "arb_botform.label.quantity_scale" => "Decimal places used when rounding order quantities.",
-        "arb_botform.label.max_quote_age" => "Ignore quotes older than this many milliseconds — stale quotes are skipped so the bot doesn't trade a moved market.",
-        "arb_botform.label.slippage_tolerance" => "Cushion (bps) added to each leg's limit price so marketable orders still fill when the book moves a little.",
-        "arb_botform.label.trade_size" => "Base-asset quantity per trade. Used when no USD notional is set (0 = size by notional).",
-        "arb_botform.label.taker_fee" => "Your taker fee on these venues (bps). Charged on each leg and subtracted from the edge.",
-        "arb_botform.label.maker_fee" => "Your maker fee or rebate (bps) for the resting leg in maker mode. Blank = the bot default.",
-        "arb_botform.label.poll_every" => "How often (ms) the bot polls this venue's order book.",
-        "arb_botform.label.latency" => "Simulated round-trip latency (ms) applied to this venue in shadow/paper mode only — models the delay between seeing a quote and your order landing. Ignored when trading live.",
-        "arb_botform.label.max_concurrent" => "The most trades the bot will run at the same time.",
-        "arb_botform.label.maker_ttl" => "How long (ms) a resting maker order may sit before it's cancelled. Blank = default 1500.",
-        "arb_botform.label.maker_improve" => "Ticks to post inside the touch for queue priority. Blank = default 1.",
-        "arb_botform.label.maker_reprice" => "Ticks the touch must move past your resting price before the order is repriced. Blank = default 2.",
-        "arb_botform.label.maker_grace" => "Consecutive 'edge gone' polls before a resting order is cancelled. Blank = default 2.",
-        "arb_botform.label.maker_buffer" => "Bps the edge re-check tolerates going negative before counting the edge as gone. Blank = default 0.5.",
-        "arb_botform.label.min_success" => "Minimum historical success rate (0–1) a symbol must keep to stay live.",
-        "arb_botform.label.min_expected_edge" => "Minimum expected edge (bps) the scorer needs before allowing a trade.",
-        "arb_botform.label.miss_penalty" => "Score penalty (bps) applied when a trade misses — throttles flaky pairs.",
-        "arb_botform.label.warmup" => "How many attempts a new pair gets before the scorer starts gating it.",
-        "arb_botform.risk.breakeven_safety" => "Extra bps above pure breakeven before a deferred resell fires, so a tick of slippage doesn't flip it to a loss. Default 3.",
-        "arb_botform.risk.max_held" => "Max held positions per (symbol, venue). At the cap the bot hedges instead of holding. Default 10.",
-        "arb_botform.risk.edge_sizing_mult" => "Scale trade size with edge quality: an opportunity whose net edge is N× its entry bar trades up to min(N, this)× the base notional. Still clamped by book depth, venue minimums and your per-trade cap. 1 = flat sizing (every trade the same size). Blank = bot default 1.",
-        "arb_botform.risk.hold_stop_loss" => "Force-exit a held position if the bid falls this many bps below the price paid. The main lever on how large a held loss gets — lower cuts sooner. 0 disables. Default 50.",
-        "arb_botform.risk.max_hold_secs" => "Longest (seconds) a position may sit held before a forced market exit to free capital; also the horizon the time-decaying target slides over. 0 disables. Default 3600.",
-        "arb_botform.risk.hold_ladder" => "Sell voluntary exits in this many equal tranches instead of all at once; forced stop/age exits always dump the whole remainder. 0 or 1 = off.",
-        "arb_botform.tri.venue" => "All three legs of the cycle trade on this single exchange.",
-        "arb_botform.tri.base" => "The asset the cycle starts and ends in, e.g. USDT.",
-        "arb_botform.tri.leg1" => "First leg: the pair to trade and whether to buy or sell it.",
-        "arb_botform.tri.leg2" => "Second leg: the pair to trade and whether to buy or sell it.",
-        "arb_botform.tri.leg3" => "Third leg: closes the cycle back to the base asset.",
-        _ => "",
-    }
+/// Explanation for each bot-form parameter, keyed by its i18n label key:
+/// returns the tooltip's own i18n key (`<label key>.tip`).
+fn param_help_key(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "arb_botform.label.name" => "arb_botform.label.name.tip",
+        "arb_botform.label.description" => "arb_botform.label.description.tip",
+        "arb_botform.label.symbols" => "arb_botform.label.symbols.tip",
+        "arb_botform.label.min_edge" => "arb_botform.label.min_edge.tip",
+        "arb_botform.label.trade_notional" => "arb_botform.label.trade_notional.tip",
+        "arb_botform.label.price_scale" => "arb_botform.label.price_scale.tip",
+        "arb_botform.label.quantity_scale" => "arb_botform.label.quantity_scale.tip",
+        "arb_botform.label.max_quote_age" => "arb_botform.label.max_quote_age.tip",
+        "arb_botform.label.slippage_tolerance" => "arb_botform.label.slippage_tolerance.tip",
+        "arb_botform.label.trade_size" => "arb_botform.label.trade_size.tip",
+        "arb_botform.label.taker_fee" => "arb_botform.label.taker_fee.tip",
+        "arb_botform.label.maker_fee" => "arb_botform.label.maker_fee.tip",
+        "arb_botform.label.poll_every" => "arb_botform.label.poll_every.tip",
+        "arb_botform.label.latency" => "arb_botform.label.latency.tip",
+        "arb_botform.label.max_concurrent" => "arb_botform.label.max_concurrent.tip",
+        "arb_botform.label.maker_ttl" => "arb_botform.label.maker_ttl.tip",
+        "arb_botform.label.maker_improve" => "arb_botform.label.maker_improve.tip",
+        "arb_botform.label.maker_reprice" => "arb_botform.label.maker_reprice.tip",
+        "arb_botform.label.maker_grace" => "arb_botform.label.maker_grace.tip",
+        "arb_botform.label.maker_buffer" => "arb_botform.label.maker_buffer.tip",
+        "arb_botform.label.min_success" => "arb_botform.label.min_success.tip",
+        "arb_botform.label.min_expected_edge" => "arb_botform.label.min_expected_edge.tip",
+        "arb_botform.label.miss_penalty" => "arb_botform.label.miss_penalty.tip",
+        "arb_botform.label.warmup" => "arb_botform.label.warmup.tip",
+        "arb_botform.risk.breakeven_safety" => "arb_botform.risk.breakeven_safety.tip",
+        "arb_botform.risk.max_held" => "arb_botform.risk.max_held.tip",
+        "arb_botform.limits.max_trade" => "arb_botform.limits.max_trade.tip",
+        "arb_botform.limits.daily_loss" => "arb_botform.limits.daily_loss.tip",
+        "arb_botform.limits.drawdown" => "arb_botform.limits.drawdown.tip",
+        "arb_botform.limits.total" => "arb_botform.limits.total.tip",
+        "arb_botform.limits.symbol" => "arb_botform.limits.symbol.tip",
+        "arb_botform.limits.venue" => "arb_botform.limits.venue.tip",
+        "arb_botform.limits.streak" => "arb_botform.limits.streak.tip",
+        "arb_botform.limits.streak_cooldown" => "arb_botform.limits.streak_cooldown.tip",
+        "arb_botform.limits.route_cooldown" => "arb_botform.limits.route_cooldown.tip",
+        "arb_botform.risk.edge_sizing_mult" => "arb_botform.risk.edge_sizing_mult.tip",
+        "arb_botform.risk.hold_stop_loss" => "arb_botform.risk.hold_stop_loss.tip",
+        "arb_botform.risk.max_hold_secs" => "arb_botform.risk.max_hold_secs.tip",
+        "arb_botform.risk.hold_ladder" => "arb_botform.risk.hold_ladder.tip",
+        "arb_botform.tri.venue" => "arb_botform.tri.venue.tip",
+        "arb_botform.tri.base" => "arb_botform.tri.base.tip",
+        "arb_botform.tri.leg1" => "arb_botform.tri.leg1.tip",
+        "arb_botform.tri.leg2" => "arb_botform.tri.leg2.tip",
+        "arb_botform.tri.leg3" => "arb_botform.tri.leg3.tip",
+        _ => return None,
+    })
 }
 
 /// The arbitrage bot create/edit form. Builds a `CreateArbitrageProfileRequest`
@@ -2588,6 +2944,22 @@ fn BotForm(
     let mut require_breakeven = use_signal(|| seed_bool(&seed, &["execution", "require_breakeven_edge"], true));
     let mut allow_derivative_arb =
         use_signal(|| seed_bool(&seed, &["execution", "allow_derivative_instant_arb"], false));
+    // Pre-trade risk limits, stored in metadata.risk (the bot's RiskConfig).
+    // Blank or 0 = off, matching the bot.
+    let risk_seed = |key: &str| {
+        let s = seed_str(&seed, &["metadata", "risk", key]);
+        if s == "0" { String::new() } else { s }
+    };
+    let mut risk_max_trade = use_signal(|| risk_seed("max_trade_usd"));
+    let mut risk_daily_loss = use_signal(|| risk_seed("daily_loss_limit_usd"));
+    let mut risk_drawdown = use_signal(|| risk_seed("max_intraday_drawdown_usd"));
+    let mut risk_total = use_signal(|| risk_seed("max_total_open_notional_usd"));
+    let mut risk_symbol = use_signal(|| risk_seed("max_open_notional_usd_per_symbol"));
+    let mut risk_venue = use_signal(|| risk_seed("max_open_notional_usd_per_venue"));
+    let mut risk_streak = use_signal(|| risk_seed("max_consecutive_losses"));
+    let mut risk_streak_cooldown = use_signal(|| risk_seed("loss_streak_cooldown_secs"));
+    let mut risk_route_cooldown = use_signal(|| risk_seed("route_cooldown_secs"));
+    let mut risk_kill = use_signal(|| seed_bool(&seed, &["metadata", "risk", "kill_switch"], false));
     let mut max_held = use_signal(|| {
         let s = seed_str(&seed, &["execution", "max_held_positions"]);
         if s.is_empty() { "10".to_string() } else { s }
@@ -3001,6 +3373,28 @@ fn BotForm(
         let mut metadata = seed_metadata();
         metadata.insert("paper_trading".into(), Value::from(paper));
         metadata.insert("mode".into(), Value::from(if paper { "simulation" } else { "live" }));
+        // Merge onto the stored limits so a key this form doesn't know about
+        // survives an edit.
+        let mut risk = metadata
+            .get("risk")
+            .and_then(|r| r.as_object())
+            .cloned()
+            .unwrap_or_default();
+        for (key, value) in [
+            ("max_trade_usd", jdec(&risk_max_trade())),
+            ("daily_loss_limit_usd", jdec(&risk_daily_loss())),
+            ("max_intraday_drawdown_usd", jdec(&risk_drawdown())),
+            ("max_total_open_notional_usd", jdec(&risk_total())),
+            ("max_open_notional_usd_per_symbol", jdec(&risk_symbol())),
+            ("max_open_notional_usd_per_venue", jdec(&risk_venue())),
+            ("max_consecutive_losses", jint(&risk_streak())),
+            ("loss_streak_cooldown_secs", jint(&risk_streak_cooldown())),
+            ("route_cooldown_secs", jint(&risk_route_cooldown())),
+        ] {
+            risk.insert(key.into(), value.unwrap_or(Value::from(0)));
+        }
+        risk.insert("kill_switch".into(), Value::from(risk_kill()));
+        metadata.insert("risk".into(), Value::Object(risk));
 
         let mut body = serde_json::Map::new();
         if let Some(id) = profile_id_sig() {
@@ -3080,7 +3474,7 @@ fn BotForm(
         move |fields: Value| {
             if let Some(mut c) = ctx {
                 let (merged, missing) = presets::stack_preset(&build_body(), &fields, &accounts);
-                c.notice.set(presets::missing_note(&missing));
+                c.notice.set(presets::missing_note(lang, &missing));
                 c.draft.set(Some(merged));
                 c.draft_version += 1;
             }
@@ -3125,7 +3519,7 @@ fn BotForm(
             });
             let fields = preset.get("fields").cloned().unwrap_or(Value::Null);
             let (merged, missing) = presets::stack_preset(&blank, &fields, &accounts);
-            c.notice.set(presets::missing_note(&missing));
+            c.notice.set(presets::missing_note(lang, &missing));
             c.editing.set(String::new());
             c.draft.set(Some(merged));
             c.autosave.set(true);
@@ -3150,7 +3544,7 @@ fn BotForm(
                         class: "arb-btn ghost",
                         r#type: "button",
                         onclick: move |_| { if let Some(mut c) = ctx { c.notice.set(None); } },
-                        "Dismiss"
+                        { t(lang, "arbitrage.form.dismiss") }
                     }
                 }
             }
@@ -3158,10 +3552,11 @@ fn BotForm(
             // Whole-strategy presets, ported from the source dashboard. Each
             // stacks onto the form (pairs and venues union, thresholds take the
             // preset's value); venues map onto the accounts you have connected.
-            h4 { class: "arb-section-h", "Strategy presets" }
+            h4 { class: "arb-section-h", { t(lang, "arbitrage.form.strategy_presets") } }
             presets::PresetRow {
-                title: "Alt universe experiment · 120 pairs".to_string(),
-                help: "The wide cross-venue experiment: 120 USDT alts, each listed on 10+ exchanges and ranked by live 24h volume, paper-traded against the real books with adaptive allocation deciding where the capital goes. Fees are each exchange's base retail rate, with no VIP tier or token discount. The Maker preset only uses exchanges whose public trades feed the paper fill model, so a resting order fills against real prints rather than quote flicker. ▶ run now creates the bot from a blank form and starts it; clicking the name stacks it onto this form for editing. Exchanges you have no account for are skipped.".to_string(),
+                lang,
+                title: t(lang, "arbitrage.form.alt.title").to_string(),
+                help: t(lang, "arbitrage.form.alt.help").to_string(),
                 group: "alt_universe".to_string(),
                 open: true,
                 launchable: true,
@@ -3175,8 +3570,9 @@ fn BotForm(
                 },
             }
             presets::PresetRow {
-                title: "Stablecoin presets · exchange only".to_string(),
-                help: "No on-chain leg: these trade stablecoins between exchanges, or inside one. The maker-then-hedge pairs rest on MEXC (the one durable 0% maker on USDC/USDT) and hedge as a taker on Binance/OKX/Bybit. The grid arms buy a support and sell a resistance inside the peg band on one venue - A/B arms meant to be compared against each other.".to_string(),
+                lang,
+                title: t(lang, "arbitrage.form.stable.title").to_string(),
+                help: t(lang, "arbitrage.form.stable.help").to_string(),
                 group: "stablecoin_cex".to_string(),
                 on_apply: {
                     let f = stack_fields.clone();
@@ -3186,19 +3582,19 @@ fn BotForm(
             {
                 let retune = presets::grid_retune();
                 let retune_fields = retune.get("fields").cloned().unwrap_or(Value::Null);
-                let retune_label = str_field(&retune, "label");
-                let retune_blurb = str_field(&retune, "blurb");
+                let retune_label = presets::localized(lang, &retune, "label");
+                let retune_blurb = presets::localized(lang, &retune, "blurb");
                 let f = stack_fields.clone();
                 let grid_on = stablecoin_repeg_enabled();
                 let retune_title = if grid_on {
                     retune_blurb.clone()
                 } else {
-                    "Turn the stablecoin grid on first - these settings only affect grid entries.".to_string()
+                    t(lang, "arbitrage.form.retune.off").to_string()
                 };
                 rsx! {
                     details { class: "arb-preset-row",
-                        summary { "Stablecoin grid · retune" }
-                        p { class: "hint", "For a grid that already has its pairs and venues chosen: applies only the four settings that changed (entry TTL 1h · maker exit on, 1-day budget · grid spread limit 60 bps) and leaves everything else alone." }
+                        summary { { t(lang, "arbitrage.form.retune.title") } }
+                        p { class: "hint", { t(lang, "arbitrage.form.retune.help") } }
                         button {
                             class: "arb-preset",
                             r#type: "button",
@@ -3243,7 +3639,7 @@ fn BotForm(
                                     }
                                     pairs.set(ps);
                                 },
-                                "{p.name}"
+                                { t(lang, bot_preset_key(p.name)) }
                             }
                         }
                     }
@@ -3506,7 +3902,7 @@ fn BotForm(
                             if form_pairs.len() > 1 {
                                 details { class: "arb-venue-pairs",
                                     summary {
-                                        "Pairs on this venue: {form_pairs.len() - excluded_count}/{form_pairs.len()}"
+                                        { tf(lang, "arbitrage.form.venue_pairs", &[("on", (form_pairs.len() - excluded_count).to_string()), ("total", form_pairs.len().to_string())]) }
                                     }
                                     div { class: "arb-presets",
                                         for sym in form_pairs.iter().cloned() {
@@ -3533,7 +3929,7 @@ fn BotForm(
                                             }
                                         }
                                     }
-                                    p { class: "hint", "A pair needs at least two enabled venues to ever produce a cross-venue arbitrage." }
+                                    p { class: "hint", { t(lang, "arbitrage.form.venue_pairs_hint") } }
                                 }
                             }
                         }
@@ -3668,13 +4064,66 @@ fn BotForm(
                 }
             }
 
+            // Pre-trade risk limits (metadata.risk). Not shown for carry, which
+            // runs its own delta-neutral risk gate.
+            if !is_carry {
+                h4 { class: "arb-section-h", { t(lang, "arb_botform.section.limits") } }
+                p { class: "arb-sub", { t(lang, "arb_botform.limits.intro") } }
+                div { class: "arb-form-grid",
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.max_trade") }
+                        input { inputmode: "decimal", placeholder: "0", value: "{risk_max_trade}", oninput: move |e| risk_max_trade.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.daily_loss") }
+                        input { inputmode: "decimal", placeholder: "0", value: "{risk_daily_loss}", oninput: move |e| risk_daily_loss.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.drawdown") }
+                        input { inputmode: "decimal", placeholder: "0", value: "{risk_drawdown}", oninput: move |e| risk_drawdown.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.total") }
+                        input { inputmode: "decimal", placeholder: "0", value: "{risk_total}", oninput: move |e| risk_total.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.symbol") }
+                        input { inputmode: "decimal", placeholder: "0", value: "{risk_symbol}", oninput: move |e| risk_symbol.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.venue") }
+                        input { inputmode: "decimal", placeholder: "0", value: "{risk_venue}", oninput: move |e| risk_venue.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.streak") }
+                        input { inputmode: "numeric", placeholder: "0", value: "{risk_streak}", oninput: move |e| risk_streak.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.streak_cooldown") }
+                        input { inputmode: "numeric", placeholder: "0", value: "{risk_streak_cooldown}", oninput: move |e| risk_streak_cooldown.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.limits.route_cooldown") }
+                        input { inputmode: "numeric", placeholder: "0", value: "{risk_route_cooldown}", oninput: move |e| risk_route_cooldown.set(e.value()) }
+                    }
+                    div { class: "arb-field",
+                        label {
+                            input { r#type: "checkbox", checked: risk_kill(), oninput: move |e| risk_kill.set(e.checked()) }
+                            { t(lang, "arb_botform.limits.kill") }
+                        }
+                        span { class: "hint", { t(lang, "arb_botform.limits.kill.hint") } }
+                    }
+                }
+            }
+
             // Risk & holds — the original dashboard's hold/half-fill controls.
             // Not shown for carry, which runs its own delta-neutral risk gate.
             if !is_carry {
                 h4 { class: "arb-section-h", { t(lang, "arb_botform.section.risk") } }
                 presets::PresetRow {
-                    title: "Hold / exit A/B arms".to_string(),
-                    help: "One-click hold-strategy experiments. Each arm changes exactly one knob against the Baseline so a win is attributable; they only touch the hold/exit settings below, never pairs, sizing or venues. The vol-stop arm makes the flat stop inert, and the decay arm is driven by max hold - don't combine them with the tight-stop or patient arms if you want to read the effect cleanly.".to_string(),
+                    lang,
+                    title: t(lang, "arbitrage.form.hold.title").to_string(),
+                    help: t(lang, "arbitrage.form.hold.help").to_string(),
                     group: "hold_exit".to_string(),
                     on_apply: {
                         let f = stack_fields.clone();
@@ -3720,9 +4169,9 @@ fn BotForm(
                     div { class: "arb-field",
                         label {
                             input { r#type: "checkbox", checked: adaptive_alloc(), oninput: move |e| adaptive_alloc.set(e.checked()) }
-                            "Adaptive route allocation"
+                            { t(lang, "arbitrage.form.adaptive") }
                         }
-                        span { class: "hint", "Size each pair + venue route between 0.1× and 5× the base amount from its own clean fills, retained edge and bps earned per fill, once it is past warm-up. Enable after you have a meaningful base-size sample." }
+                        span { class: "hint", { t(lang, "arbitrage.form.adaptive_hint") } }
                     }
                     div { class: "arb-field",
                         { label_help(lang, "arb_botform.risk.breakeven_safety") }
@@ -3782,9 +4231,9 @@ fn BotForm(
                         input { value: "{stablecoin_maker_exit_age}", oninput: move |e| stablecoin_maker_exit_age.set(e.value()) }
                     }
                     div { class: "arb-field",
-                        label { "Stablecoin max hold (seconds)" }
+                        label { { t(lang, "arbitrage.form.stable_max_hold") } }
                         input { value: "{stablecoin_max_hold}", oninput: move |e| stablecoin_max_hold.set(e.value()) }
-                        span { class: "hint", "Age cap for stablecoin inventory, separate from the volatile hold cap above: a peg position needs days, not an hour. Default 259200 (3 days)." }
+                        span { class: "hint", { t(lang, "arbitrage.form.stable_max_hold_hint") } }
                     }
                     div { class: "arb-field",
                         { label_help(lang, "arb_botform.risk.hold_ladder") }
@@ -3850,7 +4299,7 @@ fn BotForm(
                             div { class: "arb-field",
                                 { label_help(lang, "arb_botform.repeg.consensus_venues") }
                                 input { r#type: "number", min: "1", value: "{stablecoin_consensus_venues}", oninput: move |e| stablecoin_consensus_venues.set(e.value()) }
-                                span { class: "hint", "Use 1 only for a single-venue paper grid; use 2–3 when this exact pair has fresh quotes on multiple venues." }
+                                span { class: "hint", { t(lang, "arbitrage.form.consensus_hint") } }
                             }
                             div { class: "arb-field",
                                 { label_help(lang, "arb_botform.repeg.consensus_deviation") }
@@ -3858,29 +4307,29 @@ fn BotForm(
                                 span { class: "hint", { t(lang, "arb_botform.repeg.consensus_deviation.hint") } }
                             }
                             div { class: "arb-field",
-                                label { "Grid support levels (2-4)" }
+                                label { { t(lang, "arbitrage.form.grid_levels") } }
                                 input { r#type: "number", min: "2", max: "4", step: "1", value: "{stablecoin_grid_levels}", oninput: move |e| stablecoin_grid_levels.set(e.value()) }
-                                span { class: "hint", "Capital is divided equally; one support signal can spend only one bucket." }
+                                span { class: "hint", { t(lang, "arbitrage.form.grid_levels_hint") } }
                             }
                             div { class: "arb-field",
-                                label { "Order-book wall multiple" }
+                                label { { t(lang, "arbitrage.form.wall_multiple") } }
                                 input { r#type: "number", min: "1", step: "0.1", value: "{stablecoin_wall_multiple}", oninput: move |e| stablecoin_wall_multiple.set(e.value()) }
-                                span { class: "hint", "Wall notional relative to the median visible L2 level." }
+                                span { class: "hint", { t(lang, "arbitrage.form.wall_multiple_hint") } }
                             }
                             div { class: "arb-field",
-                                label { "Minimum wall notional" }
+                                label { { t(lang, "arbitrage.form.min_wall") } }
                                 input { r#type: "number", min: "1", step: "100", value: "{stablecoin_min_wall_notional}", oninput: move |e| stablecoin_min_wall_notional.set(e.value()) }
-                                span { class: "hint", "Absolute quote-notional floor for support and resistance walls." }
+                                span { class: "hint", { t(lang, "arbitrage.form.min_wall_hint") } }
                             }
                             div { class: "arb-field",
-                                label { "Support order TTL (seconds)" }
+                                label { { t(lang, "arbitrage.form.grid_ttl") } }
                                 input { r#type: "number", min: "1", step: "1", value: "{stablecoin_grid_ttl}", oninput: move |e| stablecoin_grid_ttl.set(e.value()) }
-                                span { class: "hint", "Unfilled post-only entries are cancelled and re-screened after this time." }
+                                span { class: "hint", { t(lang, "arbitrage.form.grid_ttl_hint") } }
                             }
                             div { class: "arb-field",
-                                label { "Grid spread limit (bps)" }
+                                label { { t(lang, "arbitrage.form.grid_spread") } }
                                 input { r#type: "number", min: "1", step: "1", value: "{stablecoin_max_local_spread}", oninput: move |e| stablecoin_max_local_spread.set(e.value()) }
-                                span { class: "hint", "Widest touch spread the grid will still post into. Separate from the volatile path's limit, which refused the wide-spread books the grid earns most on. Default 60." }
+                                span { class: "hint", { t(lang, "arbitrage.form.grid_spread_hint") } }
                             }
                         }
                         if delayed_enabled() || stablecoin_repeg_enabled() {
@@ -3993,12 +4442,6 @@ fn LiveFeedTab(lang: Language) -> Element {
     let profile = workspace::find_profile(&ctx, &(ctx.selected)());
 
     rsx! {
-        h2 { class: "arb-section-h", { t(lang, "arbitrage.feed.title") } }
-        p { class: "arb-sub", { t(lang, "arbitrage.feed.subtitle") } }
-        workspace::BotScopePicker {
-            label: "Showing bot".to_string(),
-            hint: "Quotes, opportunities, balances and performance below are this bot's only.".to_string(),
-        }
         {
             match snapshot.read().as_ref() {
                 None => rsx!( div { class: "arb-empty", { t(lang, "arbitrage.feed.loading") } } ),
@@ -4008,6 +4451,7 @@ fn LiveFeedTab(lang: Language) -> Element {
                 }
                 Some(Some(v)) => rsx! {
                     workspace::FeedBotHero { lang, state: v.clone() }
+                    risk::RiskPanel { lang, state: v.clone() }
                     { render_live_feed(lang, v, profile.as_ref()) }
                 },
             }
@@ -4098,7 +4542,7 @@ fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>) -> Eleme
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.metrics.title") } }
         { feed_market_metrics(lang, &quotes, &executions, &totals) }
 
-        { workspace::route_allocation_panel_v2(&executions, profile) }
+        { workspace::route_allocation_panel_v2(lang, &executions, profile) }
 
         // Quotes the bot is watching — with each venue's distance from the best
         // price and how fresh the quote is.
@@ -4256,8 +4700,7 @@ fn LatencyTab(lang: Language) -> Element {
     });
 
     rsx! {
-        div { class: "arb-plan",
-            h2 { class: "arb-section-h", { t(lang, "arbitrage.latency.title") } }
+        div { class: "arb-toolbar",
             button {
                 class: "arb-btn",
                 disabled: refreshing(),
@@ -4281,7 +4724,6 @@ fn LatencyTab(lang: Language) -> Element {
                 }
             }
         }
-        p { class: "arb-sub", { t(lang, "arbitrage.latency.subtitle") } }
         {
             match snapshot.read().as_ref() {
                 None => rsx!( div { class: "arb-empty", { t(lang, "arbitrage.feed.loading") } } ),
@@ -4481,7 +4923,7 @@ fn latency_color(ms: Option<f64>, ok: bool) -> &'static str {
         return "var(--danger, #e5534b)";
     }
     match ms {
-        Some(v) if v < 100.0 => "var(--accent-green, #3fcf9b)",
+        Some(v) if v < 100.0 => "var(--success-color, #3fcf9b)",
         Some(v) if v < 300.0 => "var(--accent-gold, #d0b06a)",
         Some(_) => "var(--danger, #e5534b)",
         None => "inherit",
@@ -4697,8 +5139,6 @@ fn bps_or_dash(v: Option<f64>) -> String {
 #[component]
 fn BacktestTab(lang: Language) -> Element {
     rsx! {
-        h2 { class: "arb-section-h", { t(lang, "arbitrage.backtest.title") } }
-        p { class: "arb-sub", { t(lang, "arbitrage.backtest.subtitle") } }
         div { class: "arb-empty",
             p { { t(lang, "arbitrage.backtest.body") } }
         }
@@ -4755,8 +5195,6 @@ fn AutoSweepTab(lang: Language) -> Element {
     };
 
     rsx! {
-        h2 { class: "arb-section-h", { t(lang, "arbitrage.sweep.title") } }
-        p { class: "arb-sub", { t(lang, "arbitrage.sweep.subtitle") } }
 
         { match accounts.read().as_ref() {
             Some(Some(_)) if accts.is_empty() => {
@@ -5449,11 +5887,7 @@ fn HistoryTab(lang: Language) -> Element {
     let opportunities = array_at(&snapshot, "opportunities");
 
     rsx! {
-        workspace::BotScopePicker {
-            label: "History bot".to_string(),
-            hint: "Switch which bot the history panels below summarize.".to_string(),
-        }
-        h2 { class: "arb-section-h", { t(lang, "arbitrage.trades.title") } }
+        h3 { class: "arb-section-h", style: "margin-top: 0;", { t(lang, "arbitrage.trades.title") } }
 
         // Status-filter chips — isolate a single execution status server-side.
         div { class: "arb-filters",
@@ -5534,7 +5968,7 @@ fn HistoryTab(lang: Language) -> Element {
                                     td { colspan: "8",
                                         span { class: "what", { t(lang, "arbitrage.trades.what") } }
                                         " "
-                                        span { class: "phrase", { describe_trade_phrase(&row) } }
+                                        span { class: "phrase", { describe_trade_phrase(lang, &row) } }
                                         " "
                                         span { class: "arb-seecalc", { t(lang, "arbitrage.trades.seecalc") } }
                                     }
@@ -5629,7 +6063,7 @@ fn HistoryTab(lang: Language) -> Element {
         // Why the bot didn't trade, what it said, and what it saw.
         workspace::NearMissPanel { lang, rows: near_misses }
         workspace::ActivityLog { lang, logs, bot_name: bot_name.clone() }
-        { workspace::detected_opportunities(&opportunities, &bot_name) }
+        { workspace::detected_opportunities(lang, &opportunities, &bot_name) }
 
         // Per-trade calculation breakdown — opens when a row is clicked.
         if let Some(row) = selected() {
@@ -5752,7 +6186,7 @@ fn trade_detail_modal(
                     // Expected net edge is not gross − fees: the engine also
                     // subtracts gas and a slippage/volatility cushion (one leg's
                     // worth for a resting entry, two for a crossing one).
-                    p { class: "arb-modal-phrase", "Expected net edge = gross − fees − gas − a slippage/volatility cushion, so it sits below gross − fees by the size of that cushion." }
+                    p { class: "arb-modal-phrase", { t(lang, "arbitrage.form.exp_edge_note") } }
                 }
 
                 section { class: "arb-modal-section",
@@ -5763,7 +6197,7 @@ fn trade_detail_modal(
 
                 section { class: "arb-modal-section",
                     h4 { { t(lang, "arbitrage.trades.detail.decision") } }
-                    p { class: "arb-modal-phrase", { describe_trade_phrase(row) } }
+                    p { class: "arb-modal-phrase", { describe_trade_phrase(lang, row) } }
                 }
 
                 section { class: "arb-modal-section",
@@ -5997,13 +6431,16 @@ fn PnlBreakdownPanel(lang: Language, #[props(default = false)] feed_variant: boo
         render_breakdown_section(lang, &breakdown, &estimate, scope_label, capital);
 
     rsx! {
-        // Shared scope toggle.
-        div { class: "arb-filters",
-            for (value, key) in ANALYTICS_SCOPES.iter().copied() {
-                button {
-                    class: if active == value { "arb-filter active" } else { "arb-filter" },
-                    onclick: move |_| scope.set(value.to_string()),
-                    { t(lang, key) }
+        // Shared scope toggle - labelled, since it windows every section below.
+        div { class: "arb-scopebar",
+            span { class: "arb-scopebar-k", { t(lang, "arbitrage.pnl.window") } }
+            div { class: "arb-filters",
+                for (value, key) in ANALYTICS_SCOPES.iter().copied() {
+                    button {
+                        class: if active == value { "arb-filter active" } else { "arb-filter" },
+                        onclick: move |_| scope.set(value.to_string()),
+                        { t(lang, key) }
+                    }
                 }
             }
         }
@@ -6888,9 +7325,10 @@ fn status_badge_label(lang: Language, status: &str, from_hold: bool) -> String {
     t(lang, key).to_string()
 }
 
-/// The per-trade "what happened" narrative — a faithful port of the source
-/// `describeTrade` status switch (English, like the original).
-fn describe_trade_phrase(row: &Value) -> String {
+/// The per-trade "what happened" narrative — a port of the source
+/// `describeTrade` status switch. `{placeholders}` in the templates are filled
+/// from the row.
+fn describe_trade_phrase(lang: Language, row: &Value) -> String {
     let status = str_field(row, "status");
     let buy_venue = str_field(row, "buy_exchange");
     let sell_venue = str_field(row, "sell_exchange");
@@ -6910,12 +7348,11 @@ fn describe_trade_phrase(row: &Value) -> String {
         _ => None,
     };
     let net_suffix = match net_after {
-        Some(n) => format!(
-            " Net after fees: {}{:.2} bps {}.",
-            if n >= 0.0 { "+" } else { "−" },
-            n.abs(),
-            if n >= 0.0 { "(profit)" } else { "(loss)" }
-        ),
+        Some(n) => tf(lang, "arbitrage.phrase.net_suffix", &[
+            ("sign", if n >= 0.0 { "+" } else { "−" }.to_string()),
+            ("n", format!("{:.2}", n.abs())),
+            ("verdict", t(lang, if n >= 0.0 { "arbitrage.phrase.profit" } else { "arbitrage.phrase.loss" }).to_string()),
+        ]),
         None => String::new(),
     };
     let reason = row
@@ -6925,13 +7362,26 @@ fn describe_trade_phrase(row: &Value) -> String {
     let reason_suffix = if reason.is_empty() {
         String::new()
     } else {
-        format!(" Venue said: {reason}")
+        tf(lang, "arbitrage.phrase.reason_suffix", &[("reason", reason.to_string())])
+    };
+    let phrase = |key: &'static str, extra: &[(&str, String)]| {
+        let mut args = vec![
+            ("qty_txt", qty_txt.clone()),
+            ("buy_venue", buy_venue.clone()),
+            ("buy_txt", buy_txt.clone()),
+            ("sell_venue", sell_venue.clone()),
+            ("sell_txt", sell_txt.clone()),
+            ("net_suffix", net_suffix.clone()),
+            ("reason_suffix", reason_suffix.clone()),
+        ];
+        args.extend(extra.iter().cloned());
+        tf(lang, key, &args)
     };
 
     match status.as_str() {
         "success" => {
             if is_breakeven_resell(row) {
-                format!("Profit from holding — this P&L was realized by closing a previously-held position, not by a fresh cross-venue arbitrage. The bot bought {qty_txt} earlier on {buy_venue} @ {buy_txt} when the sell leg missed, kept the inventory, and re-sold on the same venue @ {sell_txt} once the market recovered to or above breakeven (no-loss exit).{net_suffix}")
+                phrase("arbitrage.phrase.breakeven_resell", &[])
             } else if from_hold(row) {
                 // Hold closed by an advanced exit strategy (time-decay,
                 // reverse-arb netting, stop-loss, max-age) rather than the plain
@@ -6944,14 +7394,14 @@ fn describe_trade_phrase(row: &Value) -> String {
                 } else {
                     format!(" {reason}")
                 };
-                format!("Resolved from a previously-held position — this P&L came from closing inventory the bot bought earlier on {buy_venue} @ {buy_txt} (when the sell leg missed) and later sold on the same venue @ {sell_txt}, not from a fresh cross-venue arbitrage.{note}{net_suffix}")
+                phrase("arbitrage.phrase.from_hold", &[("note", note)])
             } else {
-                format!("Both legs filled. Bought on {buy_venue} @ {buy_txt}, sold on {sell_venue} @ {sell_txt}.{net_suffix}")
+                phrase("arbitrage.phrase.success", &[])
             }
         }
-        "buy_only_hedged" => format!("Buy filled on {buy_venue} @ {buy_txt}; the sell on {sell_venue} was rejected. To avoid holding a directional position, the bot immediately sold back on {buy_venue} @ {sell_txt} at a worse price. The arbitrage edge was lost — this is the cost of getting half-filled.{net_suffix}{reason_suffix}"),
-        "sell_only_hedged" => format!("Sell filled on {sell_venue} @ {sell_txt}; the buy on {buy_venue} was rejected. To avoid being short, the bot immediately bought back on {sell_venue} @ {buy_txt} at a worse price. The arbitrage edge was lost — this is the cost of getting half-filled.{net_suffix}{reason_suffix}"),
-        "failed" => format!("The buy leg on {buy_venue} was rejected; the sell leg on {sell_venue} was never attempted. No position opened, no P&L.{reason_suffix}"),
+        "buy_only_hedged" => phrase("arbitrage.phrase.buy_only_hedged", &[]),
+        "sell_only_hedged" => phrase("arbitrage.phrase.sell_only_hedged", &[]),
+        "failed" => phrase("arbitrage.phrase.failed", &[]),
         "skipped" => {
             // A skip is either a passive *maker* order that rested but never
             // filled, or a real *taker* IOC miss — two different stories. The
@@ -6962,40 +7412,40 @@ fn describe_trade_phrase(row: &Value) -> String {
             if lower.contains("could not read live l2 depth") {
                 // Transient missing input: the adapter has a depth endpoint and
                 // the request failed this once. A retry, not a fix.
-                format!("No trade — the bot couldn't read the venue's order-book depth on this attempt, and this strategy prices its entry and exit off that book. The request failed once; it retries on the next signal. Nothing was placed and nothing was risked. If this repeats for the same venue, the depth feed is unhealthy rather than the market.{reason_suffix}")
+                phrase("arbitrage.phrase.no_depth", &[])
             } else if lower.contains("no bid level carries") {
                 // The wall selector found nothing to lean on, so no order was
                 // ever placed. The IOC-miss copy below would describe an order
                 // that never existed, and would blame a market that did nothing.
-                format!("No trade — this strategy rests its buy order just in front of a support wall, and the venue's book has no level big enough to count as one. Nothing was placed and nothing was risked; no order ever reached the venue. This is about the shape of the book rather than the price: some pairs are quoted as a smooth ladder with no standout level at any price, and those can never arm this strategy. If you see this every time on the same pair, the book is too thin or too even to trade this way — change the pair or the venue rather than waiting.{reason_suffix}")
+                phrase("arbitrage.phrase.no_wall", &[])
             } else if lower.contains("already hold inventory") {
                 // Benign and self-correcting: earlier grid levels are working.
-                format!("No trade — the support levels this pair offers are already taken by orders this bot placed earlier. A grid spreads its capital across separate support prices rather than stacking on one, so it declines to double up on a level it already holds. Nothing was placed and nothing was risked. This clears on its own as the existing levels fill and exit.{reason_suffix}")
+                phrase("arbitrage.phrase.levels_taken", &[])
             } else if lower.contains("reads as a crash bid") {
-                format!("No trade — the nearest support sits further below the recent price than this strategy is willing to buy. A bid that far down usually means the market has repriced rather than dipped, and buying into it acquires an asset at a discount it may simply keep. Nothing was placed and nothing was risked — the bot declined on purpose.{reason_suffix}")
+                phrase("arbitrage.phrase.crash_bid", &[])
             } else if lower.contains("needs resistance above") {
                 // Support found, but nothing above it far enough to cover the
                 // round trip. The honest "this pair does not pay here" answer.
-                format!("No trade — a support was found, but there is nothing far enough above it to sell into. The gap between where this strategy would buy and where it could sell doesn't cover the fees on both legs, so the round trip loses money before the market does anything at all. Nothing was placed and nothing was risked. This is the pair being structurally unprofitable here, not a moment that was missed.{reason_suffix}")
+                phrase("arbitrage.phrase.no_resistance", &[])
             } else if lower.contains("live l2 book was empty") {
-                format!("No trade — the venue returned an order book with nothing usable on one or both sides, and this strategy prices both its entry and its exit from that book. Nothing was placed and nothing was risked. A single occurrence is noise; repeated occurrences mean this market is not really quoted on this venue.{reason_suffix}")
+                phrase("arbitrage.phrase.empty_book", &[])
             } else if lower.contains("never reach the resistance") {
                 // The entry priced fine, but the exit sits further away than the
                 // pair has been moving: stuck inventory, not a thin profit.
-                format!("No trade — the entry price was good, but the exit is further away than this pair has actually been moving lately. Buying here would most likely leave the position stuck: the \"buy low\" half would fill and the \"sell high\" half would wait for a move this market hasn't been making. Nothing was placed and nothing was risked. A quiet market is exactly when the order book looks its cleanest, so this is the bot declining a good-looking setup on purpose.{reason_suffix}")
+                phrase("arbitrage.phrase.exit_too_far", &[])
             } else if lower.contains("maker resting order") {
-                let tail = if lower.contains("edge evaporated") {
-                    "Here the cross-venue edge evaporated while we waited — the hedge price drifted so the round trip no longer cleared fees, so the bot cancelled rather than fill into a loss."
+                let tail = t(lang, if lower.contains("edge evaporated") {
+                    "arbitrage.phrase.tail_evaporated"
                 } else {
-                    "Here the market never reached our price, so it expired unfilled. This is common on tightly-pegged pairs (e.g. stablecoins), where the book barely moves and a passive order rarely gets picked up — an honest signal that maker-then-hedge has little room there."
-                };
-                format!("No trade — our passive maker order rested on the book but never filled in time. Unlike a taker order, it doesn't chase: it sits at a price set so the round trip still clears fees and only fills if the market actually trades through that price. {tail} No position opened, no money risked.{reason_suffix}")
+                    "arbitrage.phrase.tail_unreached"
+                });
+                phrase("arbitrage.phrase.maker_unfilled", &[("tail", tail.to_string())])
             } else {
-                format!("No trade — the price moved past our limit before the order could fill. This is the bot protecting you, not a failure: the order carries a limit price set so the round trip still clears fees. By the time it reached the venue the market had run past that limit, so the only way to fill would have been to pay more than the edge was worth — turning the trade into a loss. Refusing to fill above the limit is correct. No position opened, no money risked.{reason_suffix}")
+                phrase("arbitrage.phrase.price_moved", &[])
             }
         }
-        "buy_only_held" => format!("Bought {qty_txt} on {buy_venue} @ {buy_txt}; the sell on {sell_venue} missed. Holding the asset instead of hedging back at a loss — waiting for a future opportunity to sell at a favourable price.{reason_suffix}"),
-        other => format!("Status: {other}.{reason_suffix}"),
+        "buy_only_held" => phrase("arbitrage.phrase.buy_only_held", &[]),
+        other => phrase("arbitrage.phrase.other", &[("other", other.to_string())]),
     }
 }
 

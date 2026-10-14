@@ -96,7 +96,7 @@ pub fn NewsPage(lang: Language) -> Element {
                 }
 
                 if is_loading {
-                    p { style: "color: #7fe9c4;", { t(lang, "news.loading") } }
+                    p { style: "color: #8fd8ff;", { t(lang, "news.loading") } }
                 } else if let Some(e) = err {
                     div {
                         class: "alert alert-warning",
@@ -113,7 +113,7 @@ pub fn NewsPage(lang: Language) -> Element {
                             style: "padding: 1.25rem 0; border-bottom: 1px solid rgba(148, 163, 184, 0.14);",
                             if let Some(day) = item.published_on() {
                                 div {
-                                    style: "color: #7fe9c4; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.35rem;",
+                                    style: "color: #8fd8ff; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.35rem;",
                                     "{day}"
                                 }
                             }

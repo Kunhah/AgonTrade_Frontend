@@ -35,7 +35,7 @@ use crate::components::icon::Icon;
 // ============================================================================
 
 /// Which stage of the validation pipeline a [`StageViz`] should draw.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     /// Rules replayed over history — an equity curve with a real drawdown in it.
     Backtest,
@@ -141,6 +141,13 @@ const LIVE_LINE_YS: [f32; 9] = [42.0, 38.0, 40.0, 33.0, 30.0, 32.0, 26.0, 23.0, 
 /// card. Carries no text, so it needs no language.
 #[component]
 pub fn StageViz(stage: Stage) -> Element {
+    // Several of these render on one page (the same stage can appear twice);
+    // gradient ids must be unique per instance, not just per stage.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = use_hook(|| NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let tag = format!("{}-{n}", format!("{stage:?}").to_lowercase());
+    let area_id = format!("eqStageArea-{tag}");
+    let fan_id = format!("eqStageFan-{tag}");
     rsx! {
         svg {
             class: "stage-viz",
@@ -150,13 +157,13 @@ pub fn StageViz(stage: Stage) -> Element {
             "focusable": "false",
 
             defs {
-                linearGradient { id: "eqStageArea", x1: "0", y1: "0", x2: "0", y2: "1",
-                    stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.26" }
-                    stop { offset: "100%", stop_color: "#3fcf9b", stop_opacity: "0" }
+                linearGradient { id: "{area_id}", x1: "0", y1: "0", x2: "0", y2: "1",
+                    stop { offset: "0%", stop_color: "#00b2fc", stop_opacity: "0.26" }
+                    stop { offset: "100%", stop_color: "#00b2fc", stop_opacity: "0" }
                 }
-                linearGradient { id: "eqStageFan", x1: "0", y1: "0", x2: "1", y2: "0",
-                    stop { offset: "0%", stop_color: "#8de3bb", stop_opacity: "0.5" }
-                    stop { offset: "100%", stop_color: "#8de3bb", stop_opacity: "0.08" }
+                linearGradient { id: "{fan_id}", x1: "0", y1: "0", x2: "1", y2: "0",
+                    stop { offset: "0%", stop_color: "#7fd3ff", stop_opacity: "0.5" }
+                    stop { offset: "100%", stop_color: "#7fd3ff", stop_opacity: "0.08" }
                 }
             }
 
@@ -172,7 +179,7 @@ pub fn StageViz(stage: Stage) -> Element {
 
             match stage {
                 Stage::Backtest => rsx! {
-                    path { class: "stage-viz__area", d: backtest_path(true), fill: "url(#eqStageArea)" }
+                    path { class: "stage-viz__area", d: backtest_path(true), fill: "url(#{area_id})" }
                     path { class: "stage-viz__line", d: backtest_path(false) }
                 },
 
@@ -181,7 +188,7 @@ pub fn StageViz(stage: Stage) -> Element {
                         path {
                             class: if i == MC_MEDIAN { "stage-viz__mc stage-viz__mc--median" } else { "stage-viz__mc" },
                             d: mc_path(*end),
-                            stroke: if i == MC_MEDIAN { "#8de3bb" } else { "url(#eqStageFan)" },
+                            stroke: if i == MC_MEDIAN { "#7fd3ff".to_string() } else { format!("url(#{fan_id})") },
                             style: "animation-delay: {i as f32 * 0.06}s;",
                         }
                     }
@@ -405,8 +412,8 @@ pub fn RiskCurve() -> Element {
                     stop { offset: "100%", stop_color: "#ff7a7a", stop_opacity: "0.35" }
                 }
                 linearGradient { id: "eqRiskSafe", x1: "0", y1: "0", x2: "1", y2: "0",
-                    stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.55" }
-                    stop { offset: "100%", stop_color: "#8de3bb", stop_opacity: "1" }
+                    stop { offset: "0%", stop_color: "#00b2fc", stop_opacity: "0.55" }
+                    stop { offset: "100%", stop_color: "#7fd3ff", stop_opacity: "1" }
                 }
             }
 
@@ -457,8 +464,8 @@ pub fn SecurityCrest() -> Element {
 
             defs {
                 radialGradient { id: "eqCrestGlow",
-                    stop { offset: "0%", stop_color: "#3fcf9b", stop_opacity: "0.34" }
-                    stop { offset: "100%", stop_color: "#3fcf9b", stop_opacity: "0" }
+                    stop { offset: "0%", stop_color: "#00b2fc", stop_opacity: "0.34" }
+                    stop { offset: "100%", stop_color: "#00b2fc", stop_opacity: "0" }
                 }
             }
 

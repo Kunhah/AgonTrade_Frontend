@@ -24,7 +24,7 @@ pub fn BeginnerExplain(
                 strong { style: "font-size: 0.92rem; color: var(--text-primary);", "{label}" }
                 button {
                     r#type: "button",
-                    style: "appearance: none; border: 1px solid rgba(0,182,133,0.45); background: rgba(0,182,133,0.10); color: #9ef8c7; width: 1.4rem; height: 1.4rem; border-radius: 999px; font-weight: 700; cursor: pointer; line-height: 1; padding: 0;",
+                    style: "appearance: none; border: 1px solid rgba(0, 178, 252, 0.315); background: rgba(0, 178, 252, 0.07); color: #a6e1ff; width: 1.4rem; height: 1.4rem; border-radius: 999px; font-weight: 700; cursor: pointer; line-height: 1; padding: 0;",
                     title: "{toggle_label}",
                     onclick: move |_| {
                         let cur = *open.read();
@@ -46,10 +46,10 @@ pub fn BeginnerExplain(
 #[component]
 pub fn BeginnerCallout(title: String, body: String) -> Element {
     rsx! {
-        div { style: "border: 1px solid rgba(0,182,133,0.35); background: rgba(0,182,133,0.08); padding: 0.85rem 1rem; border-radius: 10px; margin: 0.75rem 0;",
+        div { style: "border: 1px solid rgba(0, 178, 252, 0.245); background: rgba(0, 178, 252, 0.056); padding: 0.85rem 1rem; border-radius: 10px; margin: 0.75rem 0;",
             div { style: "display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;",
                 span { style: "font-size: 1rem;", "💡" }
-                strong { style: "color: #9ef8c7; font-size: 0.95rem;", "{title}" }
+                strong { style: "color: #a6e1ff; font-size: 0.95rem;", "{title}" }
             }
             p { style: "margin: 0; font-size: 0.88rem; line-height: 1.55; color: var(--text-secondary);",
                 "{body}"

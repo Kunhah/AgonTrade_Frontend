@@ -17,10 +17,12 @@ fn routes_match_expected_paths() {
         Route::from_str("/affiliate").unwrap(),
         Route::AffiliateAuto {}
     );
-    assert_eq!(
-        Route::from_str("/reseller").unwrap(),
-        Route::ResellerAuto {}
-    );
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // assert_eq!(
+        // Route::from_str("/reseller").unwrap(),
+        // Route::ResellerAuto {}
+    // );
     assert_eq!(
         Route::from_str("/profile").unwrap(),
         Route::ProfileAuto {}
@@ -55,12 +57,14 @@ fn routes_match_expected_paths() {
             lang: Language::EnUs
         }
     );
-    assert_eq!(
-        Route::from_str("/en-us/reseller").unwrap(),
-        Route::ResellerRoute {
-            lang: Language::EnUs
-        }
-    );
+    // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+    // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+    // assert_eq!(
+        // Route::from_str("/en-us/reseller").unwrap(),
+        // Route::ResellerRoute {
+            // lang: Language::EnUs
+        // }
+    // );
     assert_eq!(
         Route::from_str("/en-us/profile").unwrap(),
         Route::ProfileRoute {
