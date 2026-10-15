@@ -291,7 +291,7 @@ const frontendModulePromise =
     ? null
     : (() => {
         try {
-          return import(cacheBust("/epochalquant_frontend.js")).catch((err) => {
+          return import(cacheBust("/agontrade_frontend.js")).catch((err) => {
             window.__eqFrontendImportError = err;
             throw err;
           });
@@ -774,8 +774,8 @@ const bootstrapAuthRouteGuard = async () => {
 const candidateApiUrls = (path) => {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   const urls = [normalized];
-  if (typeof window !== "undefined" && window.EPOCHALQUANT_API_BASE) {
-    const base = String(window.EPOCHALQUANT_API_BASE).replace(/\/+$/, "");
+  if (typeof window !== "undefined" && window.agontrade_API_BASE) {
+    const base = String(window.agontrade_API_BASE).replace(/\/+$/, "");
     urls.push(`${base}${normalized}`);
   }
   try {
@@ -1313,8 +1313,8 @@ const syncCookieConsentFallback = () => {
 // real import is available via `performance.getEntriesByName(...)` if we need to log it.
 const logFrontendAssetTiming = () => {
   if (typeof performance === "undefined" || !performance.getEntriesByType) return;
-  const wasmUrl = cacheBust("/epochalquant_frontend_bg.wasm");
-  const jsUrl = cacheBust("/epochalquant_frontend.js");
+  const wasmUrl = cacheBust("/agontrade_frontend_bg.wasm");
+  const jsUrl = cacheBust("/agontrade_frontend.js");
   const entries = performance.getEntriesByType("resource");
   for (const url of [jsUrl, wasmUrl]) {
     const entry = entries.find((e) => e.name && e.name.endsWith(url));
@@ -1333,7 +1333,7 @@ const clearAuthStorageFallback = async () => {
     document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
   });
   try {
-    window.localStorage?.removeItem("epochalquant_auth_token");
+    window.localStorage?.removeItem("agontrade_auth_token");
   } catch (_) {}
   window.__eqBootstrapUser = null;
   try {
@@ -2317,16 +2317,16 @@ window.addEventListener("unhandledrejection", (evt) => {
       }
       window.__eqBootStage = "running_init";
       // CRITICAL: pass the cache-busted WASM URL explicitly. Called with no argument the
-      // wasm-bindgen glue defaults to `new URL('epochalquant_frontend_bg.wasm', import.meta.url)`,
+      // wasm-bindgen glue defaults to `new URL('agontrade_frontend_bg.wasm', import.meta.url)`,
       // which DROPS the `?v=` query — so the actual instantiation fetch hits the bare
-      // `/epochalquant_frontend_bg.wasm` URL. That URL is served `immutable, max-age=1y`, so a CDN
+      // `/agontrade_frontend_bg.wasm` URL. That URL is served `immutable, max-age=1y`, so a CDN
       // pins whatever WASM it first cached: after a deploy that ships a new glue (+ new versioned
       // WASM) the bare URL still serves the PREVIOUS build's WASM, and new-glue + old-WASM dies with
       // `wasm.__wasm_bindgen_func_elem_NNN is not a function`. Passing the versioned URL (object form
       // avoids the deprecation warning) routes the fetch through the same `?v=<wasm-hash>` string as
       // the SSG's `<link rel=preload>`, so the cache-bust actually applies to the WASM and the
       // preload is reused instead of double-fetched.
-      await init({ module_or_path: cacheBust("/epochalquant_frontend_bg.wasm") });
+      await init({ module_or_path: cacheBust("/agontrade_frontend_bg.wasm") });
       window.__eqBootStage = "awaiting_client_tree";
     }
 

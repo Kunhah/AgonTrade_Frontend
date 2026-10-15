@@ -1,4 +1,4 @@
-//! Instruction handlers for the EpochalQuant swap program.
+//! Instruction handlers for the AgonTrade swap program.
 //!
 //! The program is asset-agnostic: a deployer registers a
 //! `settlement_mint` (and optionally a Pyth USD feed for that mint) at

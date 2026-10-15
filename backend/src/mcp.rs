@@ -23,7 +23,7 @@ use std::sync::Arc;
 use crate::api_client::ApiClient;
 
 /// Written as the exact word so `scripts/apply_brand.sh` renames it per brand.
-const BRAND_NAME: &str = "EpochalQuant";
+const BRAND_NAME: &str = "AgonTrade";
 
 /// Newest first. We answer with the client's version when we support it,
 /// otherwise with our newest and let the client decide.
@@ -34,7 +34,7 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
-/// Lowercase, dash-separated brand, e.g. "epochalquant" or "agon-trade".
+/// Lowercase, dash-separated brand, e.g. "agontrade" or "agon-trade".
 /// Used as the MCP server name clients show and key their config on.
 pub fn server_slug() -> String {
     BRAND_NAME.to_lowercase().replace(' ', "-")

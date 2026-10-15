@@ -16,10 +16,10 @@ if ! command -v rustup &>/dev/null; then
     echo "Options:"
     echo ""
     echo "1. Use Docker to build the full application:"
-    echo "   docker build -t epochalquant/full:latest ."
+    echo "   docker build -t agontrade/full:latest ."
     echo ""
     echo "2. For development, run the backend directly:"
-    echo "   cargo run --bin epochalquant_backend"
+    echo "   cargo run --bin agontrade_backend"
     echo "   (The CSS changes will be served immediately)"
     echo ""
     echo "3. For deployment to Replit, the current workflow serves"
@@ -61,10 +61,10 @@ else
     fi
     
     echo "Building wasm with cargo + wasm-bindgen (opt-level=z, panic=unwind)..."
-    env $WASM_BUILD_ENV cargo build -p epochalquant_frontend --target wasm32-unknown-unknown --release --no-default-features --features web
+    env $WASM_BUILD_ENV cargo build -p agontrade_frontend --target wasm32-unknown-unknown --release --no-default-features --features web
     
     mkdir -p "$ROOT_DIR/web-dist"
-    "$WASM_BINDGEN_BIN" "$ROOT_DIR/target/wasm32-unknown-unknown/release/epochalquant_frontend.wasm" \
+    "$WASM_BINDGEN_BIN" "$ROOT_DIR/target/wasm32-unknown-unknown/release/agontrade_frontend.wasm" \
         --out-dir "$ROOT_DIR/web-dist" \
         --target web
 fi
@@ -132,8 +132,8 @@ echo "Rendering static HTML for landing and blog..."
 # `<meta name="eq-turnstile-site-key">`. Without it the captcha widget renders
 # blank and registration/login are blocked. Override via env if it ever rotates.
 EQ_TURNSTILE_SITE_KEY="${EQ_TURNSTILE_SITE_KEY:-0x4AAAAAADHwLKSe157r_GKX}" \
-EPOCHALQUANT_SITE_URL="${EPOCHALQUANT_SITE_URL:-https://epochalquant.cloud}" \
-SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p epochalquant_frontend --bin ssg --release --no-default-features --features ssg
+agontrade_SITE_URL="${agontrade_SITE_URL:-https://agontrade.cloud}" \
+SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p agontrade_frontend --bin ssg --release --no-default-features --features ssg
 
 # Keep the non-localized vault route aligned with the default locale output.
 # Without this, an older prebuilt /vault-*/index.html can remain in web-dist

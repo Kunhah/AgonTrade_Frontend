@@ -395,7 +395,7 @@ fn render(error: Option<&str>) -> String {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Operator sign-in · EpochalQuant</title>
+  <title>Operator sign-in · AgonTrade</title>
   <style>
     :root {{ color-scheme: dark; }}
     * {{ box-sizing: border-box; }}
@@ -422,7 +422,7 @@ fn render(error: Option<&str>) -> String {
 </head>
 <body>
   <main>
-    <div class="brand"><span class="mark" aria-hidden="true"></span>EpochalQuant</div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span>AgonTrade</div>
     <div class="card">
       <h1>Operator sign-in</h1>
       <p class="sub">Restricted to provisioned operators. A registered security key is required.</p>

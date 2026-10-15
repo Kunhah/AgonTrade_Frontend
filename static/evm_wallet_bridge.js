@@ -1,4 +1,4 @@
-// EpochalQuant EVM wallet bridge.
+// AgonTrade EVM wallet bridge.
 //
 // Sibling to solana_wallet_bridge.js but for EIP-1193 wallets
 // (MetaMask, Rabby, Coinbase Wallet, Brave Wallet, Frame, ...).
@@ -81,7 +81,7 @@
   // Ask the wallet to switch the active chain. If the chain isn't
   // known to the wallet, MetaMask returns error code 4902 and the
   // caller is expected to add it via `wallet_addEthereumChain` — we
-  // don't auto-add here because every supported chain in EpochalQuant
+  // don't auto-add here because every supported chain in AgonTrade
   // is a mainstream network the wallet already knows about. Re-throwing
   // the error gives the Rust side enough info to show a helpful message.
   async function switchChain(chainIdDec) {

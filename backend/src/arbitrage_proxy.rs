@@ -1,9 +1,9 @@
-//! Reverse proxy from the frontend server to the `EpochalQuant_Arbitrage`
+//! Reverse proxy from the frontend server to the `AgonTrade_Arbitrage`
 //! container.
 //!
 //! The arbitrage service is a standalone Rust microservice (its own Dokploy
 //! container) that exposes an Axum REST API on `:8090` and authenticates the
-//! EpochalQuant Ed25519 session token (Bearer header or `access_token` cookie).
+//! AgonTrade Ed25519 session token (Bearer header or `access_token` cookie).
 //! The Dioxus dashboard panel calls `/api/arbitrage/...` same-origin so the
 //! browser's cookies flow automatically; this module forwards those calls to
 //! the container, attaching the caller's access token as a Bearer header.
@@ -44,7 +44,7 @@ pub(crate) fn arbitrage_module_locked() -> bool {
 /// Base URL of the arbitrage container. Defaults to the in-network service name
 /// used by `docker-compose.dokploy.yml`.
 pub(crate) fn arbitrage_base_url() -> String {
-    std::env::var("EPOCHALQUANT_ARBITRAGE_URL")
+    std::env::var("agontrade_ARBITRAGE_URL")
         .ok()
         .map(|v| v.trim_end_matches('/').to_string())
         .filter(|v| !v.is_empty())
@@ -89,7 +89,7 @@ pub async fn proxy(
             .into_response();
     }
 
-    // Every arbitrage endpoint requires the EpochalQuant session; surface a 401
+    // Every arbitrage endpoint requires the AgonTrade session; surface a 401
     // before we ever dial the container.
     let token = match extract_auth_token(&headers) {
         Ok(token) => token,

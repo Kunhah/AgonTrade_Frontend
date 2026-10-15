@@ -1,4 +1,4 @@
-# EpochalQuant Solana Program (`epochal_swap`)
+# AgonTrade Solana Program (`epochal_swap`)
 
 Asset-agnostic trading + treasury infrastructure on Solana. The bot
 operator deposits a user's tokens into program-owned vault accounts and
@@ -36,7 +36,7 @@ sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
 cargo install --git https://github.com/coral-xyz/anchor avm --force
 avm install 0.30.1 && avm use 0.30.1
 
-cd EpochalQuant_Frontend/solana_program
+cd AgonTrade_Frontend/solana_program
 anchor build
 anchor deploy --provider.cluster devnet
 anchor deploy --provider.cluster mainnet
@@ -97,7 +97,7 @@ retained only for the daily-loss circuit breaker and accounting.
 and settle. The `Settled` event carries the realised Pyth price (or
 zeros when the oracle is disabled) and lifetime counters needed by the
 public treasury dashboard at
-[`GET /api/v1/solana/treasury`](../../EpochalQuant_Bot/src/api/solana_treasury.rs).
+[`GET /api/v1/solana/treasury`](../../AgonTrade_Bot/src/api/solana_treasury.rs).
 
 ## Adding a new stablecoin
 

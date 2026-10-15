@@ -1,4 +1,4 @@
-//! EpochalQuant Solana swap program.
+//! AgonTrade Solana swap program.
 //!
 //! Asset-agnostic trading and treasury infrastructure on Solana. The bot
 //! operator deposits a user's tokens into program-owned vault accounts

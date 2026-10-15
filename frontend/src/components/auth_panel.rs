@@ -651,7 +651,7 @@ pub fn clear_auth_storage() {
         clear_cookie("refresh_token");
         clear_cookie("access_token_public");
         clear_cookie("csrf_token");
-        clear_local_storage("epochalquant_auth_token");
+        clear_local_storage("agontrade_auth_token");
         if let Some(window) = window() {
             let _ = js_sys::Reflect::set(
                 &window,

@@ -1,11 +1,11 @@
 ---
-name: epochalquant
-description: Backtest and stress-test trading strategies, read a portfolio, and price DEX swaps through the EpochalQuant API. Use when a person asks you to test a trading idea, check how a strategy would have performed, run a Monte Carlo on it, summarise their EpochalQuant portfolio, or quote an on-chain swap.
+name: agontrade
+description: Backtest and stress-test trading strategies, read a portfolio, and price DEX swaps through the AgonTrade API. Use when a person asks you to test a trading idea, check how a strategy would have performed, run a Monte Carlo on it, summarise their AgonTrade portfolio, or quote an on-chain swap.
 ---
 
-# EpochalQuant for AI agents
+# AgonTrade for AI agents
 
-EpochalQuant is a platform for building, validating and automating trading
+AgonTrade is a platform for building, validating and automating trading
 strategies. This file tells you, an AI agent, how to use its API on behalf of
 the person you are working for.
 
@@ -14,7 +14,7 @@ Base URL: `{{BASE_URL}}`
 ## 1. Get access
 
 You need an API key that belongs to the person you are helping. API keys come
-with EpochalQuant's paid plans; on the free plan the page offers an upgrade
+with AgonTrade's paid plans; on the free plan the page offers an upgrade
 instead of a key.
 
 1. Ask them to sign in at {{BASE_URL}}/profile and open **Developer API keys**.

@@ -132,7 +132,7 @@ async fn proxy_with_refresh(
     path: &str,
     body: Option<Vec<u8>>,
     has_body: bool,
-) -> Result<crate::grpc::epochalquant_frontend::ProxyResponse, String> {
+) -> Result<crate::grpc::agontrade_frontend::ProxyResponse, String> {
     let response = match proxy_request(method, path, body.clone(), build_headers(has_body)).await {
         Ok(response) => response,
         Err(err) => {

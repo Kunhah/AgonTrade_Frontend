@@ -6,7 +6,7 @@ use crate::components::business_contact::BusinessContactLink;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, support_seo};
 
-const SUPPORT_EMAIL: &str = "support@epochalquant.com";
+const SUPPORT_EMAIL: &str = "support@agontrade.com";
 
 struct SupportFaq {
     question: &'static str,

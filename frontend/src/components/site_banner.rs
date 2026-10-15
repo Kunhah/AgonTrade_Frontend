@@ -48,7 +48,7 @@ fn mock_signed_in_banner(lang: Language) -> ActiveBanner {
         text: t(lang, "banner.mock.signed_in").to_string(),
         // A file that already ships in `images/`, so there is no new asset to add and no
         // external host for the CSP to allow.
-        image_url: Some("/images/EpochalQuantLogoV3(logo).svg".to_string()),
+        image_url: Some("/images/AgonTradeLogoV3(logo).svg".to_string()),
     }
 }
 

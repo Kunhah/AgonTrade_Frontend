@@ -118,7 +118,7 @@ impl MercadoPagoService {
         let external_reference = format!("{email}|{tier_number}|{billing_period}");
         let payload = serde_json::json!({
             "items": [{
-                "title": format!("EpochalQuant — {tier_name} ({billing_period})"),
+                "title": format!("AgonTrade — {tier_name} ({billing_period})"),
                 "quantity": 1,
                 "unit_price": unit_price,
                 "currency_id": self.currency_id,

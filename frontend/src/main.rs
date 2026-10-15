@@ -1,4 +1,4 @@
-// The web entry launches via `epochalquant_frontend::boot_web_app()`, so `App` is only referenced
+// The web entry launches via `agontrade_frontend::boot_web_app()`, so `App` is only referenced
 // directly by the native (desktop/mobile) mains below.
 #[cfg(any(
     all(not(target_arch = "wasm32"), feature = "desktop"),
@@ -8,7 +8,7 @@
         any(target_os = "android", target_os = "ios")
     )
 ))]
-use epochalquant_frontend::app::App;
+use agontrade_frontend::app::App;
 
 // dx enables both `desktop` (workspace default) and `mobile` simultaneously on
 // Android builds, so the desktop path must explicitly bow out on mobile OSes.
@@ -51,7 +51,7 @@ fn main() {
 // wasm-pack build this bin is not compiled; the lib's `#[wasm_bindgen(start)]` boots the app.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 fn main() {
-    wasm_bindgen_futures::spawn_local(epochalquant_frontend::boot_web_app());
+    wasm_bindgen_futures::spawn_local(agontrade_frontend::boot_web_app());
 }
 
 #[cfg(all(
@@ -64,7 +64,7 @@ fn main() {
     // to avoid a runtime panic from the GTK/Wry stack.
     if std::env::var("DISPLAY").is_err() && std::env::var("WAYLAND_DISPLAY").is_err() {
         eprintln!(
-            "EpochalQuant desktop UI requires a display server. Set DISPLAY or WAYLAND_DISPLAY, or build the web target instead (wasm32-unknown-unknown)."
+            "AgonTrade desktop UI requires a display server. Set DISPLAY or WAYLAND_DISPLAY, or build the web target instead (wasm32-unknown-unknown)."
         );
         std::process::exit(1);
     }

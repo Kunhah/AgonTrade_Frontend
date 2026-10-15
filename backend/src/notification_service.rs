@@ -299,7 +299,7 @@ impl NotificationService {
                     .ok()
                     .filter(|value| !value.trim().is_empty())
             });
-        let bot_api_url = env::var("EPOCHALQUANT_BACKEND_URL")
+        let bot_api_url = env::var("agontrade_BACKEND_URL")
             .unwrap_or_else(|_| "http://localhost:5000".to_string());
         let internal_admin_secret = env::var("BOT_INTERNAL_ADMIN_SECRET")
             .ok()
@@ -523,7 +523,7 @@ impl NotificationService {
             severity: "info".to_string(),
             title: payload
                 .title
-                .unwrap_or_else(|| "EpochalQuant notification test".to_string()),
+                .unwrap_or_else(|| "AgonTrade notification test".to_string()),
             message: payload.message.unwrap_or_else(|| {
                 "This is a test message from your notification center.".to_string()
             }),

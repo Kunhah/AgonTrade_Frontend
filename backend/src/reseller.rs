@@ -1867,7 +1867,7 @@ fn read_reseller_secret() -> Result<String, String> {
 }
 
 fn link_issuer() -> String {
-    std::env::var("RESELLER_LINK_ISSUER").unwrap_or_else(|_| "epochalquant".to_string())
+    std::env::var("RESELLER_LINK_ISSUER").unwrap_or_else(|_| "agontrade".to_string())
 }
 
 fn renewal_percent() -> i32 {

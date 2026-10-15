@@ -9,12 +9,12 @@
     <!-- End Google Tag Manager -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EpochalQuant | Crypto funding and spread terminal, net of fees</title>
+    <title>AgonTrade | Crypto funding and spread terminal, net of fees</title>
     <meta name="description" content="Funding rates and price gaps across crypto exchanges, net of fees and depth, with execution from your own trade-only keys. Every strategy is tested before it trades.">
     <meta name="robots" content="index, follow">
     <meta name="theme-color" content="#00b2fc">
     <link rel="icon" type="image/svg+xml" href="/images/favicon.svg">
-    <link rel="apple-touch-icon" href="/images/EpochalQuantLogoV3(logo).svg">
+    <link rel="apple-touch-icon" href="/images/AgonTradeLogoV3(logo).svg">
     <meta name="eq-turnstile-site-key" content="">
     <link rel="canonical" href="/en-us/">
     <link rel="alternate" hreflang="en-US" href="/en-us/">
@@ -22,13 +22,13 @@
     <link rel="alternate" hreflang="es-ES" href="/es/">
     <link rel="alternate" hreflang="x-default" href="/">
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="EpochalQuant Trading">
-    <meta property="og:title" content="EpochalQuant | Crypto funding and spread terminal, net of fees">
+    <meta property="og:site_name" content="AgonTrade">
+    <meta property="og:title" content="AgonTrade | Crypto funding and spread terminal, net of fees">
     <meta property="og:description" content="Funding rates and price gaps across crypto exchanges, net of fees and depth, with execution from your own trade-only keys. Every strategy is tested before it trades.">
     <meta property="og:image" content="/images/TradingUpscaled.jpeg">
     <meta property="og:locale" content="en_US">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="EpochalQuant | Crypto funding and spread terminal, net of fees">
+    <meta name="twitter:title" content="AgonTrade | Crypto funding and spread terminal, net of fees">
     <meta name="twitter:description" content="Funding rates and price gaps across crypto exchanges, net of fees and depth, with execution from your own trade-only keys. Every strategy is tested before it trades.">
     <meta name="twitter:image" content="/images/TradingUpscaled.jpeg">
     <!-- Asset-version + module/wasm preload + Binance preconnect: kept in sync with the
@@ -36,7 +36,7 @@
          file for prod routes; this raw fallback is used only when SSG hasn't run
          (local dev) and for SPA-fallback to un-pre-rendered paths. -->
     <meta name="eq-asset-version" content="2026-05-12-wasm-mismatch-fix-v1">
-    <link rel="modulepreload" href="/epochalquant_frontend.js?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="modulepreload" href="/agontrade_frontend.js?v=2026-05-12-wasm-mismatch-fix-v1">
     <!-- Start the boot coordinator alongside the wasm/glue fetch rather than after
          the body has finished parsing. This mirrors the SSG-generated documents. -->
     <link rel="modulepreload" href="/static/bootstrap.js?v=2026-05-12-wasm-mismatch-fix-v1">
@@ -44,7 +44,7 @@
          fetch; `crossorigin` prevents the browser from reusing this response. -->
     <!-- Only the display face is preloaded: it sets the first headline. Plex swaps in. -->
     <link rel="preload" href="/fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" as="fetch" type="application/wasm" href="/epochalquant_frontend_bg.wasm?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="preload" as="fetch" type="application/wasm" href="/agontrade_frontend_bg.wasm?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="preconnect" href="https://api.binance.com" crossorigin>
     <link rel="dns-prefetch" href="https://api.binance.com">
     <!-- External stylesheets — same order as `ssg.rs`. CRITICAL_BOOT_CSS and
@@ -64,10 +64,10 @@
     {
       "@context": "https://schema.org",
       "@type": "Organization",
-      "name": "EpochalQuant Trading",
+      "name": "AgonTrade",
       "url": "/",
-      "logo": "/images/EpochalQuantLogoV2(nobg).svg",
-      "description": "EpochalQuant provides automated cryptocurrency trading bots with real-time analytics and cross-platform dashboards."
+      "logo": "/images/AgonTradeLogoV2(nobg).svg",
+      "description": "AgonTrade provides automated cryptocurrency trading bots with real-time analytics and cross-platform dashboards."
     }
     </script>
     <style>
@@ -106,7 +106,7 @@
       }
 
       #eq-client-root:empty::after {
-        content: "EpochalQuant";
+        content: "AgonTrade";
         position: fixed;
         left: 50%;
         top: 48%;

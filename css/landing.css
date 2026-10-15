@@ -10877,7 +10877,7 @@ div.founder-contact__link:hover::before {
   /* Held to a display measure rather than the 1080px column: at 3.4rem a full
      column is a 45-character line, which is too long to scan as a title. 24ch
      keeps the short asset titles to two lines and the longest hub title — "Every
-     market and exchange EpochalQuant automates" — from stacking into four. */
+     market and exchange AgonTrade automates" — from stacking into four. */
   max-width: 24ch;
 }
 
@@ -11264,7 +11264,7 @@ div.founder-contact__link:hover::before {
   font-weight: 600;
 }
 
-/* Column two is EpochalQuant on every comparison page. */
+/* Column two is AgonTrade on every comparison page. */
 .eq-seo-table th:nth-child(2),
 .eq-seo-table td:nth-child(2) {
   width: 37%;

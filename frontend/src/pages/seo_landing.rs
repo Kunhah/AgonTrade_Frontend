@@ -7,7 +7,7 @@
 //!   * `/{lang}/trade/{asset}`            — "Trade SOL"
 //!   * `/{lang}/trade-on/{venue}`         — "Trade on OKX"
 //!   * `/{lang}/trade/{asset}/{venue}`    — "Trade SOL on OKX"
-//!   * `/{lang}/compare/{competitor}`     — "EpochalQuant vs 3Commas"
+//!   * `/{lang}/compare/{competitor}`     — "AgonTrade vs 3Commas"
 //!
 //! The design constraint that shapes everything here: a page whose only variable
 //! content is a find-and-replace of two proper nouns is a doorway page, and
@@ -15,7 +15,7 @@
 //! ranking opportunities. So every page carries facts that are *actually
 //! different* from its siblings — ticker, network, launch year, asset class,
 //! quote pairs, and per-venue credential/market/sizing detail sourced from the
-//! broker adapters we really ship (`EpochalQuant_Bot/src/brokers/traits.rs`,
+//! broker adapters we really ship (`AgonTrade_Bot/src/brokers/traits.rs`,
 //! `pages/broker_api_guide.rs`). The shared chrome is the minority of each page.
 //!
 //! Asset slugs are frozen: they are already live URLs. New assets follow the
@@ -62,22 +62,22 @@ fn sl_en(key: &'static str) -> &'static str {
         "asset.lede" => "Build, backtest, paper trade and automate a {asset} ({symbol}) strategy from one risk-aware workspace — on whichever exchange account you already use.",
         "asset.facts" => "{symbol} at a glance",
         "asset.where.title" => "Where you can automate {symbol}",
-        "asset.where.body" => "EpochalQuant connects to these venues through their public trading API. Pick one to see the exact credentials, market type and order-sizing rules that apply.",
+        "asset.where.body" => "AgonTrade connects to these venues through their public trading API. Pick one to see the exact credentials, market type and order-sizing rules that apply.",
         "asset.class.title" => "What kind of market {symbol} is",
 
-        "venue.h1" => "Trade on {venue} with EpochalQuant",
+        "venue.h1" => "Trade on {venue} with AgonTrade",
         "venue.lede" => "Connect your {venue} account with a trade-only API key and run backtested, paper-tested strategies against it — without moving a single coin off the exchange.",
         "venue.facts" => "Connecting {venue}",
-        "venue.what.title" => "What EpochalQuant does on {venue}",
+        "venue.what.title" => "What AgonTrade does on {venue}",
         "venue.what.body" => "The {venue} adapter handles authentication, symbol filters, order placement and status reconciliation. Order status is read back from {venue} rather than assumed, so a rejected order is recorded as rejected instead of being logged as a fill.",
         "venue.assets.title" => "Markets you can automate on {venue}",
-        "venue.assets.body" => "Availability depends on your region and on {venue}'s current listings. EpochalQuant reads the live symbol list from your connected account, so the platform follows the venue rather than a hardcoded table.",
+        "venue.assets.body" => "Availability depends on your region and on {venue}'s current listings. AgonTrade reads the live symbol list from your connected account, so the platform follows the venue rather than a hardcoded table.",
 
         "cross.h1" => "Trade {symbol} on {venue}",
         "cross.lede" => "Automate a {asset} ({symbol}) strategy on your {venue} account. Backtest it, run it in paper mode, then decide whether it earns real capital.",
         "cross.facts" => "{symbol} on {venue}",
 
-        "hub.h1" => "Every market and exchange EpochalQuant automates",
+        "hub.h1" => "Every market and exchange AgonTrade automates",
         "hub.lede" => "One page per asset and per exchange, each with the credentials, market type and order-sizing rules that actually apply. Start from the coin you trade or the venue you hold it on.",
         "hub.assets.title" => "Assets",
         "hub.venues.title" => "Exchanges",
@@ -111,7 +111,7 @@ fn sl_en(key: &'static str) -> &'static str {
 
         "steps.title" => "How to automate {symbol} step by step",
         "steps.title_venue" => "How to connect {venue} step by step",
-        "step.1.cex" => "Create a {venue} API key with trading enabled and withdrawals disabled, then add it to your encrypted EpochalQuant vault.",
+        "step.1.cex" => "Create a {venue} API key with trading enabled and withdrawals disabled, then add it to your encrypted AgonTrade vault.",
         "step.1.generic" => "Connect the exchange account you already hold {symbol} on, using a trade-only API key with withdrawals disabled.",
         "step.2" => "Pick the {pair} market and configure a strategy — grid, breakout, funding fade or your own indicator rules.",
         "step.3" => "Backtest it, then run rolling walk-forward validation. If the strategy only worked on the data it was tuned on, the verdict says so.",
@@ -132,21 +132,21 @@ fn sl_en(key: &'static str) -> &'static str {
         "faq.title_venue" => "{venue}: common questions",
 
         "faq.asset.q1" => "Can I automate {symbol} trading?",
-        "faq.asset.a1" => "Yes, on any connected exchange account that lists the market. EpochalQuant places orders through the venue's trading API using credentials you control. Confirm that your account, region and required order types support the market before enabling live execution.",
+        "faq.asset.a1" => "Yes, on any connected exchange account that lists the market. AgonTrade places orders through the venue's trading API using credentials you control. Confirm that your account, region and required order types support the market before enabling live execution.",
         "faq.asset.q2" => "Which strategy works best for {symbol}?",
         "faq.asset.a2" => "We will not name one, because our own testing does not support that claim. No price-indicator configuration we tested survived rolling walk-forward validation, and the single edge we did ratify — funding fade — only applies to perpetual futures on the largest assets. Build a strategy, run the validation, and let the verdict decide.",
         "faq.asset.q3" => "Do I need to move my {symbol} anywhere?",
-        "faq.asset.a3" => "No. Your coins stay in your exchange account. EpochalQuant holds an encrypted trade-only API key and never has withdrawal permission.",
+        "faq.asset.a3" => "No. Your coins stay in your exchange account. AgonTrade holds an encrypted trade-only API key and never has withdrawal permission.",
 
         "faq.venue.q1" => "Is it safe to connect my {venue} account?",
         "faq.venue.a1" => "Create the key with trading permission only, leave withdrawals disabled, and restrict it by IP if {venue} supports that. Credentials are stored encrypted and are only decrypted to sign a request. Never share a wallet seed phrase or private key with any trading platform, including this one.",
-        "faq.venue.q2" => "Which {venue} markets can EpochalQuant trade?",
+        "faq.venue.q2" => "Which {venue} markets can AgonTrade trade?",
         "faq.venue.a2" => "The adapter reads the live symbol list from your connected account, so it follows whatever {venue} currently lists in your region rather than a table we maintain by hand.",
         "faq.venue.q3" => "What happens if {venue} rejects an order?",
         "faq.venue.a3" => "The rejection is read back from {venue} and recorded as a rejection. Order status is parsed from the venue's own response rather than assumed to be filled, so your trade history and analytics do not count failed orders as executed ones.",
 
         "faq.cross.q1" => "Can I automate {symbol} trading on {venue}?",
-        "faq.cross.a1" => "Yes, if {venue} lists the market in your region. EpochalQuant places orders through the {venue} trading API using a trade-only API key you control. On {venue} the supported markets are: {markets}. Order size is expressed in: {sizing}.",
+        "faq.cross.a1" => "Yes, if {venue} lists the market in your region. AgonTrade places orders through the {venue} trading API using a trade-only API key you control. On {venue} the supported markets are: {markets}. Order size is expressed in: {sizing}.",
         "faq.cross.q2" => "Is it safe to connect my {venue} account to trade {symbol}?",
         "faq.cross.a2" => "Create the key with trading permission only and leave withdrawals disabled. {venue} issues these fields: {creds}. Credentials are stored encrypted and are only decrypted to sign a request. Never share a wallet seed phrase or private key with any trading platform, including this one.",
         "faq.cross.q3" => "What happens if {venue} rejects a {symbol} order?",
@@ -162,7 +162,7 @@ fn sl_en(key: &'static str) -> &'static str {
         "cta.hub" => "Browse all markets",
         "cta.beginner" => "Beginner guide",
 
-        "disclaimer" => "EpochalQuant is trading software, not financial advice, and we do not promise returns. Backtests are hypothetical and past performance does not predict future results. Market availability, order types, API permissions and listings depend on your exchange and jurisdiction and change without notice.",
+        "disclaimer" => "AgonTrade is trading software, not financial advice, and we do not promise returns. Backtests are hypothetical and past performance does not predict future results. Market availability, order types, API permissions and listings depend on your exchange and jurisdiction and change without notice.",
 
         // Asset classes
         "class.l1.name" => "Programmable layer-1",
@@ -214,22 +214,22 @@ fn sl_pt(key: &'static str) -> &'static str {
         "asset.lede" => "Construa, faça backtest, teste em modo simulado e automatize uma estratégia de {asset} ({symbol}) em um único ambiente com controle de risco — na corretora que você já usa.",
         "asset.facts" => "{symbol} em resumo",
         "asset.where.title" => "Onde automatizar {symbol}",
-        "asset.where.body" => "A EpochalQuant se conecta a estas corretoras pela API pública de negociação. Escolha uma para ver as credenciais, o tipo de mercado e as regras de tamanho de ordem que se aplicam.",
+        "asset.where.body" => "A AgonTrade se conecta a estas corretoras pela API pública de negociação. Escolha uma para ver as credenciais, o tipo de mercado e as regras de tamanho de ordem que se aplicam.",
         "asset.class.title" => "Que tipo de mercado é {symbol}",
 
-        "venue.h1" => "Opere na {venue} com a EpochalQuant",
+        "venue.h1" => "Opere na {venue} com a AgonTrade",
         "venue.lede" => "Conecte sua conta {venue} com uma chave de API somente para negociação e rode estratégias testadas em backtest e em modo simulado — sem tirar uma única moeda da corretora.",
         "venue.facts" => "Conectando a {venue}",
-        "venue.what.title" => "O que a EpochalQuant faz na {venue}",
+        "venue.what.title" => "O que a AgonTrade faz na {venue}",
         "venue.what.body" => "O adaptador da {venue} cuida da autenticação, dos filtros de símbolo, do envio de ordens e da reconciliação de status. O status é lido de volta da {venue} em vez de ser presumido, então uma ordem rejeitada é registrada como rejeitada e não como executada.",
         "venue.assets.title" => "Mercados que você pode automatizar na {venue}",
-        "venue.assets.body" => "A disponibilidade depende da sua região e das listagens atuais da {venue}. A EpochalQuant lê a lista de símbolos ao vivo da sua conta conectada, então a plataforma acompanha a corretora em vez de uma tabela fixa.",
+        "venue.assets.body" => "A disponibilidade depende da sua região e das listagens atuais da {venue}. A AgonTrade lê a lista de símbolos ao vivo da sua conta conectada, então a plataforma acompanha a corretora em vez de uma tabela fixa.",
 
         "cross.h1" => "Opere {symbol} na {venue}",
         "cross.lede" => "Automatize uma estratégia de {asset} ({symbol}) na sua conta {venue}. Faça o backtest, rode em modo simulado e só então decida se ela merece capital real.",
         "cross.facts" => "{symbol} na {venue}",
 
-        "hub.h1" => "Todos os mercados e corretoras que a EpochalQuant automatiza",
+        "hub.h1" => "Todos os mercados e corretoras que a AgonTrade automatiza",
         "hub.lede" => "Uma página por ativo e por corretora, cada uma com as credenciais, o tipo de mercado e as regras de tamanho de ordem que realmente se aplicam. Comece pela moeda que você opera ou pela corretora onde ela está.",
         "hub.assets.title" => "Ativos",
         "hub.venues.title" => "Corretoras",
@@ -263,7 +263,7 @@ fn sl_pt(key: &'static str) -> &'static str {
 
         "steps.title" => "Como automatizar {symbol} passo a passo",
         "steps.title_venue" => "Como conectar a {venue} passo a passo",
-        "step.1.cex" => "Crie uma chave de API na {venue} com negociação ativada e saques desativados, e adicione-a ao seu cofre criptografado na EpochalQuant.",
+        "step.1.cex" => "Crie uma chave de API na {venue} com negociação ativada e saques desativados, e adicione-a ao seu cofre criptografado na AgonTrade.",
         "step.1.generic" => "Conecte a corretora onde você já tem {symbol}, usando uma chave de API somente para negociação com saques desativados.",
         "step.2" => "Escolha o mercado {pair} e configure uma estratégia — grid, rompimento, funding fade ou suas próprias regras de indicadores.",
         "step.3" => "Faça o backtest e rode a validação walk-forward. Se a estratégia só funcionou nos dados em que foi ajustada, o veredito vai dizer isso.",
@@ -284,21 +284,21 @@ fn sl_pt(key: &'static str) -> &'static str {
         "faq.title_venue" => "{venue}: perguntas frequentes",
 
         "faq.asset.q1" => "Posso automatizar operações com {symbol}?",
-        "faq.asset.a1" => "Sim, em qualquer conta conectada que liste o mercado. A EpochalQuant envia ordens pela API de negociação da corretora usando credenciais que você controla. Confirme se sua conta, sua região e os tipos de ordem necessários suportam o mercado antes de ativar a execução real.",
+        "faq.asset.a1" => "Sim, em qualquer conta conectada que liste o mercado. A AgonTrade envia ordens pela API de negociação da corretora usando credenciais que você controla. Confirme se sua conta, sua região e os tipos de ordem necessários suportam o mercado antes de ativar a execução real.",
         "faq.asset.q2" => "Qual estratégia funciona melhor para {symbol}?",
         "faq.asset.a2" => "Não vamos indicar uma, porque nossos próprios testes não sustentam essa afirmação. Nenhuma configuração de indicador de preço que testamos sobreviveu à validação walk-forward, e a única vantagem que ratificamos — funding fade — só vale para futuros perpétuos dos maiores ativos. Construa uma estratégia, rode a validação e deixe o veredito decidir.",
         "faq.asset.q3" => "Preciso transferir meu {symbol} para algum lugar?",
-        "faq.asset.a3" => "Não. Suas moedas ficam na sua conta da corretora. A EpochalQuant guarda uma chave de API criptografada somente para negociação e nunca tem permissão de saque.",
+        "faq.asset.a3" => "Não. Suas moedas ficam na sua conta da corretora. A AgonTrade guarda uma chave de API criptografada somente para negociação e nunca tem permissão de saque.",
 
         "faq.venue.q1" => "É seguro conectar minha conta {venue}?",
         "faq.venue.a1" => "Crie a chave apenas com permissão de negociação, deixe os saques desativados e restrinja por IP se a {venue} permitir. As credenciais ficam criptografadas e só são descriptografadas para assinar uma requisição. Nunca compartilhe a frase-semente ou a chave privada de uma carteira com nenhuma plataforma, inclusive esta.",
-        "faq.venue.q2" => "Quais mercados da {venue} a EpochalQuant consegue operar?",
+        "faq.venue.q2" => "Quais mercados da {venue} a AgonTrade consegue operar?",
         "faq.venue.a2" => "O adaptador lê a lista de símbolos ao vivo da sua conta conectada, então acompanha o que a {venue} lista hoje na sua região, em vez de uma tabela que mantemos à mão.",
         "faq.venue.q3" => "O que acontece se a {venue} rejeitar uma ordem?",
         "faq.venue.a3" => "A rejeição é lida de volta da {venue} e registrada como rejeição. O status da ordem é interpretado a partir da resposta da própria corretora, e não presumido como executado, então seu histórico e suas análises não contam ordens falhas como executadas.",
 
         "faq.cross.q1" => "Posso automatizar operações de {symbol} na {venue}?",
-        "faq.cross.a1" => "Sim, se a {venue} listar o mercado na sua região. A EpochalQuant envia ordens pela API de negociação da {venue} usando uma chave somente para negociação que você controla. Na {venue} os mercados suportados são: {markets}. O tamanho da ordem é expresso em: {sizing}.",
+        "faq.cross.a1" => "Sim, se a {venue} listar o mercado na sua região. A AgonTrade envia ordens pela API de negociação da {venue} usando uma chave somente para negociação que você controla. Na {venue} os mercados suportados são: {markets}. O tamanho da ordem é expresso em: {sizing}.",
         "faq.cross.q2" => "É seguro conectar minha conta {venue} para operar {symbol}?",
         "faq.cross.a2" => "Crie a chave apenas com permissão de negociação e deixe os saques desativados. A {venue} emite estes campos: {creds}. As credenciais ficam criptografadas e só são descriptografadas para assinar uma requisição. Nunca compartilhe a frase-semente ou a chave privada de uma carteira com nenhuma plataforma, inclusive esta.",
         "faq.cross.q3" => "O que acontece se a {venue} rejeitar uma ordem de {symbol}?",
@@ -314,7 +314,7 @@ fn sl_pt(key: &'static str) -> &'static str {
         "cta.hub" => "Ver todos os mercados",
         "cta.beginner" => "Guia para iniciantes",
 
-        "disclaimer" => "A EpochalQuant é um software de negociação, não consultoria financeira, e não promete retornos. Backtests são hipotéticos e desempenho passado não prevê resultados futuros. Disponibilidade de mercados, tipos de ordem, permissões de API e listagens dependem da sua corretora e jurisdição e mudam sem aviso.",
+        "disclaimer" => "A AgonTrade é um software de negociação, não consultoria financeira, e não promete retornos. Backtests são hipotéticos e desempenho passado não prevê resultados futuros. Disponibilidade de mercados, tipos de ordem, permissões de API e listagens dependem da sua corretora e jurisdição e mudam sem aviso.",
 
         "class.l1.name" => "Layer-1 programável",
         "class.l1.body" => "Uma blockchain base com seu próprio ecossistema de contratos inteligentes. Costumam ter boa liquidez nas principais corretoras e, nos nomes maiores, um mercado de futuros perpétuos — que é o que torna possíveis as estratégias baseadas em funding.",
@@ -362,22 +362,22 @@ fn sl_es(key: &'static str) -> &'static str {
         "asset.lede" => "Crea, haz backtest, prueba en modo simulado y automatiza una estrategia de {asset} ({symbol}) desde un único entorno con control de riesgo — en el exchange que ya usas.",
         "asset.facts" => "{symbol} de un vistazo",
         "asset.where.title" => "Dónde automatizar {symbol}",
-        "asset.where.body" => "EpochalQuant se conecta a estos exchanges mediante su API pública de trading. Elige uno para ver las credenciales, el tipo de mercado y las reglas de tamaño de orden que aplican.",
+        "asset.where.body" => "AgonTrade se conecta a estos exchanges mediante su API pública de trading. Elige uno para ver las credenciales, el tipo de mercado y las reglas de tamaño de orden que aplican.",
         "asset.class.title" => "Qué tipo de mercado es {symbol}",
 
-        "venue.h1" => "Opera en {venue} con EpochalQuant",
+        "venue.h1" => "Opera en {venue} con AgonTrade",
         "venue.lede" => "Conecta tu cuenta de {venue} con una clave de API solo para operar y ejecuta estrategias probadas en backtest y en modo simulado — sin sacar una sola moneda del exchange.",
         "venue.facts" => "Conectar {venue}",
-        "venue.what.title" => "Qué hace EpochalQuant en {venue}",
+        "venue.what.title" => "Qué hace AgonTrade en {venue}",
         "venue.what.body" => "El adaptador de {venue} gestiona la autenticación, los filtros de símbolo, el envío de órdenes y la reconciliación de estado. El estado se lee de vuelta desde {venue} en lugar de darse por supuesto, así que una orden rechazada se registra como rechazada y no como ejecutada.",
         "venue.assets.title" => "Mercados que puedes automatizar en {venue}",
-        "venue.assets.body" => "La disponibilidad depende de tu región y de los listados actuales de {venue}. EpochalQuant lee la lista de símbolos en vivo de tu cuenta conectada, así que la plataforma sigue al exchange en lugar de a una tabla fija.",
+        "venue.assets.body" => "La disponibilidad depende de tu región y de los listados actuales de {venue}. AgonTrade lee la lista de símbolos en vivo de tu cuenta conectada, así que la plataforma sigue al exchange en lugar de a una tabla fija.",
 
         "cross.h1" => "Opera {symbol} en {venue}",
         "cross.lede" => "Automatiza una estrategia de {asset} ({symbol}) en tu cuenta de {venue}. Haz el backtest, ejecútala en modo simulado y solo entonces decide si merece capital real.",
         "cross.facts" => "{symbol} en {venue}",
 
-        "hub.h1" => "Todos los mercados y exchanges que EpochalQuant automatiza",
+        "hub.h1" => "Todos los mercados y exchanges que AgonTrade automatiza",
         "hub.lede" => "Una página por activo y por exchange, cada una con las credenciales, el tipo de mercado y las reglas de tamaño de orden que realmente aplican. Empieza por la moneda que operas o por el exchange donde la tienes.",
         "hub.assets.title" => "Activos",
         "hub.venues.title" => "Exchanges",
@@ -411,7 +411,7 @@ fn sl_es(key: &'static str) -> &'static str {
 
         "steps.title" => "Cómo automatizar {symbol} paso a paso",
         "steps.title_venue" => "Cómo conectar {venue} paso a paso",
-        "step.1.cex" => "Crea una clave de API en {venue} con trading activado y retiros desactivados, y añádela a tu bóveda cifrada de EpochalQuant.",
+        "step.1.cex" => "Crea una clave de API en {venue} con trading activado y retiros desactivados, y añádela a tu bóveda cifrada de AgonTrade.",
         "step.1.generic" => "Conecta el exchange donde ya tienes {symbol}, usando una clave de API solo para operar con los retiros desactivados.",
         "step.2" => "Elige el mercado {pair} y configura una estrategia — grid, ruptura, funding fade o tus propias reglas de indicadores.",
         "step.3" => "Haz el backtest y ejecuta la validación walk-forward. Si la estrategia solo funcionó con los datos con los que se ajustó, el veredicto lo dirá.",
@@ -432,21 +432,21 @@ fn sl_es(key: &'static str) -> &'static str {
         "faq.title_venue" => "{venue}: preguntas frecuentes",
 
         "faq.asset.q1" => "¿Puedo automatizar operaciones con {symbol}?",
-        "faq.asset.a1" => "Sí, en cualquier cuenta conectada que liste el mercado. EpochalQuant envía órdenes a través de la API de trading del exchange usando credenciales que tú controlas. Confirma que tu cuenta, tu región y los tipos de orden necesarios admiten el mercado antes de activar la ejecución real.",
+        "faq.asset.a1" => "Sí, en cualquier cuenta conectada que liste el mercado. AgonTrade envía órdenes a través de la API de trading del exchange usando credenciales que tú controlas. Confirma que tu cuenta, tu región y los tipos de orden necesarios admiten el mercado antes de activar la ejecución real.",
         "faq.asset.q2" => "¿Qué estrategia funciona mejor para {symbol}?",
         "faq.asset.a2" => "No vamos a nombrar una, porque nuestras propias pruebas no respaldan esa afirmación. Ninguna configuración de indicador de precio que probamos sobrevivió a la validación walk-forward, y la única ventaja que ratificamos — funding fade — solo aplica a futuros perpetuos de los activos más grandes. Construye una estrategia, ejecuta la validación y deja que el veredicto decida.",
         "faq.asset.q3" => "¿Tengo que mover mis {symbol} a algún sitio?",
-        "faq.asset.a3" => "No. Tus monedas se quedan en tu cuenta del exchange. EpochalQuant guarda una clave de API cifrada solo para operar y nunca tiene permiso de retiro.",
+        "faq.asset.a3" => "No. Tus monedas se quedan en tu cuenta del exchange. AgonTrade guarda una clave de API cifrada solo para operar y nunca tiene permiso de retiro.",
 
         "faq.venue.q1" => "¿Es seguro conectar mi cuenta de {venue}?",
         "faq.venue.a1" => "Crea la clave solo con permiso de trading, deja los retiros desactivados y restríngela por IP si {venue} lo permite. Las credenciales se almacenan cifradas y solo se descifran para firmar una petición. Nunca compartas la frase semilla ni la clave privada de una cartera con ninguna plataforma, tampoco con esta.",
-        "faq.venue.q2" => "¿Qué mercados de {venue} puede operar EpochalQuant?",
+        "faq.venue.q2" => "¿Qué mercados de {venue} puede operar AgonTrade?",
         "faq.venue.a2" => "El adaptador lee la lista de símbolos en vivo de tu cuenta conectada, así que sigue lo que {venue} lista actualmente en tu región y no una tabla que mantengamos a mano.",
         "faq.venue.q3" => "¿Qué pasa si {venue} rechaza una orden?",
         "faq.venue.a3" => "El rechazo se lee de vuelta desde {venue} y se registra como rechazo. El estado de la orden se interpreta a partir de la respuesta del propio exchange en lugar de darse por ejecutada, así que tu historial y tus analíticas no cuentan órdenes fallidas como ejecutadas.",
 
         "faq.cross.q1" => "¿Puedo automatizar operaciones de {symbol} en {venue}?",
-        "faq.cross.a1" => "Sí, si {venue} lista el mercado en tu región. EpochalQuant envía órdenes a través de la API de trading de {venue} usando una clave solo para operar que tú controlas. En {venue} los mercados soportados son: {markets}. El tamaño de la orden se expresa en: {sizing}.",
+        "faq.cross.a1" => "Sí, si {venue} lista el mercado en tu región. AgonTrade envía órdenes a través de la API de trading de {venue} usando una clave solo para operar que tú controlas. En {venue} los mercados soportados son: {markets}. El tamaño de la orden se expresa en: {sizing}.",
         "faq.cross.q2" => "¿Es seguro conectar mi cuenta de {venue} para operar {symbol}?",
         "faq.cross.a2" => "Crea la clave solo con permiso de trading y deja los retiros desactivados. {venue} emite estos campos: {creds}. Las credenciales se almacenan cifradas y solo se descifran para firmar una petición. Nunca compartas la frase semilla ni la clave privada de una cartera con ninguna plataforma, tampoco con esta.",
         "faq.cross.q3" => "¿Qué pasa si {venue} rechaza una orden de {symbol}?",
@@ -462,7 +462,7 @@ fn sl_es(key: &'static str) -> &'static str {
         "cta.hub" => "Ver todos los mercados",
         "cta.beginner" => "Guía para principiantes",
 
-        "disclaimer" => "EpochalQuant es software de trading, no asesoramiento financiero, y no prometemos rentabilidades. Los backtests son hipotéticos y el rendimiento pasado no predice resultados futuros. La disponibilidad de mercados, los tipos de orden, los permisos de API y los listados dependen de tu exchange y jurisdicción y cambian sin previo aviso.",
+        "disclaimer" => "AgonTrade es software de trading, no asesoramiento financiero, y no prometemos rentabilidades. Los backtests son hipotéticos y el rendimiento pasado no predice resultados futuros. La disponibilidad de mercados, los tipos de orden, los permisos de API y los listados dependen de tu exchange y jurisdicción y cambian sin previo aviso.",
 
         "class.l1.name" => "Layer-1 programable",
         "class.l1.body" => "Una cadena base con su propio ecosistema de contratos inteligentes. Suelen tener buena liquidez en los exchanges principales y, en los nombres más grandes, un mercado de futuros perpetuos — que es lo que hace posibles las estrategias basadas en funding.",
@@ -691,7 +691,7 @@ impl VenueKind {
 
 /// Facts mirror the adapters we actually ship. Credentials come from
 /// `pages/broker_api_guide.rs`; the markets/sizing columns come from the broker
-/// implementations in `EpochalQuant_Bot/src/brokers/`.
+/// implementations in `AgonTrade_Bot/src/brokers/`.
 pub struct Venue {
     pub slug: &'static str,
     pub name: &'static str,
@@ -897,15 +897,15 @@ pub fn comparison_faqs(competitor: &Competitor) -> Vec<(String, String)> {
     let name = competitor.name;
     vec![
         (
-            format!("Is EpochalQuant or {name} better for testing a strategy?"),
-            format!("It depends on what you mean by testing. Both run backtests. The difference is what happens after: EpochalQuant runs rolling walk-forward validation on segments the optimizer never saw, applies a Deflated Sharpe correction for how many configurations you searched, and reports an explicit verdict that can be REJECTED. {name} does not document an equivalent. A single backtest that looks good is the normal outcome of searching enough parameters, which is exactly the failure walk-forward exists to expose."),
+            format!("Is AgonTrade or {name} better for testing a strategy?"),
+            format!("It depends on what you mean by testing. Both run backtests. The difference is what happens after: AgonTrade runs rolling walk-forward validation on segments the optimizer never saw, applies a Deflated Sharpe correction for how many configurations you searched, and reports an explicit verdict that can be REJECTED. {name} does not document an equivalent. A single backtest that looks good is the normal outcome of searching enough parameters, which is exactly the failure walk-forward exists to expose."),
         ),
         (
-            format!("Can I move from {name} to EpochalQuant?"),
+            format!("Can I move from {name} to AgonTrade?"),
             "There is no migration tool, and strategy formats are not compatible between platforms. In practice you would recreate the strategy here, run it through validation and paper mode, and connect the same exchange account with a fresh trade-only API key. Revoke the old key at the exchange when you are done.".to_string(),
         ),
         (
-            "Does EpochalQuant promise better returns?".to_string(),
+            "Does AgonTrade promise better returns?".to_string(),
             "No, and we would not believe a platform that did. Our own research — roughly 3.5 million backtests — found that no price-indicator strategy we tested beat buy-and-hold out-of-sample, and we publish that finding rather than hiding it. What we sell is the tooling to find out whether your strategy holds up, and the honesty to tell you when it does not.".to_string(),
         ),
     ]
@@ -1635,10 +1635,10 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
             "{data.pick_them_if}"
         }
 
-        h2 { class: "eq-seo-h2", "Where EpochalQuant is different" }
+        h2 { class: "eq-seo-h2", "Where AgonTrade is different" }
         p { class: "eq-seo-p", "{data.difference}" }
 
-        h2 { class: "eq-seo-h2", "EpochalQuant vs {name}, line by line" }
+        h2 { class: "eq-seo-h2", "AgonTrade vs {name}, line by line" }
         div { class: "table-responsive",
             // The wrapper is what scrolls on a phone. Without it the three-column
             // table either forced the whole document sideways or crushed its
@@ -1648,7 +1648,7 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
                     thead {
                         tr {
                             th { "Decision area" }
-                            th { "EpochalQuant" }
+                            th { "AgonTrade" }
                             th { "{name}" }
                         }
                     }
@@ -1681,7 +1681,7 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
         }
 
         div { class: "eq-seo-cta",
-            Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
+            Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try AgonTrade free" }
             Link { class: "btn btn-outline-custom", to: Route::BeginnerGuideRoute { lang }, { sl(lang, "cta.beginner") } }
             // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
             // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
@@ -1691,7 +1691,7 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
         p { class: "eq-seo-note",
             "Comparison reviewed {COMPARISON_REVIEWED} against {name}'s public documentation and pricing pages ("
             a { href: "{data.url}", rel: "nofollow noopener", target: "_blank", style: "color: var(--accent-brand-light);", "{data.url}" }
-            "). \"Not documented\" means we could not find the capability described in their public material at that time — not that it is impossible on their platform. Features, pricing and exchange support change; confirm current details with each vendor. This is an independent comparison by EpochalQuant, not an endorsement by or affiliation with {name}. "
+            "). \"Not documented\" means we could not find the capability described in their public material at that time — not that it is impossible on their platform. Features, pricing and exchange support change; confirm current details with each vendor. This is an independent comparison by AgonTrade, not an endorsement by or affiliation with {name}. "
             { sl(lang, "disclaimer") }
         }
     };
@@ -1699,7 +1699,7 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
     shell(
         lang,
         "badge.hub",
-        format!("EpochalQuant vs {name}"),
+        format!("AgonTrade vs {name}"),
         format!("An honest side-by-side for traders choosing an automated crypto trading platform — including where {name} is the better pick. {model}.", model = data.model),
         body,
     )
@@ -1732,7 +1732,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
                                 Link {
                                     to: Route::ComparisonSeoRoute { lang, competitor: competitor.slug.to_string() },
                                     style: "color: var(--accent-brand-light); text-decoration: none;",
-                                    "EpochalQuant vs {competitor.name}"
+                                    "AgonTrade vs {competitor.name}"
                                 }
                             }
                             td { "{competitor.model}" }
@@ -1749,7 +1749,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
         }
 
         div { class: "eq-seo-cta",
-            Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try EpochalQuant free" }
+            Link { class: "btn btn-primary-custom", to: Route::RegisterRoute { lang }, "Try AgonTrade free" }
             Link { class: "btn btn-outline-custom", to: Route::TradeHubRoute { lang }, { sl(lang, "cta.hub") } }
             // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
             // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
@@ -1757,7 +1757,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
         }
 
         p { class: "eq-seo-note",
-            "Comparisons reviewed {COMPARISON_REVIEWED} against each vendor's public documentation and pricing. Features and pricing change; confirm current details with each vendor. These are independent comparisons by EpochalQuant, with no endorsement by or affiliation with the platforms named. "
+            "Comparisons reviewed {COMPARISON_REVIEWED} against each vendor's public documentation and pricing. Features and pricing change; confirm current details with each vendor. These are independent comparisons by AgonTrade, with no endorsement by or affiliation with the platforms named. "
             { sl(lang, "disclaimer") }
         }
     };
@@ -1765,7 +1765,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
     shell(
         lang,
         "badge.hub",
-        "EpochalQuant compared with other crypto trading platforms".to_string(),
+        "AgonTrade compared with other crypto trading platforms".to_string(),
         "Side-by-side breakdowns against the platforms people evaluate alongside us — each one leading with what the other does better.".to_string(),
         body,
     )

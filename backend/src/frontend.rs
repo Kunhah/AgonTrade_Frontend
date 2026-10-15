@@ -8,7 +8,7 @@ async fn landing_handler() -> AxumHtml<String> {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EpochalQuant Trading Bot Dashboard</title>
+    <title>AgonTrade Bot Dashboard</title>
     <link rel="stylesheet" type="text/css" href="css/bootstrap.css">
     <link rel="stylesheet" href="css/style.css">
      <!-- SEO Title & Description -->
@@ -51,7 +51,7 @@ async fn landing_handler() -> AxumHtml<String> {
 <body>
     <div class="container">
         <div class="header">
-            <h1>EpochalQuant Trading Bot Platform</h1>
+            <h1>AgonTrade Bot Platform</h1>
             <h2>Trading bots for a new era</h2>
             <p>Advanced cryptocurrency trading bot with real-time market analysis</p>
             <img src="/images/crypto.png" alt="Crypto Trading" class="crypto-img">
@@ -75,8 +75,8 @@ async fn landing_handler() -> AxumHtml<String> {
         </div>
         
         <div class="header">
-            <h2>About EpochalQuant</h2>
-            <p>EpochalQuant is a sophisticated cryptocurrency trading platform that combines advanced algorithmic trading strategies with comprehensive risk management. Our platform supports multiple exchanges, real-time market data analysis, and automated trading execution.</p>
+            <h2>About AgonTrade</h2>
+            <p>AgonTrade is a sophisticated cryptocurrency trading platform that combines advanced algorithmic trading strategies with comprehensive risk management. Our platform supports multiple exchanges, real-time market data analysis, and automated trading execution.</p>
         </div>
     </div>
 </body>
@@ -86,7 +86,7 @@ async fn landing_handler() -> AxumHtml<String> {
 
 #[tokio::main]
 async fn main() {
-    println!("🚀 Starting EpochalQuant Frontend Server on 0.0.0.0:5000");
+    println!("🚀 Starting AgonTrade Frontend Server on 0.0.0.0:5000");
     
     let app = Router::new()
         .route("/", get(landing_handler))

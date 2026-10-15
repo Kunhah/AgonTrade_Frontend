@@ -1940,7 +1940,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 // input {
                                     // class: "form-control pricing-coupon-input",
                                     // r#type: "text",
-                                    // placeholder: "EPOCHALQUANT10",
+                                    // placeholder: "agontrade10",
                                     // value: "{coupon_code.read()}",
                                     // oninput: move |evt| coupon_code.set(evt.value()),
                                     // style: "max-width: 260px;",
@@ -2217,7 +2217,7 @@ struct PricingPlan {
 // capabilities as the flat tier it maps to — so a heavy trader on the volume plan gets
 // Pro/Advanced/VIP-equivalent features without a flat subscription.
 //
-// Rates mirror `EpochalQuant_Bot/src/api/billing_tiers.rs` (tier -> bps) and the volume
+// Rates mirror `AgonTrade_Bot/src/api/billing_tiers.rs` (tier -> bps) and the volume
 // thresholds mirror `trading.rs::default_monthly_trade_volume_cap_for_tier`. Both are also
 // what the Solana `epochal_swap` program and the EVM `ArbitrageExecutor` enforce on-chain.
 // KEEP IN SYNC with those. Duplicated here (not fetched) because the pricing section is
@@ -2760,7 +2760,7 @@ async fn pick_next_landing_bot(avoid_id: Option<&str>) -> LandingBotContext {
 
 #[cfg(target_arch = "wasm32")]
 fn build_landing_bot_context(
-    bot: &grpc::epochalquant_bot::BotSummary,
+    bot: &grpc::agontrade_bot::BotSummary,
     auto_started: bool,
 ) -> LandingBotContext {
     let mode_label = if bot.simulation_mode {
@@ -2800,7 +2800,7 @@ fn build_landing_bot_context(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn landing_bot_rank(bot: &grpc::epochalquant_bot::BotSummary) -> (u8, u8, i32, i64) {
+fn landing_bot_rank(bot: &grpc::agontrade_bot::BotSummary) -> (u8, u8, i32, i64) {
     (
         prefers_copy_trading_bot(&bot.name) as u8,
         (!bot.simulation_mode) as u8,

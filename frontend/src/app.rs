@@ -1602,7 +1602,7 @@ fn AppShell() -> Element {
                             }
                         } else {
                             img {
-                                src: "/images/EpochalQuantLogoV3(nobg).svg",
+                                src: "/images/AgonTradeLogoV3(nobg).svg",
                                 alt: t(language, "brand.name"),
                                 style: "height: 1.5rem; width: auto; flex: 0 0 auto; display: inline-block; vertical-align: middle;",
                             }

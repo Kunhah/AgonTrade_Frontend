@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package epochalquant.frontend;
+package agontrade.frontend;
 
 service FrontendService {
   rpc Proxy(ProxyRequest) returns (ProxyResponse);

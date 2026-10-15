@@ -22,7 +22,7 @@ use crate::utils::grpc_proxy::grpc_json;
 /// Where users create the BloFin account that qualifies. Redemptions from
 /// accounts not registered under this link are rejected once the affiliate
 /// credentials are configured server-side.
-const BLOFIN_REFERRAL_URL: &str = "https://partner.blofin.com/d/epochalquant";
+const BLOFIN_REFERRAL_URL: &str = "https://partner.blofin.com/d/agontrade";
 const BLOFIN_API_KEY_URL: &str = "https://blofin.com/account/apis";
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -157,7 +157,7 @@ async fn due_notices(pool: &PgPool) -> Result<Vec<DueNotice>, sqlx::Error> {
                 .try_get::<Option<String>, _>("subscription_plan_name")
                 .ok()
                 .flatten()
-                .unwrap_or_else(|| "EpochalQuant".into()),
+                .unwrap_or_else(|| "AgonTrade".into()),
             period: row
                 .try_get::<Option<String>, _>("subscription_billing_period")
                 .ok()

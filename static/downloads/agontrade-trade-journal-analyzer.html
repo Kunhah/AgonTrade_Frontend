@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EpochalQuant Trade Journal Analyzer</title>
+  <title>AgonTrade Trade Journal Analyzer</title>
   <style>
     :root { color-scheme:dark; --bg:#07100d; --panel:#0e1b16; --line:#254237; --ink:#eef8f2; --muted:#a6bbb0; --accent:#55d69a; --bad:#ff8d88; }
     * { box-sizing:border-box; } body { margin:0; min-width:320px; color:var(--ink); background:radial-gradient(circle at top right,#173d2c 0,transparent 34rem),var(--bg); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
@@ -13,7 +13,7 @@
 </head>
 <body>
   <main>
-    <p class="eyebrow">EpochalQuant · offline micro-tool</p><h1>Trade Journal Analyzer</h1>
+    <p class="eyebrow">AgonTrade · offline micro-tool</p><h1>Trade Journal Analyzer</h1>
     <p class="lede">Drop in a CSV of closed-trade P&amp;L to see whether the process has an edge. The file is read in your browser only; nothing is uploaded or saved.</p>
     <section class="card"><div class="drop"><label for="file"><strong>Choose your CSV</strong></label><br><input id="file" type="file" accept=".csv,text/csv"><p class="hint">Include one P&amp;L column headed <code>pnl</code>, <code>profit</code>, <code>net pnl</code>, <code>realized pnl</code>, or <code>closed pnl</code>. A close-date column is optional; if found, trades are sorted before drawdown and streaks are calculated.</p></div><p class="error" id="error" role="alert"></p>
       <div class="metrics" aria-live="polite"><div class="metric"><span>Closed trades</span><strong id="trades">—</strong></div><div class="metric"><span>Net P&amp;L</span><strong id="net">—</strong></div><div class="metric"><span>Win rate</span><strong id="winRate">—</strong></div><div class="metric"><span>Gross profit</span><strong id="grossWin">—</strong></div><div class="metric"><span>Gross loss</span><strong id="grossLoss">—</strong></div><div class="metric"><span>Profit factor</span><strong id="factor">—</strong></div><div class="metric"><span>Expectancy / trade</span><strong id="expectancy">—</strong></div><div class="metric"><span>Maximum drawdown</span><strong id="drawdown">—</strong></div><div class="metric"><span>Average win</span><strong id="averageWin">—</strong></div><div class="metric"><span>Average loss</span><strong id="averageLoss">—</strong></div><div class="metric"><span>Best trade</span><strong id="best">—</strong></div><div class="metric"><span>Worst trade</span><strong id="worst">—</strong></div><div class="metric"><span>Longest win / loss streak</span><strong id="streak">—</strong></div></div>

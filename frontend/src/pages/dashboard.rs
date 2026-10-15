@@ -3977,7 +3977,7 @@ pub fn DashboardPage(lang: Language) -> Element {
 
     // Fallback used by the credential vault when the gRPC broker list hasn't
     // loaded yet (or returned empty), so the broker picker is never blank.
-    // Mirrors `build_brokers()` in EpochalQuant_Bot/src/grpc/mod.rs — keep in
+    // Mirrors `build_brokers()` in AgonTrade_Bot/src/grpc/mod.rs — keep in
     // sync when adding/removing supported brokers server-side.
     let displayed_broker_options: Vec<SupportedBrokerOption> = if broker_options.is_empty() {
         [
@@ -11323,7 +11323,7 @@ async fn follow_featured_leader(
             // grpc_text returns "upstream HTTP {status} ... : {body}" on
             // non-2xx. Try to recover the structured error body so we can
             // route to the right variant — see the proxy in
-            // EpochalQuant_Frontend/backend/src/main.rs which forwards 404
+            // AgonTrade_Frontend/backend/src/main.rs which forwards 404
             // / 422 verbatim from the bot.
             if err.contains("HTTP 404") {
                 return Err(FollowFeaturedError::NotFound);

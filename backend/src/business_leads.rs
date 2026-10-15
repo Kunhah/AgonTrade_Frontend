@@ -91,10 +91,10 @@ impl BusinessLeadsService {
         let contact_points =
             env::var("CASSANDRA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace =
-            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "epochalquant_auth".to_string());
+            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "agontrade_auth".to_string());
         let ops_email = env::var("BUSINESS_LEADS_EMAIL")
             .or_else(|_| env::var("OPS_EMAIL"))
-            .unwrap_or_else(|_| "sales@epochalquant.cloud".to_string());
+            .unwrap_or_else(|_| "sales@agontrade.cloud".to_string());
 
         let session = match build_session(&contact_points, &keyspace).await {
             Ok(s) => {
@@ -225,7 +225,7 @@ impl BusinessLeadsService {
             .email
             .send_internal_email(
                 &record.contact_email,
-                "We received your EpochalQuant enterprise request",
+                "We received your AgonTrade enterprise request",
                 &ack_html,
             )
             .await
@@ -471,7 +471,7 @@ fn autoresponder_html(record: &BusinessLeadRecord) -> String {
         r#"<div class="hero">
   <h1>We received your enterprise request</h1>
   <p>Hi {name},</p>
-  <p>Thanks for reaching out about EpochalQuant. We have received your request for <strong>{org}</strong> and our team will respond within one business day.</p>
+  <p>Thanks for reaching out about AgonTrade. We have received your request for <strong>{org}</strong> and our team will respond within one business day.</p>
   <p>In the meantime, here is what to expect next:</p>
   <ul class="list">
     <li><strong>Discovery call (30 min):</strong> we map your strategy, exchanges, compliance posture and target users.</li>
@@ -486,7 +486,7 @@ fn autoresponder_html(record: &BusinessLeadRecord) -> String {
         id = record.id,
     );
     crate::email_service::brand_email_document_public(
-        "We received your EpochalQuant enterprise request",
+        "We received your AgonTrade enterprise request",
         &body,
     )
 }

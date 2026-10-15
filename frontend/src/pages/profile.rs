@@ -2911,7 +2911,7 @@ async fn download_account_export() -> Result<(), String> {
         .set_attribute("href", &url)
         .map_err(|_| "Failed to create download link".to_string())?;
     anchor
-        .set_attribute("download", "epochalquant-account-export.json")
+        .set_attribute("download", "agontrade-account-export.json")
         .map_err(|_| "Failed to name export file".to_string())?;
     let body = document.body().ok_or("No document body".to_string())?;
     body.append_child(&anchor)
@@ -3338,7 +3338,7 @@ async fn save_notification_preferences(
 #[cfg(target_arch = "wasm32")]
 async fn send_notification_test() -> Result<(), String> {
     let body = serde_json::json!({
-        "title": "EpochalQuant notification test",
+        "title": "AgonTrade notification test",
         "message": "This test verifies your current notification channels.",
     });
     let _: serde_json::Value =

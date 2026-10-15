@@ -1,7 +1,7 @@
 //! Featured leaders dashboard service.
 //!
 //! Reads the `featured_leader_metrics` Cassandra table populated by
-//! EpochalQuant_Bot's `featured_leaders_recompute` worker, with a Valkey
+//! AgonTrade_Bot's `featured_leaders_recompute` worker, with a Valkey
 //! cache layer (default 1h TTL) so the dashboard endpoint doesn't hit
 //! Cassandra on every request.
 //!
@@ -95,15 +95,15 @@ impl FeaturedLeadersService {
         let contact_points =
             env::var("CASSANDRA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         // Featured-leaders data is written by the bot worker and lives in
-        // the bot's Cassandra keyspace (default: epochalquant). The general
+        // the bot's Cassandra keyspace (default: agontrade). The general
         // CASSANDRA_KEYSPACE env on the Frontend may be set to a different
-        // auth-scoped keyspace (e.g. epochalquant_auth) used by wallet /
+        // auth-scoped keyspace (e.g. agontrade_auth) used by wallet /
         // email / business-leads services — reading from that keyspace
         // gives us an empty auto-created table and the dashboard shows
         // "Coming soon" forever. Use FEATURED_LEADERS_KEYSPACE to override
         // independently; default to the bot's keyspace.
         let keyspace =
-            env::var("FEATURED_LEADERS_KEYSPACE").unwrap_or_else(|_| "epochalquant".to_string());
+            env::var("FEATURED_LEADERS_KEYSPACE").unwrap_or_else(|_| "agontrade".to_string());
         tracing::info!(
             "FeaturedLeadersService: using keyspace = {keyspace} (override with FEATURED_LEADERS_KEYSPACE)"
         );
@@ -389,7 +389,7 @@ async fn build_session(
     // endpoint needs to work even if the bot worker hasn't started yet
     // (it'll just return an empty leaders array until the worker writes
     // the first snapshot). Schema mirrors the canonical definition in
-    // EpochalQuant_Bot::database::cassandra. CREATE IF NOT EXISTS so
+    // AgonTrade_Bot::database::cassandra. CREATE IF NOT EXISTS so
     // the bot's identical statement is a no-op when both run.
     let _ = session
         .query_unpaged(
@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn snapshot_key_matches_bot_worker_constant() {
-        // EpochalQuant_Bot::workers::featured_leaders_recompute::SNAPSHOT_KEY
+        // AgonTrade_Bot::workers::featured_leaders_recompute::SNAPSHOT_KEY
         // must equal this value. Test pins both sides; if either drifts,
         // recompute writes one partition while the endpoint reads another.
         assert_eq!(SNAPSHOT_KEY, "v1");

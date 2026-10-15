@@ -1,6 +1,6 @@
 # Stripe Tax Compliance
 
-This document covers the tax-compliance setup for EpochalQuant's Stripe billing.
+This document covers the tax-compliance setup for AgonTrade's Stripe billing.
 
 **Model chosen:** Full **Stripe Tax** (automatic calculation, collection, and
 reporting), **tax-exclusive** everywhere (tax is added on top of the displayed

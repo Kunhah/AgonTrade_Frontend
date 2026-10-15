@@ -2080,7 +2080,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "epochalquant_backend"
+name = "agontrade_backend"
 version = "0.1.0"
 dependencies = [
  "ammonia",
@@ -2132,7 +2132,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "epochalquant_frontend"
+name = "agontrade_frontend"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",

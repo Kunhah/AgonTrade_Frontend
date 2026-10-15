@@ -1540,7 +1540,7 @@ fn public_base_url(headers: &HeaderMap) -> String {
             return format!("{scheme}://{host}");
         }
     }
-    "https://epochalquant.trading".to_string()
+    "https://agontrade.trading".to_string()
 }
 
 /// Classify the visitor's device from the User-Agent for a quick channel split.

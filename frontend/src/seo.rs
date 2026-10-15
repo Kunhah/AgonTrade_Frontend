@@ -41,7 +41,7 @@ fn apply_seo_web(content: &SeoContent) {
     set_named_meta(&document, "robots", robots_for_path(&content.path));
     set_property_meta(&document, "og:title", &content.title);
     set_property_meta(&document, "og:description", &content.description);
-    set_property_meta(&document, "og:site_name", "EpochalQuant Trading");
+    set_property_meta(&document, "og:site_name", "AgonTrade");
     set_property_meta(&document, "og:type", "website");
     set_property_meta(&document, "og:locale", &content.locale.replace('-', "_"));
     set_named_meta(&document, "twitter:card", "summary_large_image");
@@ -289,7 +289,7 @@ pub fn blog_post_seo(
 ) -> SeoContent {
     let english_path = page_path(Language::EnUs, &format!("blog/{slug}"));
     SeoContent {
-        title: format!("{title} | EpochalQuant Research"),
+        title: format!("{title} | AgonTrade Research"),
         description: excerpt.to_string(),
         path: english_path.clone(),
         image: Some(image.unwrap_or("/images/TradingUpscaled.jpeg").to_string()),
@@ -472,36 +472,36 @@ use crate::pages::seo_landing::{Asset, Competitor, Venue};
 fn landing_meta(lang: Language, key: &'static str) -> &'static str {
     match lang {
         Language::EnUs => match key {
-            "asset.title" => "Trade {symbol} — Automated {asset} Trading Bots | EpochalQuant",
+            "asset.title" => "Trade {symbol} — Automated {asset} Trading Bots | AgonTrade",
             "asset.desc" => "Build, backtest and automate a {symbol} ({asset}) strategy on your own exchange account. Walk-forward validation free on every plan. Your keys, your custody.",
-            "venue.title" => "Trade on {venue} — Automated Trading Bots | EpochalQuant",
+            "venue.title" => "Trade on {venue} — Automated Trading Bots | AgonTrade",
             "venue.desc" => "Connect {venue} with a trade-only API key and run backtested, paper-tested strategies. Credentials, supported markets and order-sizing rules explained.",
-            "cross.title" => "Trade {symbol} on {venue} — Automated Strategies | EpochalQuant",
+            "cross.title" => "Trade {symbol} on {venue} — Automated Strategies | AgonTrade",
             "cross.desc" => "Automate {pair} on your {venue} account. Backtest it, validate it out-of-sample, paper trade it, then decide. Funds stay on {venue}.",
-            "hub.title" => "Crypto Markets & Exchanges We Automate | EpochalQuant",
-            "hub.desc" => "Every asset and exchange EpochalQuant connects to, with the credentials, market types and order-sizing rules that apply to each.",
+            "hub.title" => "Crypto Markets & Exchanges We Automate | AgonTrade",
+            "hub.desc" => "Every asset and exchange AgonTrade connects to, with the credentials, market types and order-sizing rules that apply to each.",
             _ => "",
         },
         Language::PtBr => match key {
-            "asset.title" => "Operar {symbol} — Robôs Automatizados de {asset} | EpochalQuant",
+            "asset.title" => "Operar {symbol} — Robôs Automatizados de {asset} | AgonTrade",
             "asset.desc" => "Crie, faça backtest e automatize uma estratégia de {symbol} ({asset}) na sua própria conta de corretora. Validação walk-forward gratuita em todos os planos. Suas chaves, sua custódia.",
-            "venue.title" => "Operar na {venue} — Robôs de Trading Automatizados | EpochalQuant",
+            "venue.title" => "Operar na {venue} — Robôs de Trading Automatizados | AgonTrade",
             "venue.desc" => "Conecte a {venue} com uma chave de API somente para negociação e rode estratégias testadas em backtest e modo simulado. Credenciais, mercados suportados e regras de tamanho de ordem explicados.",
-            "cross.title" => "Operar {symbol} na {venue} — Estratégias Automatizadas | EpochalQuant",
+            "cross.title" => "Operar {symbol} na {venue} — Estratégias Automatizadas | AgonTrade",
             "cross.desc" => "Automatize {pair} na sua conta {venue}. Faça o backtest, valide fora da amostra, teste em modo simulado e então decida. Os fundos ficam na {venue}.",
-            "hub.title" => "Mercados e Corretoras que Automatizamos | EpochalQuant",
-            "hub.desc" => "Todos os ativos e corretoras aos quais a EpochalQuant se conecta, com as credenciais, tipos de mercado e regras de tamanho de ordem de cada um.",
+            "hub.title" => "Mercados e Corretoras que Automatizamos | AgonTrade",
+            "hub.desc" => "Todos os ativos e corretoras aos quais a AgonTrade se conecta, com as credenciais, tipos de mercado e regras de tamanho de ordem de cada um.",
             _ => "",
         },
         Language::Es => match key {
-            "asset.title" => "Operar {symbol} — Bots Automatizados de {asset} | EpochalQuant",
+            "asset.title" => "Operar {symbol} — Bots Automatizados de {asset} | AgonTrade",
             "asset.desc" => "Crea, haz backtest y automatiza una estrategia de {symbol} ({asset}) en tu propia cuenta de exchange. Validación walk-forward gratis en todos los planes. Tus claves, tu custodia.",
-            "venue.title" => "Operar en {venue} — Bots de Trading Automatizados | EpochalQuant",
+            "venue.title" => "Operar en {venue} — Bots de Trading Automatizados | AgonTrade",
             "venue.desc" => "Conecta {venue} con una clave de API solo para operar y ejecuta estrategias probadas en backtest y modo simulado. Credenciales, mercados soportados y reglas de tamaño de orden explicados.",
-            "cross.title" => "Operar {symbol} en {venue} — Estrategias Automatizadas | EpochalQuant",
+            "cross.title" => "Operar {symbol} en {venue} — Estrategias Automatizadas | AgonTrade",
             "cross.desc" => "Automatiza {pair} en tu cuenta de {venue}. Haz el backtest, valídala fuera de muestra, pruébala en simulado y luego decide. Los fondos se quedan en {venue}.",
-            "hub.title" => "Mercados y Exchanges que Automatizamos | EpochalQuant",
-            "hub.desc" => "Todos los activos y exchanges a los que EpochalQuant se conecta, con las credenciales, tipos de mercado y reglas de tamaño de orden de cada uno.",
+            "hub.title" => "Mercados y Exchanges que Automatizamos | AgonTrade",
+            "hub.desc" => "Todos los activos y exchanges a los que AgonTrade se conecta, con las credenciales, tipos de mercado y reglas de tamaño de orden de cada uno.",
             _ => "",
         },
     }
@@ -584,8 +584,8 @@ pub fn comparison_seo(_lang: Language, competitor: &Competitor) -> SeoContent {
     let name = competitor.name;
     let slug = format!("compare/{}", competitor.slug);
     SeoContent {
-        title: format!("EpochalQuant vs {name}: An Honest Comparison (2026)"),
-        description: format!("How EpochalQuant and {name} really differ on validation, custody, exchange coverage and price — including where {name} is the better choice."),
+        title: format!("AgonTrade vs {name}: An Honest Comparison (2026)"),
+        description: format!("How AgonTrade and {name} really differ on validation, custody, exchange coverage and price — including where {name} is the better choice."),
         path: page_path(Language::EnUs, &slug),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: Language::EnUs.hreflang().to_string(),
@@ -595,7 +595,7 @@ pub fn comparison_seo(_lang: Language, competitor: &Competitor) -> SeoContent {
 
 pub fn compare_hub_seo(_lang: Language) -> SeoContent {
     SeoContent {
-        title: "EpochalQuant vs Cryptohopper, 3Commas, Bitsgap & More".to_string(),
+        title: "AgonTrade vs Cryptohopper, 3Commas, Bitsgap & More".to_string(),
         description: "Honest side-by-side comparisons with the crypto trading platforms people evaluate alongside us — each one leading with what the other does better.".to_string(),
         path: page_path(Language::EnUs, "compare"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),

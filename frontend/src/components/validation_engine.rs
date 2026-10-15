@@ -1,6 +1,6 @@
 //! # The Validation Engine
 //!
-//! EpochalQuant's signature visual: strategies entering as a noisy bundle of
+//! AgonTrade's signature visual: strategies entering as a noisy bundle of
 //! candidate ideas, passing through the validation gates the platform actually
 //! enforces, losing branches at each one, and leaving as a single clean signal
 //! that is allowed to trade.

@@ -1,6 +1,6 @@
 # FastSpring Payment Integration Guide
 
-EpochalQuant can run card billing on **Stripe, Paddle, or FastSpring**, selected
+AgonTrade can run card billing on **Stripe, Paddle, or FastSpring**, selected
 at startup. All three implement the same `PaymentGateway` adapter
 (`backend/src/billing_provider.rs`); every downstream effect — tier
 provisioning, bot sync, business metrics, emails, affiliate commissions — is

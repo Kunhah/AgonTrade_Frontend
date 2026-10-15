@@ -36,7 +36,7 @@ impl WalletService {
         let contact_points =
             env::var("CASSANDRA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace =
-            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "epochalquant".to_string());
+            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "agontrade".to_string());
 
         let session = match build_session(&contact_points, &keyspace).await {
             Ok(s) => {

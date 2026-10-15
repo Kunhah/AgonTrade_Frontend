@@ -258,7 +258,7 @@ impl EmailService {
         let contact_points =
             env::var("CASSANDRA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace =
-            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "epochalquant_auth".to_string());
+            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "agontrade_auth".to_string());
 
         validate_keyspace(&keyspace).map_err(EmailError::Configuration)?;
 
@@ -291,7 +291,7 @@ impl EmailService {
             .ok()
             .filter(|value| !value.trim().is_empty())
             .or_else(|| env::var("RESEND_FROM_EMAIL").ok())
-            .unwrap_or_else(|| "EpochalQuant <no-reply@epochalquant.cloud>".to_string());
+            .unwrap_or_else(|| "AgonTrade <no-reply@agontrade.cloud>".to_string());
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
         let allow_confirmation_fallback = env::var("ALLOW_EMAIL_DELIVERY_FALLBACK")
@@ -398,7 +398,7 @@ impl EmailService {
         match self
             .send_email_transactional(
                 &[email.to_string()],
-                "Confirm your EpochalQuant login",
+                "Confirm your AgonTrade login",
                 &html,
             )
             .await
@@ -433,7 +433,7 @@ impl EmailService {
             _ => "Two-factor verification is required for this login.",
         };
         let html = brand_email_document(
-            "EpochalQuant security code",
+            "AgonTrade security code",
             &format!(
                 r#"<div class="hero">
   <h1>Security code</h1>
@@ -448,7 +448,7 @@ impl EmailService {
                 code = code
             ),
         );
-        self.send_email_transactional(&[email.to_string()], "Your EpochalQuant 2FA code", &html)
+        self.send_email_transactional(&[email.to_string()], "Your AgonTrade 2FA code", &html)
             .await
     }
 
@@ -466,7 +466,7 @@ impl EmailService {
         let html = password_reset_email_html(username, &reset_link);
         self.send_email_transactional(
             &[email.to_string()],
-            "Reset your EpochalQuant password",
+            "Reset your AgonTrade password",
             &html,
         )
         .await
@@ -507,7 +507,7 @@ impl EmailService {
         );
         self.send_email_transactional(
             recipients,
-            "EpochalQuant admin login approval required",
+            "AgonTrade admin login approval required",
             &html,
         )
         .await
@@ -515,7 +515,7 @@ impl EmailService {
 
     pub async fn send_welcome_email(&self, email: &str, username: &str) -> Result<(), EmailError> {
         let html = welcome_email_html(username);
-        self.send_marketing(&[email.to_string()], "Welcome to EpochalQuant", &html)
+        self.send_marketing(&[email.to_string()], "Welcome to AgonTrade", &html)
             .await
     }
 
@@ -523,7 +523,7 @@ impl EmailService {
         let html = newsletter_welcome_html();
         self.send_marketing(
             &[email.to_string()],
-            "Welcome to the EpochalQuant newsletter",
+            "Welcome to the AgonTrade newsletter",
             &html,
         )
         .await
@@ -547,7 +547,7 @@ impl EmailService {
         );
         self.send_email(
             &[email.to_string()],
-            "Your EpochalQuant subscription is active",
+            "Your AgonTrade subscription is active",
             &html,
         )
         .await
@@ -587,7 +587,7 @@ impl EmailService {
 <body style="margin:0;background:#0b1220;color:#e5eef8;font-family:Arial,sans-serif;">
   <div style="max-width:640px;margin:0 auto;padding:32px 20px;">
     <div style="background:#111827;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:28px;">
-      <div style="font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:#7dd3fc;margin-bottom:14px;">EpochalQuant</div>
+      <div style="font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:#7dd3fc;margin-bottom:14px;">AgonTrade</div>
       <h1 style="margin:0 0 14px;font-size:28px;line-height:1.15;color:#f8fafc;">{heading}</h1>
       <p style="margin:0;color:#cbd5e1;font-size:15px;line-height:1.7;">{body}</p>
       {action_html}
@@ -613,7 +613,7 @@ impl EmailService {
         );
         self.send_marketing(
             &[email.to_string()],
-            "Your three EpochalQuant guides",
+            "Your three AgonTrade guides",
             &html,
         )
         .await
@@ -638,7 +638,7 @@ impl EmailService {
         };
 
         let html = brand_email_document(
-            "Finish your EpochalQuant checkout",
+            "Finish your AgonTrade checkout",
             &format!(
                 r#"<div class="hero">
   <h1>Finish your checkout</h1>
@@ -656,7 +656,7 @@ impl EmailService {
 
         self.send_marketing(
             &[payload.email],
-            "Complete your EpochalQuant subscription",
+            "Complete your AgonTrade subscription",
             &html,
         )
         .await
@@ -2197,11 +2197,11 @@ fn brand_email_document(title: &str, content_html: &str) -> String {
   <div class="wrapper">
     <div class="card">
       <div class="header">
-        <p class="brand">EpochalQuant</p>
+        <p class="brand">AgonTrade</p>
         <p class="tag">Automated trading intelligence</p>
       </div>
       {content_html}
-      <div class="footer">EpochalQuant · {site}</div>
+      <div class="footer">AgonTrade · {site}</div>
     </div>
   </div>
 </body>
@@ -2214,11 +2214,11 @@ fn brand_email_document(title: &str, content_html: &str) -> String {
 
 fn confirmation_email_html(username: &str, link: &str) -> String {
     brand_email_document(
-        "Confirm your EpochalQuant account",
+        "Confirm your AgonTrade account",
         &format!(
             r#"<div class="hero">
   <h1>Hi {username}, confirm your account</h1>
-  <p>Thanks for joining EpochalQuant. Click below to activate your account and access your dashboard.</p>
+  <p>Thanks for joining AgonTrade. Click below to activate your account and access your dashboard.</p>
   <a class="cta" href="{link}">Confirm my account</a>
   <p>If you did not create an account, ignore this email.</p>
 </div>"#,
@@ -2230,7 +2230,7 @@ fn confirmation_email_html(username: &str, link: &str) -> String {
 
 fn welcome_email_html(username: &str) -> String {
     brand_email_document(
-        "Welcome to EpochalQuant",
+        "Welcome to AgonTrade",
         &format!(
             r#"<div class="hero">
   <h1>Welcome aboard, {username}</h1>
@@ -2246,12 +2246,12 @@ fn welcome_email_html(username: &str) -> String {
 
 fn password_reset_email_html(username: &str, link: &str) -> String {
     brand_email_document(
-        "Reset your EpochalQuant password",
+        "Reset your AgonTrade password",
         &format!(
             r#"<div class="hero">
   <h1>Password reset request</h1>
   <p>Hi {username},</p>
-  <p>Use the secure link below to choose a new password for your EpochalQuant account.</p>
+  <p>Use the secure link below to choose a new password for your AgonTrade account.</p>
   <a class="cta" href="{link}">Reset my password</a>
   <p>This link expires in 30 minutes and can be used only once.</p>
   <p>If you did not request this, you can ignore this email.</p>
@@ -2264,7 +2264,7 @@ fn password_reset_email_html(username: &str, link: &str) -> String {
 
 fn newsletter_welcome_html() -> String {
     brand_email_document(
-        "Welcome to the EpochalQuant newsletter",
+        "Welcome to the AgonTrade newsletter",
         &format!(
             r#"<div class="hero">
   <h1>You're in.</h1>
@@ -2297,7 +2297,7 @@ fn subscription_confirmation_html(
     };
 
     brand_email_document(
-        "Your EpochalQuant subscription is active",
+        "Your AgonTrade subscription is active",
         &format!(
             r#"<div class="hero">
   <h1>Subscription active</h1>
@@ -2392,19 +2392,19 @@ fn vision_email_copy(locale: &str) -> (&'static str, &'static str, &'static str,
     match locale {
         "pt-br" => (
             "Seu leitor de gráficos grátis",
-            "EpochalQuant Vision",
+            "AgonTrade Vision",
             "Fotografe um gráfico, recupere as barras e inspecione o setup, a invalidação e os avisos de qualidade. É um app Android gratuito para uma tarefa específica — sem chave de corretora nem conta com saldo.",
             "Baixar Vision para Android",
         ),
         "es" => (
             "Tu lector de gráficos gratuito",
-            "EpochalQuant Vision",
+            "AgonTrade Vision",
             "Fotografía un gráfico, recupera las barras e inspecciona el setup, la invalidación y los avisos de calidad. Es una app Android gratuita para una tarea específica, sin clave de exchange ni cuenta con fondos.",
             "Descargar Vision para Android",
         ),
         _ => (
             "Your free chart reader",
-            "EpochalQuant Vision",
+            "AgonTrade Vision",
             "Photograph a chart, recover the bars, and inspect the setup, invalidation, and quality warnings. It is a free Android app for one focused job — no exchange key or funded account needed.",
             "Download Vision for Android",
         ),
@@ -2443,9 +2443,9 @@ fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
     let base = app_base_url.trim_end_matches('/');
     let guides = freebies_guides(locale);
     let register_url = format!("{base}/{locale}/register");
-    let risk_card_url = format!("{base}/static/downloads/epochalquant-trade-risk-card.zip");
-    let journal_url = format!("{base}/static/downloads/epochalquant-trade-journal-analyzer.zip");
-    let vision_url = format!("{base}/static/downloads/epochalquant-vision-android-arm64.apk");
+    let risk_card_url = format!("{base}/static/downloads/agontrade-trade-risk-card.zip");
+    let journal_url = format!("{base}/static/downloads/agontrade-trade-journal-analyzer.zip");
+    let vision_url = format!("{base}/static/downloads/agontrade-vision-android-arm64.apk");
     let (vision_heading, vision_name, vision_body, vision_cta) = vision_email_copy(locale);
     let (risk_heading, risk_body, risk_cta) = risk_card_email_copy(locale);
     let (journal_heading, journal_body, journal_cta) = journal_analyzer_email_copy(locale);
@@ -2471,7 +2471,7 @@ fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
         .collect::<String>();
 
     brand_email_document(
-        "Your EpochalQuant free tools + guides",
+        "Your AgonTrade free tools + guides",
         &format!(
             r#"<div class="hero">
   <h1>{risk_heading}</h1>
@@ -2525,7 +2525,7 @@ fn freebies_email_html(name: &str, app_base_url: &str, locale: &str) -> String {
 
 fn trial_email_subject(day: TrialEmailDay) -> &'static str {
     match day {
-        TrialEmailDay::Day0 => "Your 14-day EpochalQuant Pro trial is active",
+        TrialEmailDay::Day0 => "Your 14-day AgonTrade Pro trial is active",
         TrialEmailDay::Day1 => "Why most trading bots fail (and how to avoid it)",
         TrialEmailDay::Day3 => "A conservative bot setup you can copy",
         TrialEmailDay::Day5 => "Risk, drawdown, and capital: straight answers",
@@ -2553,7 +2553,7 @@ Your next step: build one bot, run a backtest on it, and leave the paper run goi
             "Why most bots fail",
             r#"Most bots fail because they overtrade, ignore risk limits, or run with no clear thesis.
 <br /><br />
-EpochalQuant is designed to keep you in control: tighter risk caps, clear guardrails, and a focus on repeatable setups."#,
+AgonTrade is designed to keep you in control: tighter risk caps, clear guardrails, and a focus on repeatable setups."#,
             "Review the risk checklist",
         ),
         TrialEmailDay::Day3 => (

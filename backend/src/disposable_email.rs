@@ -164,7 +164,7 @@ mod tests {
     fn allows_real_providers_and_lookalikes() {
         for email in [
             "person@gmail.com",
-            "founder@epochalquant.cloud",
+            "founder@agontrade.cloud",
             "user@protonmail.com",
             "a@notmailinator.com", // NOT a subdomain — substring must not match
             "b@mailinator.com.evil.com", // different registrable domain

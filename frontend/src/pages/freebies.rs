@@ -20,7 +20,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "hero.eyebrow" => "Free offline tool + guides · no card",
             "hero.title" => "Size the risk before",
             "hero.title_emphasis" => "you place the trade.",
-            "hero.subtitle1" => "Download the EpochalQuant Trade Risk Card: a small offline calculator that turns your account size, entry, stop, and risk limit into a position size, maximum loss, and target price.",
+            "hero.subtitle1" => "Download the AgonTrade Trade Risk Card: a small offline calculator that turns your account size, entry, stop, and risk limit into a position size, maximum loss, and target price.",
             "hero.subtitle2" => "It is a separate free tool alongside Vision, not a trial of the platform. Keep the file, use it offline, and use the guides below when you are ready to test an idea properly.",
             "pill.1" => "Free offline download",
             "pill.2" => "No account or API key",
@@ -35,7 +35,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "card.body" => "Get the offline Trade Risk Card, the Vision download, and three practical guides in one email. Or download either tool immediately below.",
             "form.name" => "Name",
             "form.email" => "Email",
-            "form.account" => "Also create my free EpochalQuant account (3 bots, 10 backtests a day, paper trading).",
+            "form.account" => "Also create my free AgonTrade account (3 bots, 10 backtests a day, paper trading).",
             "form.newsletter" => "Email me new strategy research, including the ideas that failed.",
             "form.error" => "Add your email so we know where to send them.",
             "form.hint" => "Both boxes are optional. Unsubscribe anytime.",
@@ -124,7 +124,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "hero.eyebrow" => "Ferramenta offline + guias · sem cartão",
             "hero.title" => "Defina o risco antes de",
             "hero.title_emphasis" => "entrar na operação.",
-            "hero.subtitle1" => "Baixe o Cartão de Risco EpochalQuant: uma pequena calculadora offline que transforma saldo, entrada, stop e limite de risco em tamanho de posição, perda máxima e preço-alvo.",
+            "hero.subtitle1" => "Baixe o Cartão de Risco AgonTrade: uma pequena calculadora offline que transforma saldo, entrada, stop e limite de risco em tamanho de posição, perda máxima e preço-alvo.",
             "hero.subtitle2" => "É uma ferramenta separada e gratuita ao lado do Vision, não um teste da plataforma. Guarde o arquivo e use offline quando precisar.",
             "pill.1" => "Download offline grátis",
             "pill.2" => "Sem conta ou chave de API",
@@ -139,7 +139,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "card.body" => "Receba o Cartão de Risco offline, o Vision e os três guias práticos em um único e-mail. Ou baixe as ferramentas agora logo abaixo.",
             "form.name" => "Nome",
             "form.email" => "E-mail",
-            "form.account" => "Tambem quero minha conta gratuita na EpochalQuant (3 bots, 10 backtests por dia, paper trading).",
+            "form.account" => "Tambem quero minha conta gratuita na AgonTrade (3 bots, 10 backtests por dia, paper trading).",
             "form.newsletter" => "Quero receber novas pesquisas de estrategia, inclusive as ideias que falharam.",
             "form.error" => "Adicione seu e-mail para sabermos onde enviar.",
             "form.hint" => "As duas caixas sao opcionais. Cancele quando quiser.",
@@ -228,7 +228,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "hero.eyebrow" => "Herramienta offline + guías · sin tarjeta",
             "hero.title" => "Define el riesgo antes de",
             "hero.title_emphasis" => "abrir la operación.",
-            "hero.subtitle1" => "Descarga la Tarjeta de Riesgo EpochalQuant: una pequeña calculadora offline que convierte saldo, entrada, stop y límite de riesgo en tamaño de posición, pérdida máxima y precio objetivo.",
+            "hero.subtitle1" => "Descarga la Tarjeta de Riesgo AgonTrade: una pequeña calculadora offline que convierte saldo, entrada, stop y límite de riesgo en tamaño de posición, pérdida máxima y precio objetivo.",
             "hero.subtitle2" => "Es una herramienta gratis separada junto a Vision, no una prueba de la plataforma. Guarda el archivo y úsalo sin conexión cuando lo necesites.",
             "pill.1" => "Descarga offline gratis",
             "pill.2" => "Sin cuenta ni clave API",
@@ -243,7 +243,7 @@ fn freebies_text(lang: Language, key: &'static str) -> &'static str {
             "card.body" => "Recibe la Tarjeta de Riesgo offline, Vision y las tres guías prácticas en un correo. O descarga las herramientas al instante más abajo.",
             "form.name" => "Nombre",
             "form.email" => "Correo",
-            "form.account" => "Tambien quiero mi cuenta gratuita de EpochalQuant (3 bots, 10 backtests al dia, paper trading).",
+            "form.account" => "Tambien quiero mi cuenta gratuita de AgonTrade (3 bots, 10 backtests al dia, paper trading).",
             "form.newsletter" => "Quiero recibir nuevas investigaciones de estrategia, incluidas las ideas que fallaron.",
             "form.error" => "Agrega tu correo para saber a donde enviarlas.",
             "form.hint" => "Ambas casillas son opcionales. Puedes darte de baja cuando quieras.",
@@ -617,8 +617,8 @@ pub fn FreebiesPage(lang: Language) -> Element {
                         div { class: "freebies-vision-actions",
                             a {
                                 class: "btn btn-primary-custom",
-                                href: "/static/downloads/epochalquant-trade-risk-card.zip",
-                                download: "epochalquant-trade-risk-card.zip",
+                                href: "/static/downloads/agontrade-trade-risk-card.zip",
+                                download: "agontrade-trade-risk-card.zip",
                                 Icon { name: "arrow-right" }
                                 { freebies_text(language, "risk.cta") }
                             }
@@ -647,8 +647,8 @@ pub fn FreebiesPage(lang: Language) -> Element {
                         div { class: "freebies-vision-actions",
                             a {
                                 class: "btn btn-primary-custom",
-                                href: "/static/downloads/epochalquant-trade-journal-analyzer.zip",
-                                download: "epochalquant-trade-journal-analyzer.zip",
+                                href: "/static/downloads/agontrade-trade-journal-analyzer.zip",
+                                download: "agontrade-trade-journal-analyzer.zip",
                                 Icon { name: "arrow-right" }
                                 { freebies_text(language, "journal.cta") }
                             }
@@ -680,8 +680,8 @@ pub fn FreebiesPage(lang: Language) -> Element {
                         div { class: "freebies-vision-actions",
                             a {
                                 class: "btn btn-primary-custom",
-                                href: "/static/downloads/epochalquant-vision-android-arm64.apk",
-                                download: "epochalquant-vision-android-arm64.apk",
+                                href: "/static/downloads/agontrade-vision-android-arm64.apk",
+                                download: "agontrade-vision-android-arm64.apk",
                                 Icon { name: "arrow-right" }
                                 { freebies_text(language, "vision.cta") }
                             }

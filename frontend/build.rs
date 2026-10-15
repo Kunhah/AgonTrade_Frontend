@@ -10,8 +10,8 @@ fn find_proto_root(manifest_dir: &Path) -> Result<PathBuf, io::Error> {
     ];
 
     for candidate in candidates {
-        let frontend_proto = candidate.join("epochalquant_frontend.proto");
-        let bot_proto = candidate.join("epochalquant_bot.proto");
+        let frontend_proto = candidate.join("agontrade_frontend.proto");
+        let bot_proto = candidate.join("agontrade_bot.proto");
         if frontend_proto.exists() && bot_proto.exists() {
             return Ok(candidate);
         }
@@ -20,7 +20,7 @@ fn find_proto_root(manifest_dir: &Path) -> Result<PathBuf, io::Error> {
     Err(io::Error::new(
         io::ErrorKind::NotFound,
         format!(
-            "Could not find proto root containing epochalquant_frontend.proto and epochalquant_bot.proto from {}",
+            "Could not find proto root containing agontrade_frontend.proto and agontrade_bot.proto from {}",
             manifest_dir.display()
         ),
     ))
@@ -29,8 +29,8 @@ fn find_proto_root(manifest_dir: &Path) -> Result<PathBuf, io::Error> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let proto_root = find_proto_root(&manifest_dir)?;
-    let bot_proto = proto_root.join("epochalquant_bot.proto");
-    let frontend_proto = proto_root.join("epochalquant_frontend.proto");
+    let bot_proto = proto_root.join("agontrade_bot.proto");
+    let frontend_proto = proto_root.join("agontrade_frontend.proto");
 
     println!("cargo:rerun-if-changed={}", bot_proto.display());
     println!("cargo:rerun-if-changed={}", frontend_proto.display());

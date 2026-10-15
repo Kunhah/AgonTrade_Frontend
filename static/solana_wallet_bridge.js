@@ -1,4 +1,4 @@
-// EpochalQuant Solana wallet bridge.
+// AgonTrade Solana wallet bridge.
 //
 // Exposes a tiny `window.epochalSolana` API that the wasm frontend
 // calls into. We can't talk to Phantom directly from wasm-bindgen

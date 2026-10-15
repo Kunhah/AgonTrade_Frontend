@@ -414,7 +414,7 @@ mod tests {
 // --- Example: wiring into axum + a credential store --------------------------------
 //
 // Not compiled (doc-only) so the portable core stays framework-free. Adapt the route
-// paths, session storage, and `store_credential` call to your project. In EpochalQuant
+// paths, session storage, and `store_credential` call to your project. In AgonTrade
 // the persistence target is the `credential_vault` (see VaultService::store_credentials);
 // see the note below about how OAuth tokens map onto its api_key/secret/passphrase fields.
 //
@@ -458,7 +458,7 @@ mod tests {
 //         .await.map_err(|e| e.to_string())?;
 //     let who = oauth.fetch_identity(&http, &tokens.access_token).await.map_err(|e| e.to_string())?;
 //
-//     // Persist into your store. For EpochalQuant's credential_vault, the cleanest mapping
+//     // Persist into your store. For AgonTrade's credential_vault, the cleanest mapping
 //     // (no schema change) is:
 //     //   broker     = "Coinbase"
 //     //   label      = format!("Coinbase OAuth — {}", who.email.unwrap_or(who.id))

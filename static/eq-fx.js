@@ -1,5 +1,5 @@
 /* =====================================================================
-   eq-fx.js — EpochalQuant motion layer
+   eq-fx.js — AgonTrade motion layer
    ---------------------------------------------------------------------
    Vanilla, dependency-free, CSP-safe (`script-src 'self'`). Loaded with
    `defer` from both the SSG-generated documents and frontend/index.html.

@@ -173,7 +173,7 @@ fn username_from_suggestion(raw: &str) -> String {
 
 fn wallet_message(address: &str, nonce: &str, issued_at: &str) -> String {
     format!(
-        "Sign in to EpochalQuant with your wallet.\n\n\
+        "Sign in to AgonTrade with your wallet.\n\n\
          Address: {address}\n\
          Nonce: {nonce}\n\
          Issued at: {issued_at}\n\n\

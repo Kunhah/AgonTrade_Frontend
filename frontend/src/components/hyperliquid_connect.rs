@@ -116,7 +116,7 @@ pub fn HyperliquidConnect(
                     "wallet_address": wallet.address,
                     "chain_id": wallet.chain_id,
                     // Shown in the user's Hyperliquid "API" page next to the key.
-                    "agent_name": "EpochalQuant",
+                    "agent_name": "AgonTrade",
                     "org_id": org_id,
                 });
                 let prepared: serde_json::Value = match grpc_json(

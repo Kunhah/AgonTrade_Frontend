@@ -113,7 +113,7 @@ pub struct ParsedWebhookEvent {
 pub struct ActivationData {
     pub email: Option<String>,
     pub tier_number: i32,
-    /// Display name for the confirmation email (default "EpochalQuant Plan").
+    /// Display name for the confirmation email (default "AgonTrade Plan").
     pub tier_name: String,
     /// Label for metrics `tier_purchases` (default "Unknown").
     pub tier_label: String,

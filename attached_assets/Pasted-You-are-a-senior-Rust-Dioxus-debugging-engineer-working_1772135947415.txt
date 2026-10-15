@@ -1,5 +1,5 @@
 You are a senior Rust + Dioxus debugging engineer working on this repo:
-`/home/runner/workspace/EpochalQuant/EpochalQuant_Frontend`
+`/home/runner/workspace/AgonTrade/AgonTrade_Frontend`
 
 Goal:
 Fix two production-critical frontend regressions with minimal, root-cause patches (no fragile workarounds).
@@ -45,8 +45,8 @@ Required debugging process:
 2) Capture browser evidence:
    - Console errors
    - Network for:
-     - `/epochalquant_frontend.js`
-     - `/epochalquant_frontend_bg.wasm`
+     - `/agontrade_frontend.js`
+     - `/agontrade_frontend_bg.wasm`
      - WS handshake requests (`ws://`/`wss://`)
 3) Verify startup lifecycle:
    - WASM init runs exactly once
@@ -69,9 +69,9 @@ Implementation requirements:
 - If you touch startup scripts, ensure they cannot block WS/home hooks.
 
 Validation commands (must pass):
-- `cargo check -p epochalquant_frontend --target wasm32-unknown-unknown --no-default-features --features web`
-- `cargo check -p epochalquant_frontend --bin ssg --no-default-features --features ssg`
-- `cargo check -p epochalquant_backend`
+- `cargo check -p agontrade_frontend --target wasm32-unknown-unknown --no-default-features --features web`
+- `cargo check -p agontrade_frontend --bin ssg --no-default-features --features ssg`
+- `cargo check -p agontrade_backend`
 
 Runtime validation (must verify):
 - Login:

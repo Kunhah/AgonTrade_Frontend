@@ -730,7 +730,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                                 h1 { class: "eq-blog-read-title", "{post.title}" }
                                 p { class: "eq-blog-read-standfirst", "{post.excerpt}" }
                                 div { class: "eq-blog-meta eq-blog-read-meta",
-                                    span { class: "eq-blog-meta-item", "EpochalQuant Research Team" }
+                                    span { class: "eq-blog-meta-item", "AgonTrade Research Team" }
                                     if !post.date.is_empty() {
                                         time { class: "eq-blog-meta-item", datetime: "{post.date}", "{post.date}" }
                                     }

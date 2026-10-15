@@ -202,7 +202,7 @@ pub async fn create_reseller_bulk_checkout_session(
         currency: Currency::USD,
         product_data: Some(stripe::CreateCheckoutSessionLineItemsPriceDataProductData {
             name: format!(
-                "EpochalQuant {} Reseller License Pack ({} licenses)",
+                "AgonTrade {} Reseller License Pack ({} licenses)",
                 quote.tier.to_uppercase(),
                 quote.quantity
             ),
@@ -278,7 +278,7 @@ pub async fn create_marketplace_strategy_checkout_session(
     params.cancel_url = Some(&stripe_service.cancel_url);
     params.payment_method_types = None;
 
-    let product_name = format!("EpochalQuant Strategy — {title}");
+    let product_name = format!("AgonTrade Strategy — {title}");
     let price_data = CreateCheckoutSessionLineItemsPriceData {
         currency: Currency::USD,
         product_data: Some(stripe::CreateCheckoutSessionLineItemsPriceDataProductData {
@@ -1337,7 +1337,7 @@ impl StripeProvider {
                     tier_number: meta("tier")
                         .and_then(|t| t.parse::<i32>().ok())
                         .unwrap_or(0),
-                    tier_name: meta("tier_name").unwrap_or_else(|| "EpochalQuant Plan".to_string()),
+                    tier_name: meta("tier_name").unwrap_or_else(|| "AgonTrade Plan".to_string()),
                     tier_label: meta("tier_name").unwrap_or_else(|| "Unknown".to_string()),
                     billing_period,
                     amount_total_cents,
@@ -2525,7 +2525,7 @@ async fn sync_coupon_to_stripe(
         ("name", code.clone()),
         ("duration", "forever".to_string()),
         ("percent_off", coupon.discount_percent.to_string()),
-        ("metadata[source]", "epochalquant_admin".to_string()),
+        ("metadata[source]", "agontrade_admin".to_string()),
     ];
     if let Some(max) = coupon.max_redemptions {
         coupon_form.push(("max_redemptions", max.to_string()));

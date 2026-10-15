@@ -2,7 +2,7 @@
 # Multi-stage Dockerfile for building backend binary and bundling the frontend (wasm + assets).
 # The research articles live in the parent repository's `marketing/` directory.
 # Supply it as a named BuildKit context when building directly:
-#   docker build --build-context marketing=../marketing -t epochalquant/full:latest .
+#   docker build --build-context marketing=../marketing -t agontrade/full:latest .
 
 ARG RUST_VERSION=1.88
 FROM rust:${RUST_VERSION}-slim AS builder
@@ -154,7 +154,7 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
 
 # Which site this image is. The same source ships as more than one brand:
 # `agon` (the default, the brand being launched) rewrites the display name and
-# logos before compiling -- see scripts/apply_brand.sh; `epochalquant` builds the
+# logos before compiling -- see scripts/apply_brand.sh; `agontrade` builds the
 # tree as-is. Every frontend change therefore reaches every brand.
 ARG SITE_BRAND=agon
 COPY scripts/apply_brand.sh scripts/apply_brand.sh
@@ -175,10 +175,10 @@ RUN scripts/apply_brand.sh "$SITE_BRAND" backend /usr/src/marketing/blog-posts
 RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=frontend-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=frontend-target,target=/usr/src/app/target,sharing=locked \
-    cargo build --release -p epochalquant_backend \
- && cargo build --release -p epochalquant_backend --bin admin_user_upsert \
+    cargo build --release -p agontrade_backend \
+ && cargo build --release -p agontrade_backend --bin admin_user_upsert \
  && mkdir -p /usr/src/app/bin \
- && cp /usr/src/app/target/release/epochalquant_backend /usr/src/app/bin/backend \
+ && cp /usr/src/app/target/release/agontrade_backend /usr/src/app/bin/backend \
  && cp /usr/src/app/target/release/admin_user_upsert /usr/src/app/bin/admin_user_upsert \
  && (strip /usr/src/app/bin/backend /usr/src/app/bin/admin_user_upsert || true)
 
@@ -209,9 +209,9 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
     set -eux; \
     if [ "$WASM_SPLIT" = "1" ]; then \
         CARGO_PROFILE_RELEASE_OPT_LEVEL=z \
-        dx build --platform web --release --package epochalquant_frontend \
+        dx build --platform web --release --package agontrade_frontend \
             --no-default-features --features web,wasm-split; \
-        DXOUT=/usr/src/app/target/dx/epochalquant_frontend/release/web/public; \
+        DXOUT=/usr/src/app/target/dx/agontrade_frontend/release/web/public; \
         mkdir -p /usr/src/app/web-dist/assets; \
         cp -a "$DXOUT/assets/." /usr/src/app/web-dist/assets/; \
         echo "dx split build -> $(ls /usr/src/app/web-dist/assets | wc -l) assets in web-dist/assets/"; \
@@ -239,7 +239,7 @@ RUN set -eux; \
     if [ "$WASM_SPLIT" = "1" ]; then \
         echo "WASM_SPLIT=1 -> skipping wasm-opt (dx already optimized the split chunks)"; \
     else \
-        WASM=/usr/src/app/web-dist/epochalquant_frontend_bg.wasm; \
+        WASM=/usr/src/app/web-dist/agontrade_frontend_bg.wasm; \
         if [ -f "$WASM" ]; then \
             BEFORE=$(stat -c %s "$WASM"); \
             wasm-opt -Oz --converge --strip-debug --strip-producers \
@@ -270,9 +270,9 @@ ENV SSG_OUT_DIR=/usr/src/app/web-dist
 ARG EQ_TURNSTILE_SITE_KEY="0x4AAAAAADHwLKSe157r_GKX"
 ENV EQ_TURNSTILE_SITE_KEY=${EQ_TURNSTILE_SITE_KEY}
 # Public site origin baked into canonical/OG/hreflang URLs by the SSG. Override
-# at build time with --build-arg EPOCHALQUANT_SITE_URL=https://your-domain.
-ARG EPOCHALQUANT_SITE_URL="https://agontrade.io"
-ENV EPOCHALQUANT_SITE_URL=${EPOCHALQUANT_SITE_URL}
+# at build time with --build-arg agontrade_SITE_URL=https://your-domain.
+ARG agontrade_SITE_URL="https://agontrade.io"
+ENV agontrade_SITE_URL=${agontrade_SITE_URL}
 # Force SSG to derive the cache-bust `?v=` string from the WASM content hash.
 # If the WASM can't be read at this point the build MUST fail rather than fall
 # back to a frozen constant — a frozen `?v=` lets a CDN pair an old JS glue with
@@ -281,7 +281,7 @@ ENV SSG_REQUIRE_WASM_HASH=1
 RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=frontend-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=frontend-target,target=/usr/src/app/target,sharing=locked \
-    cargo build --release -p epochalquant_frontend --bin ssg --no-default-features --features ssg \
+    cargo build --release -p agontrade_frontend --bin ssg --no-default-features --features ssg \
  && ./target/release/ssg
 
 # Copy static assets late so asset-only edits do not invalidate wasm/ssg builds.
@@ -405,8 +405,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Run as an unprivileged user so a compromise of the frontend does not yield root inside the container.
-RUN groupadd --system --gid 10001 epochalquant \
- && useradd  --system --uid 10001 --gid epochalquant --home-dir /app --shell /usr/sbin/nologin epochalquant
+RUN groupadd --system --gid 10001 agontrade \
+ && useradd  --system --uid 10001 --gid agontrade --home-dir /app --shell /usr/sbin/nologin agontrade
 
 # ---- Stable asset layers -------------------------------------------------
 # These come FIRST, and from the build context rather than from the builder, so
@@ -439,12 +439,12 @@ COPY --from=builder /usr/src/app/web-dist /web-dist
 COPY --from=builder /usr/src/app/bin/backend /usr/local/bin/backend
 COPY --from=builder /usr/src/app/bin/admin_user_upsert /usr/local/bin/admin_user_upsert
 # Backend config (crypto gateway, etc.)
-COPY --from=builder --chown=epochalquant:epochalquant /usr/src/app/backend/config /app/config
+COPY --from=builder --chown=agontrade:agontrade /usr/src/app/backend/config /app/config
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN mkdir -p /app/data \
- && chown -R epochalquant:epochalquant /app/data /app/config
+ && chown -R agontrade:agontrade /app/data /app/config
 
-USER epochalquant
+USER agontrade
 
 ENV RUST_LOG=info
 ENV WEB_DIST_DIR=/web-dist
@@ -453,7 +453,7 @@ ENV STATIC_DIR=/web-dist/static
 ENV CRYPTO_GATEWAY_CONFIG_PATH=/app/config/crypto_gateway.yml
 ENV CRYPTO_GATEWAY_STATE_PATH=/app/data/crypto_gateway_state.json
 
-# Expose the server port (EpochalQuant frontend backend serves on 5000)
+# Expose the server port (AgonTrade frontend backend serves on 5000)
 EXPOSE 5000
 
 # Start backend (serves the built frontend assets)

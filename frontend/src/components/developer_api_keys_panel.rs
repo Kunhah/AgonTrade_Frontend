@@ -345,10 +345,10 @@ async fn revoke_key(key_id: &str) -> Result<(), String> {
 }
 
 /// MCP server name for the connect command: the brand, lowercased and dashed
-/// ("epochalquant", "agon-trade"). Matches the backend's `mcp::server_slug`;
+/// ("agontrade", "agon-trade"). Matches the backend's `mcp::server_slug`;
 /// the brand is written as the exact word so the rebrand script renames it.
 fn mcp_server_name() -> String {
-    "EpochalQuant".to_lowercase().replace(' ', "-")
+    "AgonTrade".to_lowercase().replace(' ', "-")
 }
 
 /// The origin the page was served from, so the agent prompt names the site

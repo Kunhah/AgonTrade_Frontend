@@ -7,7 +7,7 @@ use std::{
 use sha2::{Digest, Sha256};
 
 use dioxus::prelude::*;
-use epochalquant_frontend::{
+use agontrade_frontend::{
     app::{AppWithHistory, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
@@ -28,9 +28,9 @@ use epochalquant_frontend::{
 };
 use serde_json::json;
 
-const SITE_NAME: &str = "EpochalQuant Trading";
+const SITE_NAME: &str = "AgonTrade";
 const OG_IMAGE: &str = "/images/TradingUpscaled.jpeg";
-const DEFAULT_SITE_URL: &str = "https://epochalquant.cloud";
+const DEFAULT_SITE_URL: &str = "https://agontrade.cloud";
 // Used only when the WASM bundle isn't on disk yet (rare: SSG run before
 // `dx build` / `wasm-pack`). Real prod runs always derive the version from
 // the WASM bytes via `frontend_asset_version()` so the cache-bust string is
@@ -43,8 +43,8 @@ static FRONTEND_ASSET_VERSION: OnceLock<String> = OnceLock::new();
 // --- Code-splitting (dx) vs monolith (wasm-pack) asset wiring ------------------------------
 //
 // `dx build --wasm-split` emits content-hashed assets under `web-dist/assets/`:
-//   - glue:      epochalquant_frontend-<hash>.js        (boots the app + lazy-loads route chunks)
-//   - main wasm: epochalquant_frontend_bg-<hash>.wasm   (loaded on every page)
+//   - glue:      agontrade_frontend-<hash>.js        (boots the app + lazy-loads route chunks)
+//   - main wasm: agontrade_frontend_bg-<hash>.wasm   (loaded on every page)
 //   - chunks:    module_<n>_route<Route><hash>.wasm     (one per route, fetched on demand)
 // `wasm-pack` instead emits fixed names at the web root, cache-busted with `?v=<version>`.
 //
@@ -93,7 +93,7 @@ fn find_hashed_asset(prefix: &str, suffix: &str) -> Option<String> {
 /// Returns empty when the glue is absent (an SSG run before the wasm build), emitting no hints.
 fn snippet_module_hrefs() -> Vec<String> {
     let out_dir = std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into());
-    let glue_path = PathBuf::from(&out_dir).join("epochalquant_frontend.js");
+    let glue_path = PathBuf::from(&out_dir).join("agontrade_frontend.js");
     let Ok(glue) = fs::read_to_string(&glue_path) else {
         return Vec::new();
     };
@@ -120,16 +120,16 @@ fn snippet_module_hrefs() -> Vec<String> {
 }
 
 fn dx_main_wasm_path() -> Option<PathBuf> {
-    let name = find_hashed_asset("epochalquant_frontend_bg-", ".wasm")?;
+    let name = find_hashed_asset("agontrade_frontend_bg-", ".wasm")?;
     let out = std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into());
     Some(PathBuf::from(out).join("assets").join(name))
 }
 
 fn web_assets() -> &'static WebAssets {
     WEB_ASSETS.get_or_init(|| {
-        // dx glue is `epochalquant_frontend-<hash>.js` (note: NOT the `_bg` wasm).
-        let glue = find_hashed_asset("epochalquant_frontend-", ".js");
-        let main = find_hashed_asset("epochalquant_frontend_bg-", ".wasm");
+        // dx glue is `agontrade_frontend-<hash>.js` (note: NOT the `_bg` wasm).
+        let glue = find_hashed_asset("agontrade_frontend-", ".js");
+        let main = find_hashed_asset("agontrade_frontend_bg-", ".wasm");
         match (glue, main) {
             (Some(glue), Some(main)) => WebAssets {
                 is_split: true,
@@ -139,9 +139,9 @@ fn web_assets() -> &'static WebAssets {
             // wasm-pack monolith: fixed names at the web root, cache-busted with the version.
             _ => WebAssets {
                 is_split: false,
-                glue_href: format!("/epochalquant_frontend.js?v={}", frontend_asset_version()),
+                glue_href: format!("/agontrade_frontend.js?v={}", frontend_asset_version()),
                 main_wasm_href: format!(
-                    "/epochalquant_frontend_bg.wasm?v={}",
+                    "/agontrade_frontend_bg.wasm?v={}",
                     frontend_asset_version()
                 ),
             },
@@ -158,9 +158,9 @@ fn frontend_asset_version() -> &'static str {
                 dx_main_wasm_path(),
                 std::env::var("SSG_OUT_DIR")
                     .ok()
-                    .map(|d| PathBuf::from(d).join("epochalquant_frontend_bg.wasm")),
-                Some(PathBuf::from("../web-dist/epochalquant_frontend_bg.wasm")),
-                Some(PathBuf::from("web-dist/epochalquant_frontend_bg.wasm")),
+                    .map(|d| PathBuf::from(d).join("agontrade_frontend_bg.wasm")),
+                Some(PathBuf::from("../web-dist/agontrade_frontend_bg.wasm")),
+                Some(PathBuf::from("web-dist/agontrade_frontend_bg.wasm")),
             ];
             for path in candidate_paths.into_iter().flatten() {
                 if let Ok(bytes) = fs::read(&path) {
@@ -203,7 +203,7 @@ fn frontend_asset_version() -> &'static str {
 }
 
 fn site_url() -> String {
-    std::env::var("EPOCHALQUANT_SITE_URL")
+    std::env::var("agontrade_SITE_URL")
         .or_else(|_| std::env::var("SITE_URL"))
         .unwrap_or_else(|_| DEFAULT_SITE_URL.to_string())
 }
@@ -235,8 +235,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // runtime. The SSG must render exactly what the client will hydrate to.
     const PT_BR_JSON: &str = include_str!("../i18n/pt-br.json");
     const ES_JSON: &str = include_str!("../i18n/es.json");
-    epochalquant_frontend::i18n::load_language_json(Language::PtBr, PT_BR_JSON);
-    epochalquant_frontend::i18n::load_language_json(Language::Es, ES_JSON);
+    agontrade_frontend::i18n::load_language_json(Language::PtBr, PT_BR_JSON);
+    agontrade_frontend::i18n::load_language_json(Language::Es, ES_JSON);
     let i18n_out = out_dir.join("i18n");
     fs::create_dir_all(&i18n_out)?;
     fs::write(i18n_out.join("pt-br.json"), PT_BR_JSON)?;
@@ -542,7 +542,7 @@ fn render_public_page(
     let path = format!("/{}/{}", lang.as_path(), slug.trim_matches('/'));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path },
+        agontrade_frontend::app::AppWithHistoryProps { path },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -565,7 +565,7 @@ fn render_landing(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path },
+        agontrade_frontend::app::AppWithHistoryProps { path },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -688,7 +688,7 @@ fn render_home(
     let path = format!("/{}/", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -705,7 +705,7 @@ fn render_blog(
     let path = format!("/{}", format!("{}/blog", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -717,18 +717,18 @@ fn render_blog(
 
 fn render_blog_post(
     lang: Language,
-    post: &epochalquant_frontend::pages::blog::BlogPost,
+    post: &agontrade_frontend::pages::blog::BlogPost,
     relative_path: &str,
     out_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/blog/{}", lang.as_path(), post.slug);
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
-    let seo = epochalquant_frontend::seo::blog_post_seo(
+    let seo = agontrade_frontend::seo::blog_post_seo(
         lang,
         &post.slug,
         &post.title,
@@ -749,7 +749,7 @@ fn render_news(
     let path = format!("/{}", format!("{}/news", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -766,7 +766,7 @@ fn render_dashboard(
     let path = format!("/{}", format!("{}/dashboard", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -783,7 +783,7 @@ fn render_analytics(
     let path = format!("/{}", format!("{}/analytics", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -803,7 +803,7 @@ fn render_arbitrage(
     let path = format!("/{}/arbitrage", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -820,7 +820,7 @@ fn render_vault(
     let path = format!("/{}/vault-9f3c7b", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -837,7 +837,7 @@ fn render_login(
     let path = format!("/{}", format!("{}/login", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -854,7 +854,7 @@ fn render_reset_password(
     let path = format!("/{}", format!("{}/reset-password", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -871,7 +871,7 @@ fn render_register(
     let path = format!("/{}", format!("{}/register", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -888,7 +888,7 @@ fn render_register_success(
     let path = format!("/{}/register/success", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -905,7 +905,7 @@ fn render_affiliate(
     let path = format!("/{}", format!("{}/affiliate", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -922,7 +922,7 @@ fn render_profile(
     let path = format!("/{}", format!("{}/profile", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -939,7 +939,7 @@ fn render_broker_api_guide(
     let path = format!("/{}/broker-api-guide", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -956,7 +956,7 @@ fn render_download(
     let path = format!("/{}/download", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -973,7 +973,7 @@ fn render_beginner_guide(
     let path = format!("/{}/beginner-guide", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -990,7 +990,7 @@ fn render_trading_presets(
     let path = format!("/{}/trading-presets", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -1007,7 +1007,7 @@ fn render_copy_trading(
     let path = format!("/{}/copy-trading", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
-        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -1119,7 +1119,7 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     );
     let _ = writeln!(
         &mut doc,
-        "    <meta name=\"author\" content=\"EpochalQuant Research Team\">"
+        "    <meta name=\"author\" content=\"AgonTrade Research Team\">"
     );
     let _ = writeln!(
         &mut doc,
@@ -1136,7 +1136,7 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     );
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"apple-touch-icon\" href=\"/images/EpochalQuantLogoV3(logo).svg\">"
+        "    <link rel=\"apple-touch-icon\" href=\"/images/AgonTradeLogoV3(logo).svg\">"
     );
     let turnstile_site_key = std::env::var("EQ_TURNSTILE_SITE_KEY").unwrap_or_default();
     let _ = writeln!(
@@ -1152,11 +1152,11 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     );
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"alternate\" type=\"application/rss+xml\" title=\"EpochalQuant Research RSS\" href=\"/feed.xml\">"
+        "    <link rel=\"alternate\" type=\"application/rss+xml\" title=\"AgonTrade Research RSS\" href=\"/feed.xml\">"
     );
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"alternate\" type=\"application/feed+json\" title=\"EpochalQuant Research JSON Feed\" href=\"/feed.json\">"
+        "    <link rel=\"alternate\" type=\"application/feed+json\" title=\"AgonTrade Research JSON Feed\" href=\"/feed.json\">"
     );
     for alt in seo.alternates.iter() {
         let alt_url = absolute_url(&site_root, &alt.path);
@@ -1231,8 +1231,8 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
         "    <meta name=\"twitter:image:alt\" content=\"{}\">",
         escape_attr(&seo.title)
     );
-    // Asset-version is the single source of truth for cache-busting `/epochalquant_frontend.js`
-    // and `/epochalquant_frontend_bg.wasm`. bootstrap.js reads this meta tag and uses the same
+    // Asset-version is the single source of truth for cache-busting `/agontrade_frontend.js`
+    // and `/agontrade_frontend_bg.wasm`. bootstrap.js reads this meta tag and uses the same
     // version for its dynamic `import()`, so the preloaded URLs below match the runtime fetch
     // exactly (otherwise the browser would download each asset twice).
     let _ = writeln!(
@@ -1414,7 +1414,7 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
         &mut doc,
         "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
     );
-    let _ = writeln!(&mut doc, "    <title>EpochalQuant Trading</title>");
+    let _ = writeln!(&mut doc, "    <title>AgonTrade</title>");
     let _ = writeln!(
         &mut doc,
         "    <meta name=\"robots\" content=\"noindex, follow\">"
@@ -1426,11 +1426,11 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     );
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"alternate\" type=\"application/rss+xml\" title=\"EpochalQuant Research RSS\" href=\"/feed.xml\">"
+        "    <link rel=\"alternate\" type=\"application/rss+xml\" title=\"AgonTrade Research RSS\" href=\"/feed.xml\">"
     );
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"alternate\" type=\"application/feed+json\" title=\"EpochalQuant Research JSON Feed\" href=\"/feed.json\">"
+        "    <link rel=\"alternate\" type=\"application/feed+json\" title=\"AgonTrade Research JSON Feed\" href=\"/feed.json\">"
     );
     let _ = writeln!(
         &mut doc,
@@ -1543,7 +1543,7 @@ fn write_page(
 
 fn write_sitemap(
     out_dir: &Path,
-    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+    posts: &[agontrade_frontend::pages::blog::BlogPost],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let base = site_url();
     let slugs = [
@@ -1674,7 +1674,7 @@ fn write_robots(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
 fn write_ai_discovery_files(
     out_dir: &Path,
-    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+    posts: &[agontrade_frontend::pages::blog::BlogPost],
 ) -> Result<(), Box<dyn std::error::Error>> {
     write_rss_feed(out_dir, posts)?;
     write_json_feed(out_dir, posts)?;
@@ -1684,7 +1684,7 @@ fn write_ai_discovery_files(
 
 fn write_rss_feed(
     out_dir: &Path,
-    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+    posts: &[agontrade_frontend::pages::blog::BlogPost],
 ) -> Result<(), Box<dyn std::error::Error>> {
     use std::fmt::Write;
 
@@ -1713,7 +1713,7 @@ fn write_rss_feed(
         );
         let _ = writeln!(
             &mut items,
-            "      <author>EpochalQuant Research Team</author>"
+            "      <author>AgonTrade Research Team</author>"
         );
         // Every item carried a title, a link and no date, so a reader had
         // nothing to sort on and fell back to fetch order. The dates were
@@ -1732,7 +1732,7 @@ fn write_rss_feed(
     }
 
     let rss = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n  <channel>\n    <title>EpochalQuant Research</title>\n    <link>{}</link>\n    <description>Evidence-led research on quantitative crypto trading, backtesting, market structure, and risk.</description>\n    <language>en-US</language>\n    <atom:link href=\"{}\" rel=\"self\" type=\"application/rss+xml\"/>\n{}  </channel>\n</rss>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n  <channel>\n    <title>AgonTrade Research</title>\n    <link>{}</link>\n    <description>Evidence-led research on quantitative crypto trading, backtesting, market structure, and risk.</description>\n    <language>en-US</language>\n    <atom:link href=\"{}\" rel=\"self\" type=\"application/rss+xml\"/>\n{}  </channel>\n</rss>\n",
         escape_attr(&home),
         escape_attr(&feed),
         items
@@ -1743,7 +1743,7 @@ fn write_rss_feed(
 
 fn write_json_feed(
     out_dir: &Path,
-    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+    posts: &[agontrade_frontend::pages::blog::BlogPost],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let base = site_url();
     let items: Vec<_> = posts
@@ -1758,7 +1758,7 @@ fn write_json_feed(
                 "summary": post.excerpt,
                 "content_html": post.content,
                 "language": "en-US",
-                "authors": [{ "name": "EpochalQuant Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
+                "authors": [{ "name": "AgonTrade Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
                 "tags": post.tags,
             });
             if let Some(date) = feed_date(&post.date) {
@@ -1776,12 +1776,12 @@ fn write_json_feed(
 
     let feed = json!({
         "version": "https://jsonfeed.org/version/1.1",
-        "title": "EpochalQuant Research",
+        "title": "AgonTrade Research",
         "home_page_url": absolute_url(&base, "/en-us/blog/"),
         "feed_url": absolute_url(&base, "/feed.json"),
         "description": "Evidence-led research on quantitative crypto trading, backtesting, market structure, and risk.",
         "language": "en-US",
-        "authors": [{ "name": "EpochalQuant Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
+        "authors": [{ "name": "AgonTrade Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
         "items": items,
     });
     fs::write(
@@ -1793,13 +1793,13 @@ fn write_json_feed(
 
 fn write_llms_files(
     out_dir: &Path,
-    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+    posts: &[agontrade_frontend::pages::blog::BlogPost],
 ) -> Result<(), Box<dyn std::error::Error>> {
     use std::fmt::Write;
 
     let base = site_url();
     let mut index = String::from(
-        "# EpochalQuant\n\n> Evidence-led quantitative crypto research and trading automation software. Research is educational, not financial advice; backtests are hypothetical and do not guarantee future performance.\n\n## Primary resources\n\n",
+        "# AgonTrade\n\n> Evidence-led quantitative crypto research and trading automation software. Research is educational, not financial advice; backtests are hypothetical and do not guarantee future performance.\n\n## Primary resources\n\n",
     );
     for (label, path, description) in [
         (
@@ -1847,7 +1847,7 @@ fn write_llms_files(
         let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
         let _ = writeln!(&mut index, "- [{}]({}): {}", post.title, url, post.excerpt);
     }
-    index.push_str("\n## Attribution\n\nCite articles by title and attribute them to the EpochalQuant Research Team. Use each article's canonical URL as the source.\n");
+    index.push_str("\n## Attribution\n\nCite articles by title and attribute them to the AgonTrade Research Team. Use each article's canonical URL as the source.\n");
     fs::write(out_dir.join("llms.txt"), &index)?;
 
     let mut full = index;
@@ -1919,7 +1919,7 @@ fn organization_schema(lang: Language) -> String {
                 "url": absolute_url(&base, "/"),
                 "logo": {
                     "@type": "ImageObject",
-                    "url": absolute_url(&base, "/images/EpochalQuantLogoV2(nobg).svg")
+                    "url": absolute_url(&base, "/images/AgonTradeLogoV2(nobg).svg")
                 },
                 "description": t(lang, "meta.home.description")
             },
@@ -2130,7 +2130,7 @@ fn trade_cross_schema(lang: Language, asset: &Asset, venue: &Venue, seo: &SeoCon
 /// page injects on client-side navigation only ever reaches a browser.
 fn business_schema(lang: Language) -> String {
     let seo = business_seo(lang);
-    let faqs = epochalquant_frontend::pages::business::FAQ_KEYS
+    let faqs = agontrade_frontend::pages::business::FAQ_KEYS
         .iter()
         .map(|(question, answer)| {
             faq_entry(
@@ -2206,7 +2206,7 @@ fn comparison_landing_schema(lang: Language, competitor: &Competitor, seo: &SeoC
     )
 }
 
-fn blog_post_schema(lang: Language, post: &epochalquant_frontend::pages::blog::BlogPost) -> String {
+fn blog_post_schema(lang: Language, post: &agontrade_frontend::pages::blog::BlogPost) -> String {
     let base = site_url();
     let url = absolute_url(&base, &format!("/{}/blog/{}", lang.as_path(), post.slug));
     let image = post.image_url.as_deref().unwrap_or(OG_IMAGE);
@@ -2244,7 +2244,7 @@ fn blog_post_schema(lang: Language, post: &epochalquant_frontend::pages::blog::B
                 "@id": organization_id,
                 "name": SITE_NAME,
                 "url": absolute_url(&base, "/"),
-                "logo": { "@type": "ImageObject", "url": absolute_url(&base, "/images/EpochalQuantLogoV2(nobg).svg") }
+                "logo": { "@type": "ImageObject", "url": absolute_url(&base, "/images/AgonTradeLogoV2(nobg).svg") }
             },
             {
                 "@type": "WebSite",

@@ -1,6 +1,6 @@
 //! Solana dashboard page.
 //!
-//! Surfaces the on-chain side of EpochalQuant in one screen:
+//! Surfaces the on-chain side of AgonTrade in one screen:
 //!   * Public treasury counters (settlement-asset volume, fees, profit).
 //!   * Deployment metadata (settlement asset symbol/mint, fee receiver,
 //!     Pyth feed status).

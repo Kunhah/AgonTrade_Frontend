@@ -5625,7 +5625,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-coupon-new-code",
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "EPOCHALQUANT10",
+                            placeholder: "agontrade10",
                             value: "{new_coupon_code.read()}",
                             oninput: move |evt| new_coupon_code.set(evt.value()),
                         }

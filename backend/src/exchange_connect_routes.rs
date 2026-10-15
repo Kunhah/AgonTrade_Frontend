@@ -20,7 +20,7 @@ use crate::{
 
 /// Pre-filled in the suggested label on each guide. Picked once here so the per-exchange
 /// files stay project-agnostic.
-const APP_NAME: &str = "EpochalQuant";
+const APP_NAME: &str = "AgonTrade";
 
 /// Where the Coinbase OAuth start route is mounted. Keep in sync with main.rs if it
 /// ever changes (no route mounted yet — see coinbase_oauth.rs example block).
