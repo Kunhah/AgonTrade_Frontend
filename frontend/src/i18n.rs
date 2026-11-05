@@ -49,8 +49,19 @@ impl Language {
         match self {
             Language::EnUs => "en-US",
             Language::PtBr => "pt-BR",
-            Language::Es => "es-ES",
+            // Latin American Spanish: the target is all of South America
+            // (owner, 2026-11-05), not Spain.
+            Language::Es => "es-419",
         }
+    }
+}
+
+/// Open Graph locale for a BCP 47 tag. OG wants `ll_TT`; it has no `es_419`,
+/// and Facebook's code for Latin American Spanish is `es_LA`.
+pub fn og_locale(tag: &str) -> String {
+    match tag {
+        "es-419" => "es_LA".to_string(),
+        other => other.replace('-', "_"),
     }
 }
 
@@ -61,7 +72,7 @@ pub fn language_from_path(value: &str) -> Language {
 pub fn match_supported_language(value: &str) -> Option<Language> {
     match value.to_lowercase().as_str() {
         "pt-br" | "pt" | "pt_pt" => Some(Language::PtBr),
-        "es" | "es-es" | "es_mx" => Some(Language::Es),
+        "es" | "es-es" | "es-419" | "es_mx" => Some(Language::Es),
         "en-us" | "en" | "en_gb" | "en-au" | "" => Some(Language::EnUs),
         _ => None,
     }
@@ -688,11 +699,11 @@ fn translate_en_us(key: &'static str) -> &'static str {
         "business.pricing.cap3.item4" => "Engine SLA measured from minute-bucketed heartbeats, exposed at /api/sla",
         "business.pricing.cap3.detail" => "Exports are pulled on demand rather than requested through support, so your investors, auditors, and compliance team work from the same record you do. The retention window is set in your Order Form (minimum 7 days, no upper bound) and enforced by an hourly worker that prunes order, audit, and webhook history across every org-scoped table; the active policy is readable from the org-limits API. The SLA endpoint reports 1h, 24h, 7d, 30d, and 90d availability windows plus a current-status liveness signal, so the number is something you verify rather than take on trust. Contractual caps — bot count, connected exchanges, end-user and sub-account count, retention window — are enforced in code from the same Order Form values.",
         "business.pricing.cap4.title" => "Integration & branding",
-        "business.pricing.cap4.item1" => "TypeScript, Python, and Rust SDKs with per-org API keys",
+        "business.pricing.cap4.item1" => "Per-org API keys; TypeScript, Python, and Rust SDKs are planned",
         "business.pricing.cap4.item2" => "Signed outbound webhooks · HMAC-SHA256, idempotent enqueue, backoff retries",
         "business.pricing.cap4.item3" => "Per-tenant white-label theming applied as live CSS overrides at boot",
         "business.pricing.cap4.item4" => "Self-serve workspace for keys, branding, webhooks, SSO, and desks",
-        "business.pricing.cap4.detail" => "All three SDKs (@agontrade/sdk, agontrade on PyPI, agontrade on crates.io) share one resource architecture: typed responses, automatic retry on 5xx and 429 with full-jitter backoff, a structured error hierarchy, a webhook signature verifier, and full coverage of the B2B surface — webhooks, desks, limits, branding, SAML, SLA, reports, audit, and API keys. Long-lived eq_live_* keys are issued per organization, Argon2id-hashed, prefix-indexed, revocable, and carry last-used plus usage audit. Branding (name, accent and secondary colors, logo, favicon, theme mode) is served from /api/public/branding and applied before first paint. The dashboard workspace covers all of it: issue and revoke keys, edit branding with live preview, create, test, and rotate webhooks with an inline recent-deliveries view, configure SAML, and manage desks with inline bot assignment. SaaS, Docker Compose, and Kubernetes deployment artifacts ship with the platform.",
+        "business.pricing.cap4.detail" => "Official TypeScript, Python, and Rust SDKs are planned and not yet published. They are designed around one resource architecture: typed responses, automatic retry on 5xx and 429 with full-jitter backoff, a structured error hierarchy, a webhook signature verifier, and full coverage of the B2B surface — webhooks, desks, limits, branding, SAML, SLA, reports, audit, and API keys. Long-lived eq_live_* keys are issued per organization, Argon2id-hashed, prefix-indexed, revocable, and carry last-used plus usage audit. Branding (name, accent and secondary colors, logo, favicon, theme mode) is served from /api/public/branding and applied before first paint. The dashboard workspace covers all of it: issue and revoke keys, edit branding with live preview, create, test, and rotate webhooks with an inline recent-deliveries view, configure SAML, and manage desks with inline bot assignment. SaaS, Docker Compose, and Kubernetes deployment artifacts ship with the platform.",
         // Pricing — what varies per engagement. Kept deliberately short: anything
         // that ships as standard belongs in the capability blocks above, not here.
         "business.pricing.tailored.label" => "Scoped per engagement",

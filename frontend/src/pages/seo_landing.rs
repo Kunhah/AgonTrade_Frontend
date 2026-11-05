@@ -1745,7 +1745,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
 
         h2 { class: "eq-seo-h2", "What we compare on" }
         p { class: "eq-seo-p",
-            "Every comparison here leads with what the other platform does better, because most of them do something better. The axis we consistently differ on is validation: whether the platform will run your strategy against data its optimizer never saw, correct for how many configurations you searched, and then tell you the answer is no. That is the test we made free on every plan, and it is the one that stopped us from shipping a catalog of profitable-looking presets."
+            "Every comparison here leads with what the other platform does better, because most of them do something better. The axis we consistently differ on is validation: whether the platform will run your strategy against data its optimizer never saw, correct for how many configurations you searched, and then tell you the answer is no. That is the test we made free on every plan, and it is the gate every trading preset has to pass before it can run with real money."
         }
 
         div { class: "eq-seo-cta",

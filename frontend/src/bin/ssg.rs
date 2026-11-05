@@ -1205,7 +1205,7 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
     let _ = writeln!(
         &mut doc,
         "    <meta property=\"og:locale\" content=\"{}\">",
-        seo.locale.replace('-', "_")
+        agontrade_frontend::i18n::og_locale(&seo.locale)
     );
     let _ = writeln!(
         &mut doc,
@@ -1557,8 +1557,8 @@ fn write_sitemap(
         "tools/portfolio-backtest",
         "tools/chart-reader",
         "affiliate",
-        "business",
-        "business/request",
+        // "business", "business/request": planned product, `noindex` until launch
+        // (see `unlaunched_segments` in `seo.rs`).
         // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
         // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
         // "pricing",
@@ -1570,7 +1570,7 @@ fn write_sitemap(
         "beginner-guide",
         "backtest",
         "trading-presets",
-        "copy-trading",
+        // "copy-trading": not live yet, `noindex` until launch (see `seo.rs`).
         "download",
     ];
 

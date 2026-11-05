@@ -43,7 +43,7 @@ fn apply_seo_web(content: &SeoContent) {
     set_property_meta(&document, "og:description", &content.description);
     set_property_meta(&document, "og:site_name", "AgonTrade");
     set_property_meta(&document, "og:type", "website");
-    set_property_meta(&document, "og:locale", &content.locale.replace('-', "_"));
+    set_property_meta(&document, "og:locale", &crate::i18n::og_locale(&content.locale));
     set_named_meta(&document, "twitter:card", "summary_large_image");
     set_named_meta(&document, "twitter:title", &content.title);
     set_named_meta(&document, "twitter:description", &content.description);
@@ -152,6 +152,11 @@ pub fn robots_for_path(path: &str) -> &'static str {
         "affiliate/earnings",
         "reseller/earnings",
     ];
+    // Products that are planned but not live (owner, 2026-11-05: no Copy Trading
+    // yet; the Business tier is planned). Their pages stay reachable from the
+    // navigation but are kept out of search until launch, and `ssg.rs` leaves
+    // them out of the sitemap. Remove a segment here when its product launches.
+    let unlaunched_segments = ["copy-trading", "business"];
     let clean = path.trim_matches('/');
     let public_path = clean
         .split_once('/')
@@ -160,6 +165,7 @@ pub fn robots_for_path(path: &str) -> &'static str {
         .unwrap_or(clean);
     if private_segments
         .iter()
+        .chain(unlaunched_segments.iter())
         .any(|segment| public_path == *segment || public_path.starts_with(&format!("{segment}/")))
     {
         "noindex, follow"
@@ -843,6 +849,20 @@ mod tests {
         ] {
             assert_eq!(robots_for_path(path), "noindex, follow", "{path}");
         }
+    }
+
+    #[test]
+    fn unlaunched_product_pages_are_noindex() {
+        for path in [
+            "/en-us/copy-trading/",
+            "/pt-br/copy-trading/",
+            "/es/business/",
+            "/en-us/business/request/",
+        ] {
+            assert_eq!(robots_for_path(path), "noindex, follow", "{path}");
+        }
+        // A prefix match must not catch unrelated pages.
+        assert!(robots_for_path("/en-us/trading-presets/").starts_with("index, follow"));
     }
 
     #[test]
