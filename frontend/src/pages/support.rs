@@ -6,7 +6,8 @@ use crate::components::business_contact::BusinessContactLink;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, support_seo};
 
-const SUPPORT_EMAIL: &str = "support@agontrade.com";
+// Same team address as the home page and legal pages. agontrade.com is not our domain.
+const SUPPORT_EMAIL: &str = "contato@agontrade.io";
 
 struct SupportFaq {
     question: &'static str,

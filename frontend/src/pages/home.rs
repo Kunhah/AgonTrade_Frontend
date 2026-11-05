@@ -2044,10 +2044,10 @@ pub fn HomePage(lang: Language) -> Element {
 
             // Contact the team.
             //
-            // The email is the real team address. The Telegram handle and the
-            // Discord invite are still PLACEHOLDERS (made-up) until those team
-            // channels exist; replace them before launch. These replaced the
-            // founder's personal WhatsApp, Telegram and Discord.
+            // The email is the real team address. Telegram and Discord links were
+            // removed on 2026-11-05: the Telegram handle used before was not owned by
+            // the team and the Discord invite was a placeholder. Add them back here
+            // only once the official team channels exist.
             section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--quiet",
                 div { class: "eq-atmos eq-atmos--d", aria_hidden: "true" }
                 div { class: "container",
@@ -2065,24 +2065,6 @@ pub fn HomePage(lang: Language) -> Element {
                                 Icon { name: "mail" }
                                 span { class: "founder-contact__label", { t(language, "home.contact.email") } }
                                 span { class: "founder-contact__value", "contato@agontrade.io" }
-                            }
-                            a {
-                                class: "founder-contact__link",
-                                href: "https://t.me/AgonTradeSupport",
-                                target: "_blank",
-                                rel: "noopener noreferrer",
-                                Icon { name: "send" }
-                                span { class: "founder-contact__label", "Telegram" }
-                                span { class: "founder-contact__value", "@AgonTradeSupport" }
-                            }
-                            a {
-                                class: "founder-contact__link",
-                                href: "https://discord.gg/agontrade-example",
-                                target: "_blank",
-                                rel: "noopener noreferrer",
-                                Icon { name: "message" }
-                                span { class: "founder-contact__label", "Discord" }
-                                span { class: "founder-contact__value", "discord.gg/agontrade-example" }
                             }
                         }
                     }
