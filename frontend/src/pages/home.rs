@@ -1209,313 +1209,199 @@ pub fn HomePage(lang: Language) -> Element {
         });
     }
 
+    // Hero support data. The venue strip and the status float read the same
+    // delayed snapshot as the terminal panel below; until it lands they fall
+    // back to the exchanges the custody section already names.
+    let mut active_cap = use_signal(|| 0usize);
+    let (venue_names, venue_status): (Vec<String>, Option<String>) = match &*preview.read() {
+        crate::components::terminal::preview::PreviewState::Ready(p) if !p.venues.is_empty() => {
+            let mut v = p.venues.clone();
+            v.sort_by(|a, b| (b.perps_listed + b.spots_listed).cmp(&(a.perps_listed + a.spots_listed)));
+            let status = t(language, "home.arbp.venues")
+                .replace("{n}", &p.venue_count.to_string())
+                .replace("{ok}", &p.venues_ok.to_string());
+            (v.into_iter().take(8).map(|x| prettify_broker_label(&x.venue)).collect(), Some(status))
+        }
+        _ => (SAFETY_VENUES.iter().take(8).map(|(_, n)| n.to_string()).collect(), None),
+    };
+    let hero_title = match venue_count {
+        Some(n) => t(language, "home.arbp.title").replace("{n}", &n.to_string()),
+        None => t(language, "home.arbp.title_fallback").to_string(),
+    };
+    let cap_count = platform_selling_points.len();
+    let current_cap = (*active_cap.read()).min(cap_count.saturating_sub(1));
+    let pair_cloud: Vec<String> = {
+        let movers = market_movers.read();
+        if movers.len() >= 6 {
+            movers.iter().take(15).map(|m| m.symbol.clone()).collect()
+        } else {
+            HOME_DEFAULT_BOT_SYMBOLS
+                .iter()
+                .map(|s| format!("{}/USDT", s.trim_end_matches("USDT")))
+                .collect()
+        }
+    };
+
     rsx! {
         // The `main` landmark is owned by AppShell (app.rs), which renders it once
         // around the router Outlet and uses it as the skip-link target. A second
         // `main` here would nest the element (invalid HTML) and give the document
-        // two `main` landmarks. This keeps the layout, drops the duplicate role.
+        // two `main` landmarks.
         div {
-            class: "home-page",
+            class: "ag-home",
 
-            // OPENING — the live chart.
+            // HERO: the offer, the action, and the object.
             //
-            // The page opens on the instrument: a paper bot on live exchange
-            // prices, framed as the equipment it is, with the validation
-            // pipeline as its fallback when no bot is streaming. It keeps the
-            // honesty fixes: no indicator "strength" cards, no P&L without
-            // buy-and-hold beside it.
-            section { class: "eq-live-hero reveal-on-scroll", id: "bots",
-                div { class: "eq-atmos eq-atmos--a", aria_hidden: "true" }
-                div { class: "container eq-live-hero__inner",
-                    div { class: "eq-live-hero__copy reveal-item",
-                        h1 { class: "hero-title",
-                            { t(language, "home.live_hero.title") }
-                        }
-                        p { class: "hero-description",
-                            { t(language, "home.live_hero.subtitle") }
-                        }
-                        div { class: "d-flex flex-wrap gap-3 mb-2 hero-actions",
-                            a { class: "btn btn-primary-custom mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
-                            a { class: "btn btn-outline-custom mb-2", href: "#pipeline", { t(language, "home.cta.learn") } }
-                        }
-                    }
-                    div { class: "eq-live-hero__stage reveal-item",
-                        div { class: "hero-terminal",
-                          div { class: "hero-terminal__chrome",
-                              span { class: "hero-terminal__dots",
-                                  span {} span {} span {}
-                              }
-                              span { class: "hero-terminal__name", { t(language, "home.hero.terminal") } }
-                              span { class: "hero-terminal__spacer" }
-                              span { class: "hero-terminal__mode",
-                                  span { class: "hero-terminal__led" }
-                                  { t(language, "home.hero.terminal_mode") }
-                              }
-                          }
-                          div { class: "hero-signal-card",
-                              div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
-                                  div { class: "hero-signal-copy",
-                                      p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", { t(language, "home.hero.live_desk") } }
-                                      h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;", "{live_pair_display.read()}" }
-                                      p { style: "margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;",
-                                          if let Some(bot) = landing_bot.read().clone() {
-                                              {format!("{} • {} • {}", bot.bot_name, bot.broker_label, bot.mode_label)}
-                                          } else {
-                                              { t(language, "home.hero.waiting_stream") }
-                                          }
-                                      }
-                                  }
-                                  div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
-                                      span { class: "hero-signal-change", style: "color: var(--accent-brand); font-size: 0.78rem; font-weight: 700; background: rgba(0, 178, 252, 0.056); border: 1px solid rgba(0, 178, 252, 0.154); padding: 0.32rem 0.62rem; border-radius: 999px;",
-                                          Icon { name: "wave" }
-                                          " "
-                                          {change_label.read().clone()}
-                                      }
-                                  }
-                              }
-                              div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
-                                  // Price, range and volume: what the chart shows. The
-                                  // RSI "buy/sell strength" cards that stood here were an
-                                  // indicator signal, the kind our research rejected.
-                                  { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.feed")) }
-                                  { hero_stat_card(t(language, "home.hero.stat.range"), range_detail, t(language, "home.hero.stat.window")) }
-                                  { hero_stat_card(t(language, "home.hero.stat.volume"), volume_detail, t(language, "home.hero.stat.last_candle")) }
-                              }
-                              div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; height: 420px; contain: layout paint;",
-                                  // Only mount the live chart once the landing bot has resolved into a
-                                  // real data source. Mounting against `DataSource::Mock` (the old
-                                  // `unwrap_or_default()`) rendered a throwaway mock chart first and then
-                                  // re-mounted with the real source once `landing_bot` loaded async — the
-                                  // visible "loads twice" flash. A skeleton keeps the slot stable until the
-                                  // real source exists, so the chart loads exactly once.
-                                  if let Some(source) = hero_chart_source.clone() {
-                                      LiveCandleGraph {
-                                          source,
-                                          height: 292,
-                                          on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
-                                              if let Some(symbol) = snapshot.symbol.clone() {
-                                                  live_pair_display.set(format_market_symbol(&symbol));
-                                              }
-                                              if let Some(change) = snapshot.change_24h {
-                                                  change_label.set(format!("{change:+.2}% 24h"));
-                                              } else if let Some(bot) = landing_bot.read().clone() {
-                                                  change_label.set(bot.status_label.clone());
-                                              }
-                                              let current_snapshot = bot_snapshot.read().clone();
-                                              bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
-                                          },
-                                          on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
-                                              chart_stats.set(stats);
-                                          },
-                                      }
-                                  } else {
-                                      // Not a spinner. Whenever no bot is streaming — backend
-                                      // down, no active bots, first paint — the hero used to
-                                      // sit on an empty "Loading…"/"Waiting" state, which is
-                                      // the worst possible first impression. The pipeline
-                                      // diagram needs no data, so the slot is always full and
-                                      // always on-message; the live chart takes over the
-                                      // moment a real source resolves.
-                                      div { class: "hero-signal-chart__engine",
-                                          ValidationEngine { lang: language, compact: true }
-                                          span { class: "hero-signal-chart__engine-note",
-                                              { t(language, "home.engine.caption") }
-                                          }
-                                      }
-                                  }
-                              }
-                              div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
-                                  if let Some(bot) = landing_bot.read().clone() {
-                                      { hero_fact_block(HeroFact {
-                                          title: t(language, "home.hero.fact.bot"),
-                                          detail: bot.bot_name,
-                                      }) }
-                                      // Trade count only: a P&L figure without the same
-                                      // period's buy-and-hold beside it is not shown.
-                                      { hero_fact_block(HeroFact {
-                                          title: t(language, "home.hero.fact.trades"),
-                                          detail: bot.total_trades.to_string(),
-                                      }) }
-                                      { hero_fact_block(HeroFact {
-                                          title: t(language, "home.hero.fact.last_trade"),
-                                          detail: last_trade_detail,
-                                      }) }
-                                  } else {
-                                      { hero_fact_block(HeroFact {
-                                          title: t(language, "home.hero.fact.source"),
-                                          detail: t(language, "home.hero.fact.source_detail").to_string(),
-                                      }) }
-                                      { hero_fact_block(HeroFact {
-                                          title: t(language, "home.hero.fact.status"),
-                                          detail: t(language, "home.hero.fact.status_detail").to_string(),
-                                      }) }
-                                  }
-                              }
-                          }
-                        }
-
-                    }
+            // The headline is the arbitrage screen's own claim, with the live
+            // venue count. The 3D object (static/eq-hero3d.js) is the Agon coin
+            // inside a ribbon that carries packets between venues; the floats
+            // over it are facts, not slogans.
+            section { class: "ag-hero", "data-eq-hero3d-host": "1",
+                div { class: "ag-hero__field", aria_hidden: "true" }
+                div { class: "ag-hero__rails", aria_hidden: "true",
+                    span { class: "ag-hero__node ag-hero__node--a" }
+                    span { class: "ag-hero__node ag-hero__node--b" }
                 }
-            }
-
-            // THE ARBITRAGE TERMINAL — directly under the opening chart.
-            //
-            // The real screen, delayed: a slice of the funding matrix and the
-            // best net row per kind, served by `/api/public/terminal-preview`.
-            // Nothing in this panel is illustrative.
-            section { class: "eq-arb-hero", id: "terminal",
-                div { class: "eq-atmos eq-atmos--b", aria_hidden: "true" }
-                div { class: "container eq-arb-hero__inner",
-                    div { class: "eq-arb-hero__copy",
-                        h2 { class: "eq-arb-hero__title",
-                            match venue_count {
-                                Some(n) => t(language, "home.arbp.title").replace("{n}", &n.to_string()),
-                                None => t(language, "home.arbp.title_fallback").to_string(),
+                div { class: "ag-wrap ag-hero__grid",
+                    div { class: "ag-hero__copy",
+                        h1 { class: "ag-hero__title", "{hero_title}" }
+                        p { class: "ag-hero__sub", { t(language, "home.v2.hero.sub") } }
+                        div { class: "ag-hero__actions",
+                            a { class: "ag-btn ag-btn--primary", href: "{terminal_href}",
+                                { t(language, "home.arbp.cta") }
+                                Icon { name: "arrow-right", size: 16 }
                             }
+                            a { class: "ag-btn ag-btn--ghost", href: "#terminal", { t(language, "home.v2.hero.cta2") } }
                         }
-                        p { class: "eq-arb-hero__lede", { t(language, "home.arbp.lede") } }
-                        div { class: "eq-arb-hero__actions",
-                            a { class: "btn btn-primary-custom", href: "{terminal_href}", { t(language, "home.arbp.cta") } }
-                            a { class: "btn btn-outline-custom", href: "/{lang_path}/arbitrage-terminal/", { t(language, "home.arbp.cta_learn") } }
-                        }
-                        ul { class: "eq-arb-hero__facts",
-                            li { { t(language, "home.arbp.fact.net") } }
-                            li { { t(language, "home.arbp.fact.keys") } }
-                            li { { t(language, "home.arbp.fact.p2p") } }
-                            li { { t(language, "home.arbp.fact.free") } }
-                        }
+                        p { class: "ag-hero__note", { t(language, "home.cta.free_note") } }
                     }
-                    div { class: "eq-arb-hero__stage",
-                        crate::components::terminal::preview::ArbPreview { lang: language, state: preview, cta_href: terminal_href.clone() }
-                    }
-                }
-            }
-
-            // EXCHANGES — the orbit, then the roster.
-            //
-            // The 3D orbit is the section's picture and fills the whole band;
-            // the copy sits over its left edge on a scrim, with a legend that
-            // names what each ring is. The table under it is the venue list the
-            // screens actually run on, from the same snapshot as the arbitrage
-            // panel, with the taker fees every net figure above already subtracts.
-            section { class: "eq-venues reveal-on-scroll", id: "venues",
-                div { class: "eq-atmos eq-atmos--c", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "eq-venues__inner",
-                        div { class: "eq-venues__copy reveal-item",
-                            p { class: "eq-kicker eq-venues__kicker", { t(language, "home.venues.eyebrow") } }
-                            h2 { class: "eq-venues__title", { t(language, "home.roster.title") } }
-                            p { class: "eq-venues__lede", { t(language, "home.roster.subtitle") } }
-                            ul { class: "eq-venues__legend",
-                                li { class: "eq-venues__key eq-venues__key--core", { t(language, "home.venues.legend.core") } }
-                                li { class: "eq-venues__key eq-venues__key--venues", { t(language, "home.venues.legend.venues") } }
-                                li { class: "eq-venues__key eq-venues__key--pairs", { t(language, "home.venues.legend.pairs") } }
-                            }
-                            p { class: "eq-venues__note", { t(language, "home.venues.note") } }
+                    div { class: "ag-hero__stage",
+                        div { class: "ag-hero3d", "data-eq-hero3d": "1", aria_hidden: "true",
+                            div { class: "ag-hero3d__still" }
                         }
-                        // `eq-fx.js` builds the 3D orbit of exchanges and pairs
-                        // into this mount. Decorative and aria-hidden; the legend
-                        // and the table below carry the same information in text.
-                        div { class: "eq-venues__stage",
-                            div { class: "eq-scene-mount", aria_hidden: "true", "data-eq-scene": "orbit" }
-                        }
-                    }
-                    crate::components::terminal::preview::VenueBoard { lang: language, state: preview }
-                }
-            }
-
-            // The Validation Engine — the page's signature idea: the funnel,
-            // the five stages, and the written verdict, in one section.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--engine", id: "pipeline",
-                div { class: "eq-atmos eq-atmos--e", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.engine.title") } }
-                        p { class: "eq-lede", { t(language, "home.engine.subtitle") } }
-                    }
-                    div { class: "engine-stage reveal-item",
-                        ValidationEngine { lang: language }
-                        p { class: "engine-stage__caption",
-                            Icon { name: "info" }
-                            { t(language, "home.engine.caption") }
-                        }
-                    }
-                    // The five stages, in order. This used to be a second section
-                    // that re-explained the four gates above it; now the track is
-                    // the one explanation, and each stage's checklist opens on
-                    // demand instead of sitting expanded twice.
-                    ol { class: "pipeline-track",
-                        for (position, (stage, name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
-                            li { class: "pipeline-card reveal-item",
-                                style: "--pipeline-delay: {position as f32 * 0.08}s;",
-                                div { class: "pipeline-card__head",
-                                    span { class: "pipeline-card__step", "{position + 1:02}" }
-                                    div { class: "pipeline-card__heading",
-                                        h3 { class: "pipeline-card__title", { t(language, name_key) } }
-                                        span { class: "pipeline-card__meta", { t(language, meta_key) } }
-                                    }
-                                }
-                                div { class: "pipeline-card__viz",
-                                    StageViz { stage }
-                                }
-                                p { class: "pipeline-card__body", { t(language, body_key) } }
-                                details { class: "pipeline-card__more",
-                                    summary { { t(language, "home.pipeline.checks") } }
-                                    ul { class: "pipeline-card__points",
-                                        for point_key in points {
-                                            li { { t(language, point_key) } }
-                                        }
-                                    }
+                        div { class: "ag-float ag-float--a",
+                            span { class: "ag-led" }
+                            span {
+                                match venue_status.clone() {
+                                    Some(s) => rsx! { "{s}" },
+                                    None => rsx! { { t(language, "home.v2.float.delayed") } },
                                 }
                             }
                         }
-                    }
-                    p { class: "eq-figure-note",
-                        Icon { name: "info" }
-                        { t(language, "home.pipeline.caption") }
-                    }
-                    // The verdict is the output of the whole pipeline, so it gets a
-                    // panel of its own with the three real outcomes shown as chips.
-                    div { class: "engine-verdict reveal-item",
-                        div { class: "engine-verdict__copy",
-                            h3 { class: "eq-display eq-display--md", { t(language, "home.engine.verdict.title") } }
-                            p { class: "engine-verdict__body", { t(language, "home.engine.verdict.body") } }
+                        div { class: "ag-float ag-float--b",
+                            span { class: "ag-float__icon", Icon { name: "lock", size: 15 } }
+                            span { { t(language, "home.v2.float.keys") } }
                         }
-                        div { class: "engine-verdict__chips",
-                            span { class: "engine-chip engine-chip--approved",
-                                span { class: "engine-chip__led" }
-                                { t(language, "home.engine.verdict.approved") }
-                            }
-                            span { class: "engine-chip engine-chip--rejected",
-                                span { class: "engine-chip__led" }
-                                { t(language, "home.engine.verdict.rejected") }
-                            }
-                            span { class: "engine-chip engine-chip--insufficient",
-                                span { class: "engine-chip__led" }
-                                { t(language, "home.engine.verdict.insufficient") }
-                            }
+                        div { class: "ag-float ag-float--c",
+                            span { class: "ag-float__icon", Icon { name: "percent", size: 15 } }
+                            span { { t(language, "home.v2.float.net") } }
+                        }
+                    }
+                }
+                div { class: "ag-wrap ag-hero__strip",
+                    p { class: "ag-hero__strip-label", { t(language, "home.v2.strip.label") } }
+                    ul { class: "ag-hero__venues",
+                        for name in venue_names.iter() {
+                            li { "{name}" }
                         }
                     }
                 }
             }
 
-            // THE LEDGER — what our own research found, failures included.
+            // THE PRODUCT SHOT: the real Arbitrage Terminal, delayed.
             //
-            // The engine section argues that most ideas should die; this is the
-            // receipt. A table, not big-number tiles: each row carries the test,
-            // the result, the sample and where it stops working, so no figure
-            // appears without its conditions. Results are in proof gold; the one
-            // finding still awaiting re-audit is in caution orange. Every number
-            // comes from the research record and must not be rounded or improved.
-            section { class: "eq-section reveal-on-scroll eq-ledger", id: "ledger",
-                div { class: "eq-atmos eq-atmos--d", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "eq-ledger__head reveal-item",
-                        h2 { class: "eq-ledger__title", { t(language, "home.ledger.title") } }
-                        p { class: "eq-ledger__lede", { t(language, "home.ledger.subtitle") } }
+            // Served by `/api/public/terminal-preview`; nothing in this panel is
+            // illustrative. It sits in a window frame that settles flat as it
+            // scrolls into view (CSS scroll timeline, flat where unsupported).
+            section { class: "ag-shot", id: "terminal",
+                div { class: "ag-wrap",
+                    div { class: "ag-shot__frame",
+                        div { class: "ag-shot__bar",
+                            span { class: "ag-shot__name",
+                                img { src: "/images/AgonTradeLogoV3(nobg).svg", alt: "", width: "16", height: "16" }
+                                { t(language, "home.v2.shot.name") }
+                            }
+                            span { class: "ag-shot__tabs", aria_hidden: "true",
+                                span { class: "is-on", { t(language, "home.arbp.funding") } }
+                                span { { t(language, "home.arbp.best") } }
+                            }
+                            span { class: "ag-shot__mode",
+                                span { class: "ag-led" }
+                                { t(language, "home.v2.shot.mode") }
+                            }
+                        }
+                        div { class: "ag-shot__body",
+                            crate::components::terminal::preview::ArbPreview { lang: language, state: preview, cta_href: terminal_href.clone() }
+                        }
                     }
-                    div { class: "eq-ledger__wrap reveal-item",
-                        table { class: "eq-ledger__t",
+                    ul { class: "ag-facts",
+                        for (icon, key) in [
+                            ("percent", "home.arbp.fact.net"),
+                            ("key", "home.arbp.fact.keys"),
+                            ("repeat", "home.arbp.fact.p2p"),
+                            ("unlock", "home.arbp.fact.free"),
+                        ] {
+                            li { class: "ag-facts__item",
+                                span { class: "ag-facts__icon", Icon { name: icon, size: 18 } }
+                                p { { t(language, key) } }
+                            }
+                        }
+                    }
+                    div { class: "ag-shot__actions",
+                        a { class: "ag-btn ag-btn--primary", href: "{terminal_href}",
+                            { t(language, "home.arbp.cta") }
+                            Icon { name: "arrow-right", size: 16 }
+                        }
+                        a { class: "ag-btn ag-btn--ghost", href: "/{lang_path}/arbitrage-terminal/", { t(language, "home.arbp.cta_learn") } }
+                    }
+                }
+            }
+
+            // THE LEDGER: what our own research found, failures included.
+            //
+            // Four figures, each drawn as its own sample (400 signals with none
+            // lit, 28 of 35 coins lit), then the full table with the conditions
+            // every figure stops holding under. Numbers come verbatim from the
+            // research record: never round or improve them.
+            section { class: "ag-section ag-proof", id: "ledger",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--split",
+                        h2 { class: "ag-h2", { t(language, "home.ledger.title") } }
+                        p { class: "ag-lede", { t(language, "home.ledger.subtitle") } }
+                    }
+                    div { class: "ag-figs",
+                        div { class: "ag-fig",
+                            div { class: "ag-fig__viz ag-fig__viz--rounds", aria_hidden: "true",
+                                for _ in 0..5 { span {} }
+                            }
+                            p { class: "ag-fig__value", { t(language, "home.v2.fig.backtests.value") } }
+                            p { class: "ag-fig__label", { t(language, "home.v2.fig.backtests.label") } }
+                        }
+                        div { class: "ag-fig",
+                            div { class: "ag-fig__viz ag-fig__viz--dots", aria_hidden: "true" }
+                            p { class: "ag-fig__value", { t(language, "home.v2.fig.signals.value") } }
+                            p { class: "ag-fig__label", { t(language, "home.v2.fig.signals.label") } }
+                        }
+                        div { class: "ag-fig",
+                            div { class: "ag-fig__viz ag-fig__viz--bars", aria_hidden: "true",
+                                span { class: "ag-fig__bar ag-fig__bar--before", style: "--w: 74%;", b { "74%" } }
+                                span { class: "ag-fig__bar ag-fig__bar--after", style: "--w: 46%;", b { "46%" } }
+                            }
+                            p { class: "ag-fig__value", { t(language, "home.v2.fig.shield.value") } }
+                            p { class: "ag-fig__label", { t(language, "home.v2.fig.shield.label") } }
+                        }
+                        div { class: "ag-fig",
+                            div { class: "ag-fig__viz ag-fig__viz--coins", aria_hidden: "true",
+                                for i in 0..35 {
+                                    span { class: if i < 28 { "is-on" } else { "" } }
+                                }
+                            }
+                            p { class: "ag-fig__value", { t(language, "home.v2.fig.revert.value") } }
+                            p { class: "ag-fig__label", { t(language, "home.v2.fig.revert.label") } }
+                        }
+                    }
+                    div { class: "ag-ledger",
+                        table { class: "ag-ledger__t",
                             caption { class: "sr-only", { t(language, "home.ledger.title") } }
                             thead { tr {
                                 th { scope: "col", { t(language, "home.ledger.col.test") } }
@@ -1526,118 +1412,56 @@ pub fn HomePage(lang: Language) -> Element {
                             tbody {
                                 for (row, pending) in [("r1", false), ("r2", false), ("r3", false), ("r4", false), ("r5", true)] {
                                     tr {
-                                        th { scope: "row", { t(language, ledger_key(row, "test")) } }
-                                        td { class: if pending { "eq-ledger__result eq-ledger__result--pending" } else { "eq-ledger__result" }, { t(language, ledger_key(row, "result")) } }
-                                        td { class: "eq-ledger__sample", { t(language, ledger_key(row, "sample")) } }
-                                        td { { t(language, ledger_key(row, "fails")) } }
+                                        th { scope: "row", "data-label": t(language, "home.ledger.col.test"), { t(language, ledger_key(row, "test")) } }
+                                        td { class: if pending { "ag-ledger__result is-pending" } else { "ag-ledger__result" }, "data-label": t(language, "home.ledger.col.result"), { t(language, ledger_key(row, "result")) } }
+                                        td { class: "ag-ledger__sample", "data-label": t(language, "home.ledger.col.sample"), { t(language, ledger_key(row, "sample")) } }
+                                        td { "data-label": t(language, "home.ledger.col.fails"), { t(language, ledger_key(row, "fails")) } }
                                     }
                                 }
                             }
                         }
                     }
-                    div { class: "eq-ledger__foot reveal-item",
-                        p { { t(language, "home.ledger.caption") } }
-                        a { class: "btn btn-outline-custom", href: "{register_href}", { t(language, "home.ledger.cta") } }
+                    div { class: "ag-ledger__foot",
+                        p { class: "ag-note", Icon { name: "info", size: 14 } { t(language, "home.ledger.caption") } }
+                        a { class: "ag-btn ag-btn--ghost", href: "{register_href}", { t(language, "home.ledger.cta") } }
                     }
                 }
             }
 
-            // The product itself. Everything above is an argument about method;
-            // this is the surface that method is carried out on, so it gets the
-            // full container width rather than being squeezed beside the copy.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "research",
-                div { class: "eq-atmos eq-atmos--b", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "research-head",
-                        div { class: "research-head__copy reveal-item",
-                            h2 { class: "eq-display eq-display--xl", { t(language, "home.research.title") } }
-                            p { class: "eq-lede eq-lede--left", { t(language, "home.research.subtitle") } }
-                        }
-                        ul { class: "research-checklist reveal-item",
-                            for point_key in [
-                                "home.research.p1",
-                                "home.research.p2",
-                                "home.research.p3",
-                                "home.research.p4",
-                                "home.research.p5",
-                                "home.research.p6",
-                            ] {
-                                li {
-                                    Icon { name: "check" }
-                                    { t(language, point_key) }
-                                }
-                            }
-                        }
+            // WHAT'S INSIDE: what ships today, one capability at a time.
+            //
+            // Every body stays in the document (crawlers and find-in-page read
+            // it); only the open item shows. The panel on the right changes with
+            // the open item.
+            section { class: "ag-section ag-inside", id: "features",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--split",
+                        h2 { class: "ag-h2", { t(language, "home.cap.section_title") } }
+                        p { class: "ag-lede", { t(language, "home.cap.section_subtitle") } }
                     }
-                    div { class: "research-console-slot reveal-item",
-                        ResearchConsole { lang: language }
-                    }
-                    p { class: "eq-figure-note",
-                        Icon { name: "info" }
-                        { t(language, "home.research.caption") }
-                    }
-                }
-            }
-
-            // Market pulse /// TODO: Re implement fetching from other places, and add to the copywriting that this is just a small part that the user can trade on
-            section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--tape",
-                div { class: "eq-atmos eq-atmos--f", aria_hidden: "true" }
-                div { class: "container market-pulse-section",
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--lg", { t(language, "home.marketpulse.title") } }
-                        p { class: "eq-lede", { t(language, "home.marketpulse.subtitle") } }
-                    }
-                    // One console frame instead of a floating caption strip above a
-                    // bare grid — the legend bar and the tiles belong to the same
-                    // instrument, so they share an edge.
-                    div { class: "market-console reveal-item",
-                        div { class: "market-console__bar",
-                            p { class: "market-console__caption", { t(language, "home.marketpulse.caption") } }
-                            span { class: "eq-pill eq-pill--accent eq-live",
-                                { t(language, "home.marketpulse.live") }
-                            }
-                        }
-                        div { class: "market-console__body",
-                    if market_movers.read().is_empty() {
-                        div { class: "market-console__empty",
-                            p { class: "eq-kicker eq-kicker--center", { t(language, "home.marketpulse.connecting") } }
-                            p { class: "eq-lede", style: "margin-top: 0.25rem;", { t(language, "home.marketpulse.connecting_detail") } }
-                        }
-                    } else {
-                        div { class: "market-pulse-grid",
-                            for mover in market_movers.read().iter().take(HOME_MARKET_PULSE_COUNT) {
-                                {
-                                    // Only the accent hue varies per card. The surface itself stays
-                                    // neutral and is tinted from that hue in CSS — eighteen fully
-                                    // colour-washed tiles read as noise rather than as a market view.
-                                    let positive = mover.change_pct >= 0.0;
-                                    let change_color = if positive { "#3fcf9b" } else { "#ff7a7a" };
-                                    let sign = if positive { "+" } else { "" };
-                                    let change_text = format!("{sign}{:.2}%", mover.change_pct);
-                                    let direction_class = if positive {
-                                        "market-mover-card reveal-item market-mover-card--up"
-                                    } else {
-                                        "market-mover-card reveal-item market-mover-card--down"
-                                    };
-                                    let direction_icon = if positive { "chevron-up" } else { "chevron-down" };
-                                    rsx! {
-                                        div {
-                                            class: direction_class,
-                                            style: format!("--mover-accent:{change_color};"),
-                                            div { class: "market-mover-top",
-                                                p { class: "market-mover-symbol", "{mover.symbol}" }
-                                                span { class: "market-mover-window", "24h" }
-                                            }
-                                            p { class: "market-mover-change",
-                                                Icon { name: direction_icon }
-                                                " {change_text}"
-                                            }
-                                            if let Some(price) = mover.price {
-                                                {
-                                                    let price_text = format!("${:.2}", price);
-                                                    rsx! {
-                                                        p { class: "market-mover-price", "{price_text}" }
-                                                    }
+                    div { class: "ag-inside__grid",
+                        ul { class: "ag-acc",
+                            for (i, capability) in platform_selling_points.into_iter().enumerate() {
+                                li { class: if current_cap == i { "ag-acc__item is-open" } else { "ag-acc__item" },
+                                    h3 { class: "ag-acc__h",
+                                        button {
+                                            r#type: "button",
+                                            class: "ag-acc__head",
+                                            id: "ag-acc-{i}",
+                                            aria_expanded: if current_cap == i { "true" } else { "false" },
+                                            "aria-controls": "ag-acc-panel-{i}",
+                                            onclick: move |_| active_cap.set(i),
+                                            span { class: "ag-acc__icon", Icon { name: capability.icon, size: 18 } }
+                                            span { class: "ag-acc__title", "{capability.title}" }
+                                            span { class: "ag-acc__toggle", Icon { name: "plus", size: 16 } }
+                                        }
+                                    }
+                                    div { class: "ag-acc__panel", id: "ag-acc-panel-{i}", role: "region", "aria-labelledby": "ag-acc-{i}",
+                                        div { class: "ag-acc__inner",
+                                            p { class: "ag-acc__body", "{capability.body}" }
+                                            ul { class: "ag-acc__points",
+                                                for point in capability.points.iter() {
+                                                    li { Icon { name: "check", size: 14 } "{point}" }
                                                 }
                                             }
                                         }
@@ -1645,124 +1469,371 @@ pub fn HomePage(lang: Language) -> Element {
                                 }
                             }
                         }
-                    }
-                        }
-                    }
-                }
-            }
-
-            // Features
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--mesh", id: "features",
-                div { class: "eq-atmos eq-atmos--c", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.cap.section_title") } }
-                        p { class: "eq-lede", { t(language, "home.cap.section_subtitle") } }
-                    }
-                    // What ships today, as one ruled list: a name and one
-                    // sentence each. It used to be five same-size icon cards with
-                    // bullet lists, which read as a feature grid rather than as
-                    // the inventory it is.
-                    ul { class: "eq-caplist reveal-item",
-                        for capability in platform_selling_points.into_iter() {
-                            li { class: "eq-caplist__item",
-                                h3 { class: "eq-caplist__title", "{capability.title}" }
-                                p { class: "eq-caplist__body", "{capability.body}" }
+                        div { class: "ag-inside__stage",
+                            div { class: "ag-inside__screen",
+                                match current_cap {
+                                    0 => rsx! {
+                                        div { class: "ag-inside__engine", ValidationEngine { lang: language, compact: true } }
+                                        p { class: "ag-note ag-note--flush", Icon { name: "info", size: 14 } { t(language, "home.engine.caption") } }
+                                    },
+                                    1 => rsx! {
+                                        div { class: "ag-venuegrid",
+                                            for (monogram, name) in SAFETY_VENUES {
+                                                div { class: "ag-venuegrid__cell",
+                                                    span { class: "ag-venuegrid__mark", "{monogram}" }
+                                                    span { class: "ag-venuegrid__name", "{name}" }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    2 => rsx! {
+                                        ul { class: "ag-paircloud",
+                                            for (j, pair) in pair_cloud.iter().enumerate() {
+                                                li { class: if j % 4 == 0 { "is-hot" } else { "" }, "{pair}" }
+                                            }
+                                        }
+                                    },
+                                    3 => rsx! {
+                                        ol { class: "ag-stagegrid",
+                                            for (stage, name_key, _, _, _) in PIPELINE_STAGES.into_iter() {
+                                                li {
+                                                    div { class: "ag-stagegrid__viz", StageViz { stage } }
+                                                    span { { t(language, name_key) } }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    _ => rsx! {
+                                        div { class: "ag-controls",
+                                            for (icon, key) in RISK_CONTROLS {
+                                                div { class: "ag-controls__cell",
+                                                    span { class: "ag-controls__icon", Icon { name: icon, size: 18 } }
+                                                    span { { t(language, key) } }
+                                                }
+                                            }
+                                        }
+                                    },
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Live candle preview
-            // section { class: "features-section", id: "live-candles",
-            //     div { class: "container",
-            //         h2 { class: "section-title", { t(language, "home.live.title") } }
-            //         p { class: "section-subtitle", { t(language, "home.live.subtitle") } }
-            //         div { class: "glass-card feature-card", style: "padding: 1.5rem;",
-            //             CandleGraph {
-            //                 pair: "BTC/USDT".to_string(),
-            //                 timeframe: "1m".to_string(),
-            //                 data: candles.read().clone(),
-            //                 height: 320,
-            //             }
-            //             p { class: "mt-3", style: "color: rgba(255,255,255,0.6); font-size: 0.95rem;", { t(language, "home.live.caption") } }
-            //         }
-            //     }
-            // }
-
-            // Custody and risk. These are one section rather than two because they
-            // answer the same question — "what stops this from hurting me" — from
-            // opposite ends: the keys nobody can move, and the exposure something
-            // else cuts before you have to.
-            section { class: "eq-section reveal-on-scroll eq-band eq-band--vault", id: "safety",
-                div { class: "eq-atmos eq-atmos--e", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "eq-section__header reveal-item",
-                        h2 { class: "eq-display eq-display--xl", { t(language, "home.safety.title") } }
-                        p { class: "eq-lede", { t(language, "home.safety.subtitle") } }
+            // THE LIVE DESK: a paper bot on live exchange prices.
+            //
+            // This used to open the page. It keeps the honesty fixes: no
+            // indicator "strength" cards, no P&L without buy-and-hold beside
+            // it, and the validation diagram as the fallback when no bot is
+            // streaming, so the slot is never an empty spinner.
+            section { class: "ag-section ag-desk", id: "bots",
+                div { class: "ag-wrap ag-desk__grid",
+                    div { class: "ag-desk__copy",
+                        h2 { class: "ag-h2", { t(language, "home.live_hero.title") } }
+                        p { class: "ag-lede", { t(language, "home.live_hero.subtitle") } }
+                        div { class: "ag-desk__actions",
+                            a { class: "ag-btn ag-btn--primary", href: "{register_href}", { t(language, "home.cta.start") } }
+                            a { class: "ag-btn ag-btn--ghost", href: "#pipeline", { t(language, "home.cta.learn") } }
+                        }
                     }
-                    div { class: "safety-split",
+                    div { class: "ag-term",
+                        div { class: "ag-term__bar",
+                            span { class: "ag-term__name", { t(language, "home.hero.terminal") } }
+                            span { class: "ag-term__mode",
+                                span { class: "ag-led" }
+                                { t(language, "home.hero.terminal_mode") }
+                            }
+                        }
+                        div { class: "ag-term__head",
+                            div {
+                                h3 { class: "ag-term__pair", "{live_pair_display.read()}" }
+                                p { class: "ag-term__meta",
+                                    if let Some(bot) = landing_bot.read().clone() {
+                                        {format!("{} · {} · {}", bot.bot_name, bot.broker_label, bot.mode_label)}
+                                    } else {
+                                        { t(language, "home.hero.waiting_stream") }
+                                    }
+                                }
+                            }
+                            span { class: "ag-term__change",
+                                Icon { name: "wave", size: 14 }
+                                {change_label.read().clone()}
+                            }
+                        }
+                        div { class: "ag-term__stats",
+                            // Price, range and volume: what the chart shows. The
+                            // RSI "buy/sell strength" cards that stood here were an
+                            // indicator signal, the kind our research rejected.
+                            { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.feed")) }
+                            { hero_stat_card(t(language, "home.hero.stat.range"), range_detail, t(language, "home.hero.stat.window")) }
+                            { hero_stat_card(t(language, "home.hero.stat.volume"), volume_detail, t(language, "home.hero.stat.last_candle")) }
+                        }
+                        div { class: "ag-term__chart hero-signal-chart",
+                            // Mount the live chart only once the landing bot has
+                            // resolved into a real data source, so it loads once.
+                            if let Some(source) = hero_chart_source.clone() {
+                                LiveCandleGraph {
+                                    source,
+                                    height: 292,
+                                    on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
+                                        if let Some(symbol) = snapshot.symbol.clone() {
+                                            live_pair_display.set(format_market_symbol(&symbol));
+                                        }
+                                        if let Some(change) = snapshot.change_24h {
+                                            change_label.set(format!("{change:+.2}% 24h"));
+                                        } else if let Some(bot) = landing_bot.read().clone() {
+                                            change_label.set(bot.status_label.clone());
+                                        }
+                                        let current_snapshot = bot_snapshot.read().clone();
+                                        bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
+                                    },
+                                    on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
+                                        chart_stats.set(stats);
+                                    },
+                                }
+                            } else {
+                                div { class: "hero-signal-chart__engine",
+                                    ValidationEngine { lang: language, compact: true }
+                                    span { class: "hero-signal-chart__engine-note",
+                                        { t(language, "home.engine.caption") }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "ag-term__facts",
+                            if let Some(bot) = landing_bot.read().clone() {
+                                { hero_fact_block(HeroFact {
+                                    title: t(language, "home.hero.fact.bot"),
+                                    detail: bot.bot_name,
+                                }) }
+                                // Trade count only: a P&L figure without the same
+                                // period's buy-and-hold beside it is not shown.
+                                { hero_fact_block(HeroFact {
+                                    title: t(language, "home.hero.fact.trades"),
+                                    detail: bot.total_trades.to_string(),
+                                }) }
+                                { hero_fact_block(HeroFact {
+                                    title: t(language, "home.hero.fact.last_trade"),
+                                    detail: last_trade_detail,
+                                }) }
+                            } else {
+                                { hero_fact_block(HeroFact {
+                                    title: t(language, "home.hero.fact.source"),
+                                    detail: t(language, "home.hero.fact.source_detail").to_string(),
+                                }) }
+                                { hero_fact_block(HeroFact {
+                                    title: t(language, "home.hero.fact.status"),
+                                    detail: t(language, "home.hero.fact.status_detail").to_string(),
+                                }) }
+                            }
+                        }
+                    }
+                }
+            }
 
-                        // ---- Custody -------------------------------------------
-                        div { class: "eq-panel safety-panel reveal-item",
-                            h3 { class: "eq-display eq-display--md", { t(language, "home.safety.keys.title") } }
-                            p { class: "safety-panel__lede", { t(language, "home.safety.keys.body") } }
-                            div { class: "safety-keys",
-                                div { class: "safety-venues",
-                                    span { class: "safety-venues__label", { t(language, "home.safety.keys.venues") } }
+            // THE VALIDATION ENGINE: the funnel, the five stages in order, and
+            // the written verdict. The step numbers stay because the order is
+            // the point: nothing reaches live without passing the gates before.
+            section { class: "ag-section ag-engine", id: "pipeline",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--center",
+                        h2 { class: "ag-h2", { t(language, "home.engine.title") } }
+                        p { class: "ag-lede", { t(language, "home.engine.subtitle") } }
+                    }
+                    div { class: "ag-engine__stage",
+                        ValidationEngine { lang: language }
+                        p { class: "ag-note ag-note--flush", Icon { name: "info", size: 14 } { t(language, "home.engine.caption") } }
+                    }
+                    ol { class: "ag-rail",
+                        for (position, (stage, name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
+                            li { class: "ag-rail__step",
+                                div { class: "ag-rail__mark",
+                                    span { class: "ag-rail__num", "{position + 1:02}" }
+                                    span { class: "ag-rail__dot" }
+                                }
+                                div { class: "ag-rail__viz", StageViz { stage } }
+                                h3 { class: "ag-rail__title", { t(language, name_key) } }
+                                p { class: "ag-rail__meta", { t(language, meta_key) } }
+                                p { class: "ag-rail__body", { t(language, body_key) } }
+                                details { class: "ag-rail__more",
+                                    summary { { t(language, "home.pipeline.checks") } Icon { name: "chevron-down", size: 14 } }
+                                    ul {
+                                        for point_key in points {
+                                            li { { t(language, point_key) } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "ag-note", Icon { name: "info", size: 14 } { t(language, "home.pipeline.caption") } }
+                    div { class: "ag-verdict",
+                        div { class: "ag-verdict__copy",
+                            h3 { class: "ag-h3", { t(language, "home.engine.verdict.title") } }
+                            p { { t(language, "home.engine.verdict.body") } }
+                        }
+                        div { class: "ag-verdict__chips",
+                            span { class: "ag-chip ag-chip--approved",
+                                span { class: "ag-chip__led" }
+                                { t(language, "home.engine.verdict.approved") }
+                            }
+                            span { class: "ag-chip ag-chip--rejected",
+                                span { class: "ag-chip__led" }
+                                { t(language, "home.engine.verdict.rejected") }
+                            }
+                            span { class: "ag-chip ag-chip--insufficient",
+                                span { class: "ag-chip__led" }
+                                { t(language, "home.engine.verdict.insufficient") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // THE RESEARCH DESK: the surface the method is carried out on, at
+            // full container width.
+            section { class: "ag-section ag-research", id: "research",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--split",
+                        h2 { class: "ag-h2", { t(language, "home.research.title") } }
+                        p { class: "ag-lede", { t(language, "home.research.subtitle") } }
+                    }
+                    ul { class: "ag-checks",
+                        for point_key in [
+                            "home.research.p1",
+                            "home.research.p2",
+                            "home.research.p3",
+                            "home.research.p4",
+                            "home.research.p5",
+                            "home.research.p6",
+                        ] {
+                            li {
+                                span { class: "ag-checks__icon", Icon { name: "check", size: 14 } }
+                                { t(language, point_key) }
+                            }
+                        }
+                    }
+                    div { class: "ag-research__console",
+                        ResearchConsole { lang: language }
+                    }
+                    p { class: "ag-note", Icon { name: "info", size: 14 } { t(language, "home.research.caption") } }
+                }
+            }
+
+            // VENUES: the exchanges the screen reads now, from the same snapshot
+            // as the terminal above, with the fees every net figure subtracts.
+            section { class: "ag-section ag-venues", id: "venues",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--split",
+                        h2 { class: "ag-h2", { t(language, "home.roster.title") } }
+                        p { class: "ag-lede", { t(language, "home.v2.venues.sub") } }
+                    }
+                    crate::components::terminal::preview::VenueBoard { lang: language, state: preview }
+                }
+            }
+
+            // MARKET PULSE: the same feed the bots trade on.
+            section { class: "ag-section ag-section--tight ag-pulse",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--split",
+                        h2 { class: "ag-h2", { t(language, "home.marketpulse.title") } }
+                        p { class: "ag-lede", { t(language, "home.marketpulse.subtitle") } }
+                    }
+                    div { class: "ag-pulse__console",
+                        div { class: "ag-pulse__bar",
+                            p { { t(language, "home.marketpulse.caption") } }
+                            span { class: "ag-pulse__live", span { class: "ag-led" } { t(language, "home.marketpulse.live") } }
+                        }
+                        if market_movers.read().is_empty() {
+                            div { class: "ag-pulse__empty",
+                                p { class: "ag-pulse__empty-title", { t(language, "home.marketpulse.connecting") } }
+                                p { { t(language, "home.marketpulse.connecting_detail") } }
+                            }
+                        } else {
+                            div { class: "ag-pulse__grid",
+                                for mover in market_movers.read().iter().take(HOME_MARKET_PULSE_COUNT) {
+                                    {
+                                        let positive = mover.change_pct >= 0.0;
+                                        let sign = if positive { "+" } else { "" };
+                                        let change_text = format!("{sign}{:.2}%", mover.change_pct);
+                                        let cls = if positive { "ag-tick ag-tick--up" } else { "ag-tick ag-tick--down" };
+                                        let direction_icon = if positive { "chevron-up" } else { "chevron-down" };
+                                        rsx! {
+                                            div { class: cls,
+                                                p { class: "ag-tick__sym", "{mover.symbol}" }
+                                                if let Some(price) = mover.price {
+                                                    p { class: "ag-tick__price", {format!("${:.2}", price)} }
+                                                }
+                                                p { class: "ag-tick__chg", Icon { name: direction_icon, size: 12 } "{change_text}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CUSTODY AND RISK: who can move your money, and what cuts your
+            // exposure when you are not watching. One section, two panels.
+            section { class: "ag-section ag-safety", id: "safety",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--split",
+                        h2 { class: "ag-h2", { t(language, "home.safety.title") } }
+                        p { class: "ag-lede", { t(language, "home.safety.subtitle") } }
+                    }
+                    div { class: "ag-safety__grid",
+                        article { class: "ag-card ag-safety__panel",
+                            div { class: "ag-safety__top",
+                                div {
+                                    h3 { class: "ag-h3", { t(language, "home.safety.keys.title") } }
+                                    p { class: "ag-card__lede", { t(language, "home.safety.keys.body") } }
+                                }
+                                div { class: "ag-safety__crest", SecurityCrest {} }
+                            }
+                            ul { class: "ag-tiles",
+                                for fact_key in SAFETY_FACTS {
+                                    li {
+                                        span { class: "ag-tiles__icon", Icon { name: "shield-check", size: 16 } }
+                                        { t(language, fact_key) }
+                                    }
+                                }
+                            }
+                            div { class: "ag-safety__venues",
+                                span { class: "ag-safety__venues-label", { t(language, "home.safety.keys.venues") } }
+                                div { class: "ag-safety__marks",
                                     for (monogram, name) in SAFETY_VENUES {
-                                        div { class: "safety-venue",
-                                            span { class: "safety-venue__mark", "{monogram}" }
-                                            span { class: "safety-venue__name", "{name}" }
-                                        }
-                                    }
-                                }
-                                div { class: "safety-crest-slot",
-                                    SecurityCrest {}
-                                }
-                                ul { class: "safety-facts",
-                                    for fact_key in SAFETY_FACTS {
-                                        li {
-                                            Icon { name: "check" }
-                                            { t(language, fact_key) }
-                                        }
+                                        span { class: "ag-safety__mark", title: "{name}", "{name}" }
                                     }
                                 }
                             }
                         }
-
-                        // ---- Risk ----------------------------------------------
-                        div { class: "eq-panel safety-panel reveal-item",
-                            h3 { class: "eq-display eq-display--md", { t(language, "home.safety.risk.title") } }
-                            p { class: "safety-panel__lede", { t(language, "home.safety.risk.body") } }
-                            div { class: "risk-phases",
+                        article { class: "ag-card ag-safety__panel",
+                            h3 { class: "ag-h3", { t(language, "home.safety.risk.title") } }
+                            p { class: "ag-card__lede", { t(language, "home.safety.risk.body") } }
+                            div { class: "ag-phases",
                                 for (modifier, key) in [
-                                    ("risk-phase--loss", "home.safety.risk.phase_uncontrolled"),
-                                    ("risk-phase--trip", "home.safety.risk.phase_breaker"),
-                                    ("risk-phase--safe", "home.safety.risk.phase_preserved"),
+                                    ("ag-phase--loss", "home.safety.risk.phase_uncontrolled"),
+                                    ("ag-phase--trip", "home.safety.risk.phase_breaker"),
+                                    ("ag-phase--safe", "home.safety.risk.phase_preserved"),
                                 ] {
-                                    span { class: "risk-phase {modifier}",
-                                        span { class: "risk-phase__led" }
+                                    span { class: "ag-phase {modifier}",
+                                        span { class: "ag-phase__led" }
                                         { t(language, key) }
                                     }
                                 }
                             }
-                            div { class: "risk-curve-slot",
-                                RiskCurve {}
-                            }
-                            div { class: "risk-controls",
+                            div { class: "ag-safety__curve", RiskCurve {} }
+                            div { class: "ag-controls ag-controls--compact",
                                 for (icon, key) in RISK_CONTROLS {
-                                    div { class: "risk-control",
-                                        span { class: "risk-control__icon", Icon { name: icon, size: 18 } }
-                                        span { class: "risk-control__label", { t(language, key) } }
+                                    div { class: "ag-controls__cell",
+                                        span { class: "ag-controls__icon", Icon { name: icon, size: 16 } }
+                                        span { { t(language, key) } }
                                     }
                                 }
                             }
-                            p { class: "eq-figure-note eq-figure-note--flush",
-                                Icon { name: "info" }
-                                { t(language, "home.safety.risk.caption") }
-                            }
+                            p { class: "ag-note ag-note--flush", Icon { name: "info", size: 14 } { t(language, "home.safety.risk.caption") } }
                         }
                     }
                 }
@@ -2024,119 +2095,105 @@ pub fn HomePage(lang: Language) -> Element {
                 // }
             // }
 
-            // CTA
-            section { class: "eq-section cta-section reveal-on-scroll eq-band eq-band--glow",
-                div { class: "eq-atmos eq-atmos--g", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "eq-cta reveal-item",
-                        h2 { class: "eq-display eq-display--xl", style: "margin-bottom: 1rem;", { t(language, "home.cta.title") } }
-                        p { class: "eq-lede", style: "margin: 0 auto 2rem;", { t(language, "home.cta.subtitle") } }
-                        div { class: "d-flex justify-content-center flex-wrap cta-actions",
-                            a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: "{terminal_href}", { t(language, "home.arbp.cta") } }
-                            a { class: "btn btn-outline-custom btn-lg mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
+            // THE CLOSE: one action, on a horizon of light, then a person to
+            // write to. The email is the real team address. Telegram and Discord
+            // links were removed on 2026-11-05: the Telegram handle used before
+            // was not owned by the team and the Discord invite was a placeholder.
+            // Add them back here only once the official team channels exist.
+            section { class: "ag-final",
+                div { class: "ag-wrap",
+                    div { class: "ag-final__panel",
+                        div { class: "ag-final__horizon", aria_hidden: "true" }
+                        img { class: "ag-final__mark", src: "/images/AgonTradeLogoV3(nobg).svg", alt: "", width: "44", height: "44" }
+                        h2 { class: "ag-final__title", { t(language, "home.cta.title") } }
+                        p { class: "ag-final__sub", { t(language, "home.cta.subtitle") } }
+                        div { class: "ag-final__actions",
+                            a { class: "ag-btn ag-btn--primary ag-btn--lg", href: "{terminal_href}",
+                                { t(language, "home.arbp.cta") }
+                                Icon { name: "arrow-right", size: 16 }
+                            }
+                            a { class: "ag-btn ag-btn--ghost ag-btn--lg", href: "{register_href}", { t(language, "home.cta.start") } }
                             // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
                             // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
                             // a { class: "btn btn-outline-custom btn-lg mb-2", href: format!("/{}/pricing", lang_path), { t(language, "home.cta.view_pricing") } }
                         }
-                        p { style: "margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.cta.free_note") } }
+                        p { class: "ag-final__note", { t(language, "home.cta.free_note") } }
                     }
-                }
-            }
-
-            // Contact the team.
-            //
-            // The email is the real team address. Telegram and Discord links were
-            // removed on 2026-11-05: the Telegram handle used before was not owned by
-            // the team and the Discord invite was a placeholder. Add them back here
-            // only once the official team channels exist.
-            section { class: "eq-section eq-section--tight reveal-on-scroll eq-band eq-band--quiet",
-                div { class: "eq-atmos eq-atmos--d", aria_hidden: "true" }
-                div { class: "container",
-                    div { class: "founder-contact reveal-item",
-                        h2 { class: "eq-display eq-display--lg", style: "margin-bottom: 0.75rem;",
-                            { t(language, "home.contact.title") }
+                    div { class: "ag-contact",
+                        div {
+                            h2 { class: "ag-contact__title", { t(language, "home.contact.title") } }
+                            p { { t(language, "home.contact.subtitle") } }
                         }
-                        p { class: "eq-lede", style: "margin: 0 auto 2rem;",
-                            { t(language, "home.contact.subtitle") }
-                        }
-                        div { class: "founder-contact__links",
-                            a {
-                                class: "founder-contact__link",
-                                href: "mailto:contato@agontrade.io",
-                                Icon { name: "mail" }
-                                span { class: "founder-contact__label", { t(language, "home.contact.email") } }
-                                span { class: "founder-contact__value", "contato@agontrade.io" }
-                            }
+                        a { class: "ag-contact__link", href: "mailto:contato@agontrade.io",
+                            Icon { name: "mail", size: 18 }
+                            span { class: "sr-only", { t(language, "home.contact.email") } }
+                            span { "contato@agontrade.io" }
+                            Icon { name: "arrow-right", size: 16 }
                         }
                     }
                 }
             }
 
-            // Footer
-            footer { class: "footer reveal-on-scroll",
-                div { class: "container",
-                    div { class: "row",
-                        div { class: "col-lg-4 mb-4",
-                            h3 { class: "mb-3", style: "color: var(--accent-brand); font-weight: 700;",
-                                Icon { name: "trending-up" }
-                                span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
+            footer { class: "ag-footer",
+                div { class: "ag-wrap",
+                    div { class: "ag-footer__top",
+                        div { class: "ag-footer__brand",
+                            a { class: "ag-footer__logo", href: "/{lang_path}/",
+                                img { src: "/images/AgonTradeLogoV3(nobg).svg", alt: "", width: "28", height: "28" }
+                                span { { t(language, "brand.name") } }
                             }
-                            p { style: "color: rgba(255,255,255,0.6); line-height: 1.7;",
-                                { t(language, "home.footer.description") }
-                            }
-                            div { class: "social-links mt-4",
-                                a { href: format!("/{}/business-request", lang_path), aria_label: t(language, "home.footer.social.contact"), title: t(language, "home.footer.social.contact"), Icon { name: "mail" } }
-                                a { href: format!("/{}/affiliate", lang_path), aria_label: t(language, "home.footer.social.affiliate"), title: t(language, "home.footer.social.affiliate"), Icon { name: "users" } }
-                                a { href: format!("/{}/blog", lang_path), aria_label: t(language, "home.footer.social.blog"), title: t(language, "home.footer.social.blog"), Icon { name: "newspaper" } }
-                                a { href: format!("/{}/privacy", lang_path), aria_label: t(language, "home.footer.social.privacy"), title: t(language, "home.footer.social.privacy"), Icon { name: "shield-check" } }
+                            p { { t(language, "home.footer.description") } }
+                            div { class: "ag-footer__social",
+                                a { href: format!("/{}/business-request", lang_path), aria_label: t(language, "home.footer.social.contact"), title: t(language, "home.footer.social.contact"), Icon { name: "mail", size: 16 } }
+                                a { href: format!("/{}/affiliate", lang_path), aria_label: t(language, "home.footer.social.affiliate"), title: t(language, "home.footer.social.affiliate"), Icon { name: "users", size: 16 } }
+                                a { href: format!("/{}/blog", lang_path), aria_label: t(language, "home.footer.social.blog"), title: t(language, "home.footer.social.blog"), Icon { name: "newspaper", size: 16 } }
+                                a { href: format!("/{}/privacy", lang_path), aria_label: t(language, "home.footer.social.privacy"), title: t(language, "home.footer.social.privacy"), Icon { name: "shield-check", size: 16 } }
                             }
                         }
-                        { footer_col(t(language, "home.footer.product"), vec![
-                            ("#features".to_string(), t(language, "home.nav.features")),
-                            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
-                            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
-                            // (format!("/{}/pricing", lang_path), t(language, "home.nav.pricing")),
-                            (format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
-                            (format!("/{}/analytics", lang_path), t(language, "home.footer.api_docs")),
-                            // Crawl entry point for the ~200 asset/exchange
-                            // landing pages, which are otherwise reachable only
-                            // from the sitemap.
-                            (format!("/{}/trade", lang_path), t(language, "home.footer.markets")),
-                        ]) }
-                        { footer_col(t(language, "home.footer.company"), vec![
-                            (format!("/{}/blog", lang_path), t(language, "home.footer.blog")),
-                            (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
-                        ]) }
-                        { footer_col(t(language, "home.footer.resources"), vec![
-                            (format!("/{}/bot-json-guide", lang_path), t(language, "home.footer.resources.bot_json")),
-                            (format!("/{}/support", lang_path), t(language, "nav.support")),
-                            (format!("/{}/affiliate", lang_path), t(language, "home.footer.social.affiliate")),
-                            // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
-                            // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
-                            // (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
-                            (format!("/{}/compare", lang_path), t(language, "home.footer.compare")),
-                            ("#safety".to_string(), t(language, "home.footer.security")),
-                        ]) }
-                        { footer_col(t(language, "home.footer.legal"), vec![
-                            (format!("/{}/privacy", lang_path), t(language, "home.footer.privacy")),
-                            (format!("/{}/terms", lang_path), t(language, "home.footer.terms")),
-                            ("#cookie-preferences".to_string(), t(language, "home.footer.cookie")),
-                            (format!("/{}/copyright", lang_path), t(language, "home.footer.copyright_report")),
-                        ]) }
-                    }
-                    hr { style: "border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;" }
-                    div { class: "row",
-                        div { class: "col-md-6 text-center text-md-left",
-                            p { style: "color: rgba(255,255,255,0.5); margin: 0;", { t(language, "home.footer.copyright") } }
-                        }
-                        div { class: "col-md-6 text-center text-md-right",
-                            p { style: "color: rgba(255,255,255,0.5); margin: 0;",
-                                { t(language, "home.footer.made_with_pre") }
-                                Icon { name: "heart" }
-                                { t(language, "home.footer.made_with_post") }
-                            }
+                        div { class: "ag-footer__cols",
+                            { footer_col(t(language, "home.footer.product"), vec![
+                                ("#features".to_string(), t(language, "home.nav.features")),
+                                // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                // (format!("/{}/pricing", lang_path), t(language, "home.nav.pricing")),
+                                (format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
+                                (format!("/{}/analytics", lang_path), t(language, "home.footer.api_docs")),
+                                // Crawl entry point for the ~200 asset/exchange
+                                // landing pages, which are otherwise reachable only
+                                // from the sitemap.
+                                (format!("/{}/trade", lang_path), t(language, "home.footer.markets")),
+                            ]) }
+                            { footer_col(t(language, "home.footer.company"), vec![
+                                (format!("/{}/blog", lang_path), t(language, "home.footer.blog")),
+                                (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
+                            ]) }
+                            { footer_col(t(language, "home.footer.resources"), vec![
+                                (format!("/{}/bot-json-guide", lang_path), t(language, "home.footer.resources.bot_json")),
+                                (format!("/{}/support", lang_path), t(language, "nav.support")),
+                                (format!("/{}/affiliate", lang_path), t(language, "home.footer.social.affiliate")),
+                                // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
+                                // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
+                                // (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
+                                (format!("/{}/compare", lang_path), t(language, "home.footer.compare")),
+                                ("#safety".to_string(), t(language, "home.footer.security")),
+                            ]) }
+                            { footer_col(t(language, "home.footer.legal"), vec![
+                                (format!("/{}/privacy", lang_path), t(language, "home.footer.privacy")),
+                                (format!("/{}/terms", lang_path), t(language, "home.footer.terms")),
+                                ("#cookie-preferences".to_string(), t(language, "home.footer.cookie")),
+                                (format!("/{}/copyright", lang_path), t(language, "home.footer.copyright_report")),
+                            ]) }
                         }
                     }
+                    div { class: "ag-footer__bottom",
+                        p { { t(language, "home.footer.copyright") } }
+                        p {
+                            { t(language, "home.footer.made_with_pre") }
+                            Icon { name: "heart", size: 13 }
+                            { t(language, "home.footer.made_with_post") }
+                        }
+                    }
+                    p { class: "ag-footer__word", aria_hidden: "true", { t(language, "brand.name") } }
                 }
             }
         }
@@ -2145,18 +2202,18 @@ pub fn HomePage(lang: Language) -> Element {
 
 fn hero_fact_block(fact: HeroFact) -> Element {
     rsx! {
-        div { class: "hero-fact-card reveal-item", style: "min-width: 0; padding: 0.48rem 0.55rem; border-radius: 10px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.045); text-align: left;",
-            div { class: "hero-fact-title", style: "font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(184,216,230,0.56); margin-bottom: 0.18rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{fact.title}" }
-            div { class: "hero-fact-detail", style: "color: rgba(245,250,252,0.88); font-size: 0.74rem; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{fact.detail}" }
-            }
+        div { class: "ag-term__fact",
+            span { class: "ag-term__fact-k", "{fact.title}" }
+            span { class: "ag-term__fact-v", "{fact.detail}" }
+        }
     }
 }
 
 fn hero_stat_card(title: &'static str, value: String, subtitle: &'static str) -> Element {
     rsx! {
-        div { title: "{subtitle}", style: "min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0, 178, 252, 0.032); border: 1px solid rgba(0, 178, 252, 0.056);",
-            p { style: "margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{title}" }
-            p { style: "margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;", "{value}" }
+        div { class: "ag-term__stat", title: "{subtitle}",
+            span { class: "ag-term__stat-k", "{title}" }
+            span { class: "ag-term__stat-v", "{value}" }
         }
     }
 }
@@ -2409,9 +2466,9 @@ fn pricing_card(
 
 fn footer_col(title: &'static str, links: Vec<(String, &'static str)>) -> Element {
     rsx! {
-        div { class: "col-lg-2 col-md-6 mb-4",
-            p { class: "eq-kicker", style: "margin-bottom: 0.9rem;", "{title}" }
-            ul { class: "footer-links",
+        div { class: "ag-footer__col",
+            p { class: "ag-footer__h", "{title}" }
+            ul {
                 for (href, label) in links {
                     li { a { href: "{href}", "{label}" } }
                 }
@@ -2916,6 +2973,16 @@ fn prettify_broker_label(raw: &str) -> String {
         "coinbase" | "coinbase_spot" => "Coinbase".to_string(),
         "kraken" => "Kraken".to_string(),
         "bybit" => "Bybit".to_string(),
+        "okx" => "OKX".to_string(),
+        "mexc" => "MEXC".to_string(),
+        "htx" => "HTX".to_string(),
+        "bingx" => "BingX".to_string(),
+        "kucoin" => "KuCoin".to_string(),
+        "bitget" => "Bitget".to_string(),
+        "gate" | "gateio" | "gate_io" => "Gate".to_string(),
+        "dydx" => "dYdX".to_string(),
+        "hyperliquid" => "Hyperliquid".to_string(),
+        "blofin" => "BloFin".to_string(),
         other if other.is_empty() => "Unknown broker".to_string(),
         other => other
             .split('_')

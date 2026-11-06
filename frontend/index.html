@@ -55,11 +55,15 @@
     <link rel="stylesheet" href="/css/responsive.css?v=2026-05-12-wasm-mismatch-fix-v1">
     <link rel="stylesheet" href="/css/landing.css?v=2026-10-13-venues">
     <!-- Foundation + correction layer — see css/eq-system.css. -->
-    <link rel="stylesheet" href="/css/eq-system.css?v=2026-10-09-inter">
+    <link rel="stylesheet" href="/css/eq-system.css?v=2026-11-06-contrast">
+    <!-- Landing page (/{lang}/), scoped to .ag-home. -->
+    <link rel="stylesheet" href="/css/ag-landing.css?v=2026-11-06-ag">
     <!-- Reactive layer. MUST stay last; inert unless /static/eq-fx.js runs. -->
     <link rel="stylesheet" href="/css/eq-fx.css?v=2026-10-13-agon-orbit">
     <!-- Motion runtime (opening scene + pointer effects). Deferred; waits for DOMContentLoaded. -->
     <script defer src="/static/eq-fx.js?v=2026-10-13-agon-orbit"></script>
+    <!-- Landing hero 3D object (WebGL2, no library). Deferred decoration. -->
+    <script defer src="/static/eq-hero3d.js?v=2026-11-06-ag"></script>
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",

@@ -6257,5 +6257,22 @@
   "dashboard.conn.add": "Adicionar uma conexão",
   "dashboard.conn.testnet": "Chaves de testnet / sandbox: enviam as ordens deste bot para a rede de testes da corretora (ex.: testnet da Binance). Deixe desligado para operar com dinheiro real (mainnet).",
   "dashboard.conn.subtitle": "Vincule uma carteira ou uma conta de corretora para que seus bots possam enviar ordens. Seus fundos ficam onde estão: as chaves são criptografadas e nunca podem sacar.",
-  "dashboard.conn.yours": "Suas conexões"
+  "dashboard.conn.yours": "Suas conexões",
+  "home.v2.hero.sub": "Taxas de funding e diferenças de preço entre corretoras de cripto, já descontadas as taxas taker e a profundidade. Execute pelas suas próprias chaves, só de trading.",
+  "home.v2.hero.cta2": "Ver a tela",
+  "home.v2.float.delayed": "Tela com atraso · grátis",
+  "home.v2.float.keys": "Chaves só de trading. Sem saques.",
+  "home.v2.float.net": "Líquido das taxas taker nas duas pernas",
+  "home.v2.strip.label": "Funciona com",
+  "home.v2.shot.name": "Terminal de Arbitragem",
+  "home.v2.shot.mode": "Dados com atraso · grátis",
+  "home.v2.fig.backtests.value": "3,5 mi",
+  "home.v2.fig.backtests.label": "backtests em cinco rodadas de estudo",
+  "home.v2.fig.signals.value": "0 / 400",
+  "home.v2.fig.signals.label": "sinais de indicador passaram no teste final fora da amostra",
+  "home.v2.fig.shield.value": "74% → 46%",
+  "home.v2.fig.shield.label": "queda máxima com o Drawdown Shield, em 18 de 18 moedas",
+  "home.v2.fig.revert.value": "28 / 35",
+  "home.v2.fig.revert.label": "altcoins em que a reversão à média com filtro de volatilidade sobreviveu",
+  "home.v2.venues.sub": "As corretoras que a tela de arbitragem lê agora: listagens, taxas taker, intervalo de funding e saúde dos feeds. Todo número líquido acima já desconta essas taxas."
 }

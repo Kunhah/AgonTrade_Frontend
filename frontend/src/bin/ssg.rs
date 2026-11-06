@@ -1220,6 +1220,13 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
         "    <script defer src=\"/static/eq-fx.js?v={}\"></script>",
         frontend_asset_version()
     );
+    // The landing hero's 3D object: one WebGL2 shader, no library. Deferred for
+    // the same reason as eq-fx.js; it only acts on `[data-eq-hero3d]` mounts.
+    let _ = writeln!(
+        &mut doc,
+        "    <script defer src=\"/static/eq-hero3d.js?v={}\"></script>",
+        frontend_asset_version()
+    );
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
     let _ = writeln!(
         &mut doc,
@@ -1435,6 +1442,8 @@ fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<
         // correct the ones above it (focus ring, legibility floor,
         // reduced-motion policy). See the header comment in css/eq-system.css.
         "eq-system.css",
+        // The landing page, scoped to `.ag-home`: inert on every other route.
+        "ag-landing.css",
         // Reactive layer, on top of the foundation. Every rule in it is keyed
         // on a custom property or attribute that only /static/eq-fx.js sets, so
         // if that script never runs this sheet contributes nothing visible.

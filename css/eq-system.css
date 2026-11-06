@@ -1423,3 +1423,128 @@ pre code,
 .eq-cta {
   text-align: center;
 }
+
+/* ================================================================================
+   21  CONTRAST AND SHARPNESS (2026-11-06)
+   --------------------------------------------------------------------------------
+   The owner asked for more contrast and a sharper feel across the whole product,
+   not only the landing page. This layer does it through the shared tokens, so
+   every page that already builds on them moves together and the dense terminal
+   layouts keep their structure:
+
+   - The ground goes deeper and more neutral (#030407), so panels lift off it
+     instead of sharing its blue cast.
+   - Secondary text rises from #8a98a8 (6.4:1) to #a7b3c1 (8.6:1); body ink and
+     labels rise with it. The hierarchy now reads white, then cool grey, then
+     dim grey, instead of three greys that sat close together.
+   - Hairlines and panel edges are stronger (0.08 → 0.12, 0.18 → 0.24), so
+     boundaries read at a glance.
+   - Corners tighten: panels 22 → 16px, tiles 14 → 10px, large radii 20/24 →
+     14/16px. Pills stay pills.
+   - Buttons and nav links drop the tracked uppercase for sentence case at one
+     weight, the convention of the professional trading and fintech products
+     the owner pointed to as references.
+   ================================================================================ */
+
+:root {
+  --primary-dark: #030407;
+  --secondary-dark: #090c12;
+  --tertiary-dark: #141a22;
+  --text-light: #f5f8fb;
+  --text-muted: #a7b3c1;
+  --glass-border: rgba(211, 223, 236, 0.16);
+  --border-color: rgba(255, 255, 255, 0.14);
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+
+  --eq-edge: rgba(211, 223, 236, 0.18);
+  --eq-edge-strong: rgba(211, 223, 236, 0.30);
+  --eq-hairline: rgba(211, 223, 236, 0.12);
+  --eq-hairline-strong: rgba(211, 223, 236, 0.24);
+  --eq-kicker-ink: rgba(196, 208, 220, 0.92);
+  --eq-label-ink: rgba(186, 198, 212, 0.88);
+  --eq-body-ink: rgba(232, 238, 244, 0.92);
+  --eq-surface-1: rgba(9, 12, 18, 0.97);
+  --eq-surface-2: rgba(6, 8, 13, 0.97);
+  --eq-radius-panel: 16px;
+  --eq-radius-tile: 10px;
+}
+
+body {
+  background:
+    radial-gradient(70% 40% at 50% -8%, rgba(0, 43, 134, 0.14), transparent 70%),
+    #030407;
+  color: var(--text-light);
+}
+
+/* Header: a near-black bar with a crisp bottom edge, a white wordmark, and
+   sentence-case links that brighten rather than tint on hover. */
+.navbar,
+.navbar-compact,
+.navbar.scrolled {
+  background: rgba(3, 4, 7, 0.84);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+.navbar-brand,
+.navbar-brand span {
+  color: var(--text-light) !important;
+  letter-spacing: -0.02em;
+}
+
+.navbar .nav-link,
+.nav-link {
+  color: rgba(222, 230, 238, 0.82) !important;
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  text-transform: none;
+}
+
+.navbar .nav-link:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Buttons: one weight, sentence case, crisp corners. */
+.btn-primary-custom,
+.btn-outline-custom {
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  text-transform: none;
+}
+
+.btn-primary-custom {
+  background: #00b2fc;
+  color: #03101e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 10px 26px -10px rgba(0, 178, 252, 0.55);
+}
+
+.btn-primary-custom:hover {
+  background: #2cc1ff;
+  color: #03101e;
+}
+
+.btn-outline-custom {
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--text-light);
+}
+
+.btn-outline-custom:hover {
+  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.navbar-compact .nav-cta {
+  border-radius: 999px;
+}
