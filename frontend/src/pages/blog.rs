@@ -559,7 +559,7 @@ pub fn BlogPage(lang: Language) -> Element {
                             }
                             h2 { class: "eq-blog-lead-title",
                                 a { class: "eq-blog-cover-link",
-                                    href: format!("/{}/blog/{}", language.as_path(), post.slug),
+                                    href: format!("/{}/blog/{}", Language::EnUs.as_path(), post.slug),
                                     "{post.title}"
                                 }
                             }
@@ -620,7 +620,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                     // one link, named by the post's title.
                                     h3 { class: "eq-blog-post-title",
                                         a { class: "eq-blog-cover-link",
-                                            href: format!("/{}/blog/{}", language.as_path(), post.slug),
+                                            href: format!("/{}/blog/{}", Language::EnUs.as_path(), post.slug),
                                             "{post.title}"
                                         }
                                     }
@@ -781,7 +781,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                                                 }
                                                 h3 { class: "eq-blog-post-title",
                                                     a { class: "eq-blog-cover-link",
-                                                        href: format!("/{}/blog/{}", language.as_path(), other.slug),
+                                                        href: format!("/{}/blog/{}", Language::EnUs.as_path(), other.slug),
                                                         "{other.title}"
                                                     }
                                                 }

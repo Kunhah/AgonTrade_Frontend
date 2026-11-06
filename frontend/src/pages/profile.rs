@@ -2425,7 +2425,25 @@ async fn verify_totp_setup(_code: &str) -> Result<CurrentUserResponse, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn disable_totp() -> Result<CurrentUserResponse, String> {
-    grpc_json("DELETE", "/api/users/me/mfa/totp", None).await
+    let identities: serde_json::Value = crate::utils::http::rest_json(
+        "GET",
+        "/api/users/me/identities",
+        None,
+    )
+    .await?;
+    let has_wallet = identities
+        .get("identities")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|items| items.iter().any(|item| {
+            item.get("provider").and_then(serde_json::Value::as_str) == Some("wallet_evm")
+        }));
+    let body = if has_wallet {
+        let proof = crate::utils::wallet_auth::authorize_sensitive_action("totp_disable").await?;
+        Some(serde_json::json!({ "wallet_proof": proof }).to_string())
+    } else {
+        None
+    };
+    grpc_json("DELETE", "/api/users/me/mfa/totp", body).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2870,7 +2888,28 @@ fn launch_account_delete(
     delete_loading.set(true);
     checkout_status.set(Some("Deleting account...".to_string()));
     spawn_local(async move {
-        let result = delete_current_account(language).await;
+        let result = async {
+            let identities: serde_json::Value = crate::utils::http::rest_json(
+                "GET",
+                "/api/users/me/identities",
+                None,
+            )
+            .await?;
+            let has_wallet = identities
+                .get("identities")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|items| items.iter().any(|item| {
+                    item.get("provider").and_then(serde_json::Value::as_str)
+                        == Some("wallet_evm")
+                }));
+            let proof = if has_wallet {
+                Some(crate::utils::wallet_auth::authorize_sensitive_action("account_deletion").await?)
+            } else {
+                None
+            };
+            delete_current_account(language, proof.as_deref()).await
+        }
+        .await;
         if let Err(err) = result {
             checkout_status.set(Some(err));
         }
@@ -2926,8 +2965,9 @@ async fn download_account_export() -> Result<(), String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn delete_current_account(language: Language) -> Result<(), String> {
-    let _ = rest_text("DELETE", "/api/users/me", None).await?;
+async fn delete_current_account(language: Language, wallet_proof: Option<&str>) -> Result<(), String> {
+    let body = wallet_proof.map(|proof| serde_json::json!({ "wallet_proof": proof }).to_string());
+    let _ = rest_text("DELETE", "/api/users/me", body).await?;
     navigate_to_internal_path(&format!("/{}/login", language.as_path()))?;
     Ok(())
 }

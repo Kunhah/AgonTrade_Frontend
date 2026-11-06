@@ -1,0 +1,3 @@
+{
+  "_comment": "Exact path -> target, answered with 301 by backend/src/spa_status.rs. Add an entry only when a missing URL clearly maps to a live page (moved page, or a path AI assistants keep linking to -- find them with: grep spa_404 in the backend logs). Do not send every missing path to the homepage. Keys must start with '/'; trailing slashes are ignored. Rebuild/redeploy to apply."
+}

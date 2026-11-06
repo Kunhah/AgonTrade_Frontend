@@ -64,6 +64,13 @@ pub struct RegisterRequest {
     /// checkout parameters when the confirmation link signs the user in.
     #[serde(default)]
     pub signup_plan: Option<String>,
+    /// Optional "How did you hear about us?" answer; one of
+    /// [`crate::signup_discovery::SOURCES`]. Unknown values are dropped.
+    #[serde(default)]
+    pub discovery_source: Option<String>,
+    /// Optional free-text note for the answer (e.g. which AI assistant).
+    #[serde(default)]
+    pub discovery_detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -572,6 +579,12 @@ impl AuthService {
             .map_err(|e| AuthError::Database(format!("failed Postgres auth init: {e}")))?;
         initialize_auth_schema(&pool).await?;
         signup::initialize_signup_schema(&pool).await?;
+        for statement in crate::signup_discovery::SCHEMA {
+            sqlx::query(statement)
+                .execute(&pool)
+                .await
+                .map_err(|e| AuthError::Database(e.to_string()))?;
+        }
         for statement in crate::renewal_notices::SCHEMA {
             sqlx::query(statement)
                 .execute(&pool)
@@ -702,6 +715,13 @@ impl AuthService {
         }
 
         self.store_signup_plan(user_id, signup_plan).await;
+        crate::signup_discovery::record(
+            &self.pool,
+            user_id,
+            payload.discovery_source.as_deref(),
+            payload.discovery_detail.as_deref(),
+        )
+        .await;
 
         let mut completion = None;
         if let Some(token) = signup_token {

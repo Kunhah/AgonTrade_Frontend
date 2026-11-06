@@ -1,4 +1,4 @@
-// Research Data panel (dashboard research section).
+// Research Data panel (dashboard Data workspace → "Data layer" tab).
 //
 // Three tabs over the unified data layer:
 //   Catalog       — GET  /api/research/catalog?symbol=…  (what series exist)
@@ -95,7 +95,12 @@ fn fmt_ms(ms: Option<i64>) -> String {
     match ms {
         Some(v) if v > 0 => {
             let days_ago = (js_now_ms().saturating_sub(v)) / 86_400_000;
-            format!("{} (~{}d ago)", v, days_ago)
+            let (y, m, d) = crate::components::bot_live_data::civil_from_days(v.div_euclid(86_400_000));
+            if days_ago > 0 {
+                format!("{y:04}-{m:02}-{d:02} ({days_ago}d ago)")
+            } else {
+                format!("{y:04}-{m:02}-{d:02}")
+            }
         }
         _ => "—".to_string(),
     }
@@ -122,7 +127,10 @@ fn verdict_for(col: &ScreenColumnDto) -> (&'static str, &'static str) {
     }
 }
 
-const AXES: [(&str, &str); 5] = [
+/// FRED/daily macro series the data layer serves as `{"kind":"macro","dataset":…}`.
+pub const MACRO_SERIES: [&str; 8] = ["SP500", "NASDAQCOM", "VIXCLS", "DTWEXBGS", "DGS10", "DGS2", "FNG", "SSUPPLY"];
+
+pub const AXES: [(&str, &str); 5] = [
     ("funding", "Funding (rate, z, cum)"),
     ("taker_flow", "Order flow / OFI"),
     ("open_interest", "Open interest"),
@@ -155,7 +163,7 @@ pub fn ResearchDataPanel() -> Element {
     let mut upload_csv = use_signal(String::new);
     let mut dataset_status = use_signal(String::new);
 
-    let load_catalog = move |_| {
+    let mut load_catalog = move |_: ()| {
         let sym = symbol.read().trim().to_uppercase();
         if sym.is_empty() {
             return;
@@ -178,6 +186,10 @@ pub fn ResearchDataPanel() -> Element {
         });
     };
 
+    // The catalogue for the default symbol is there on arrival, not behind a
+    // button.
+    use_hook(move || load_catalog(()));
+
     let load_datasets = move || {
         spawn(async move {
             if let Ok(resp) = rest_json::<DatasetsResponse>("GET", "/api/datasets", None).await {
@@ -198,7 +210,7 @@ pub fn ResearchDataPanel() -> Element {
             }
         }
         if *include_macro.read() {
-            for series in ["SP500", "NASDAQCOM", "VIXCLS", "DTWEXBGS", "DGS10", "DGS2", "FNG", "SSUPPLY"] {
+            for series in MACRO_SERIES {
                 specs.push(json!({ "kind": "macro", "dataset": series }));
             }
         }
@@ -302,7 +314,7 @@ pub fn ResearchDataPanel() -> Element {
             // ---------------- Catalog tab ----------------
             if *tab.read() == 0 {
                 div {
-                    button { r#type: "button", class: "dex-research-action backtest", onclick: load_catalog,
+                    button { r#type: "button", class: "dex-research-action backtest", onclick: move |_| load_catalog(()),
                         i { class: "fas fa-database" }
                         span { "Load catalog" }
                     }
@@ -474,7 +486,7 @@ pub fn ResearchDataPanel() -> Element {
                                 if *enabled { specs.push(json!({ "kind": kind })); }
                             }
                             if *include_macro.read() {
-                                for series in ["SP500", "NASDAQCOM", "VIXCLS", "DTWEXBGS", "DGS10", "DGS2", "FNG", "SSUPPLY"] {
+                                for series in MACRO_SERIES {
                                     specs.push(json!({ "kind": "macro", "dataset": series }));
                                 }
                             }

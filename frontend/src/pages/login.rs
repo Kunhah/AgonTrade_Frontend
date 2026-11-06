@@ -106,32 +106,32 @@ pub fn LoginPage(lang: Language) -> Element {
                             referrer: allowance_referrer.read().clone(),
                         }
                     }
-                    div { style: "max-width: 460px; margin: 0 auto 1rem;",
-                        WalletSignInButton {
-                            lang: language,
-                            on_logged_in: move |path: String| {
-                                handle_auth(AuthSession {
-                                    username: String::new(),
-                                    tier: 0,
-                                    is_admin: false,
-                                    post_login_path: path,
-                                });
-                            },
-                            on_signup_required: move |_| {
-                                #[cfg(target_arch = "wasm32")]
-                                {
-                                    let target = format!("/{}/register?signup=wallet", language.as_path());
-                                    let _ = navigate_to_internal_path(&target);
-                                }
-                            },
-                        }
-                    }
                     SsoLoginButton { lang: language }
                     AuthPanel {
                         lang: language,
                         allow_register: true,
                         restore_session: true,
                         on_login: handle_auth,
+                        oauth_extra: rsx! {
+                            WalletSignInButton {
+                                lang: language,
+                                on_logged_in: move |path: String| {
+                                    handle_auth(AuthSession {
+                                        username: String::new(),
+                                        tier: 0,
+                                        is_admin: false,
+                                        post_login_path: path,
+                                    });
+                                },
+                                on_signup_required: move |_| {
+                                    #[cfg(target_arch = "wasm32")]
+                                    {
+                                        let target = format!("/{}/register?signup=wallet", language.as_path());
+                                        let _ = navigate_to_internal_path(&target);
+                                    }
+                                },
+                            }
+                        },
                     }
                 }
             }

@@ -1376,6 +1376,7 @@ pub fn HomePage(lang: Language) -> Element {
                         p { class: "eq-arb-hero__lede", { t(language, "home.arbp.lede") } }
                         div { class: "eq-arb-hero__actions",
                             a { class: "btn btn-primary-custom", href: "{terminal_href}", { t(language, "home.arbp.cta") } }
+                            a { class: "btn btn-outline-custom", href: "/{lang_path}/arbitrage-terminal/", { t(language, "home.arbp.cta_learn") } }
                         }
                         ul { class: "eq-arb-hero__facts",
                             li { { t(language, "home.arbp.fact.net") } }

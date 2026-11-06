@@ -426,6 +426,41 @@ fn Sparkline(history: Vec<(i64, f64)>, now_ms: i64) -> Element {
     }
 }
 
+/// Always-visible reading for the dashboard chrome: value, regime, 24h move
+/// and confidence. Clicking opens the full breakdown.
+#[component]
+pub fn SentimentChip(on_open: EventHandler<()>) -> Element {
+    let (data, status) = use_sentiment();
+    let value = data.read().clone();
+    let reading = value.as_ref().and_then(|v| num(v, "value"));
+    let (main, detail, color) = match (&value, reading) {
+        (Some(v), Some(r)) => {
+            let trading = v.get("trading").cloned().unwrap_or(Value::Null);
+            let change = num(v, "change_24h").map(|c| format!(" · 24h {}", signed(c))).unwrap_or_default();
+            let confidence = num(&trading, "confidence").map(|c| format!(" · conf {c:.0}")).unwrap_or_default();
+            (format!("{r:.0} {}", label_text(&text(v, "label"))), format!("{change}{confidence}"), tone_color(r))
+        }
+        (Some(_), None) => ("Unavailable".to_string(), String::new(), MUTED),
+        (None, _) if !status.read().is_empty() => ("Unavailable".to_string(), String::new(), MUTED),
+        (None, _) => ("…".to_string(), String::new(), MUTED),
+    };
+    rsx! {
+        button {
+            r#type: "button",
+            class: "dex-workspace-tab",
+            title: "Market sentiment index — the reading a bot's sentiment gate acts on. Open the full breakdown.",
+            style: "display:inline-flex; align-items:center; gap:0.45rem;",
+            onclick: move |_| on_open.call(()),
+            i { class: "fas fa-tachometer-alt", style: "opacity:0.85;" }
+            span { style: "color:{MUTED};", "Sentiment" }
+            b { style: "color:{color}; font-variant-numeric:tabular-nums;", "{main}" }
+            if !detail.is_empty() {
+                span { style: "color:{MUTED}; font-size:0.78em; font-variant-numeric:tabular-nums;", "{detail}" }
+            }
+        }
+    }
+}
+
 /// One-line live reading for the bot form, beside the gate's thresholds.
 #[component]
 pub fn SentimentReadout(min_index: Option<f64>, max_index: Option<f64>) -> Element {

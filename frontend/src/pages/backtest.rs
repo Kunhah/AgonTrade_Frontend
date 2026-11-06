@@ -346,7 +346,7 @@ fn PresetCard(preset: BacktestPreset, beginner_on: bool, language: Language) -> 
     let dashboard_link = format!("/dashboard?preset={}", preset.id);
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 0.6rem; padding: 1.1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.55);",
-            h3 { style: "margin: 0; font-size: 1.05rem; color: var(--text-primary);", { backtest_text(language, preset.title_key) } }
+            h2 { style: "margin: 0; font-size: 1.05rem; color: var(--text-primary);", { backtest_text(language, preset.title_key) } }
             p { style: "margin: 0; font-size: 0.88rem; color: var(--text-secondary); line-height: 1.5;",
                 { backtest_text(language, preset.summary_key) }
             }

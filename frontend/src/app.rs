@@ -62,6 +62,7 @@ use crate::{
         markets::MarketsPage,
         scanner::ScannerPage,
         automation::AutomationPage,
+        portfolio::PortfolioPage,
     },
     pages::login::LoginPage,
 };
@@ -94,6 +95,7 @@ use crate::pages::{
     broker_api_guide::BrokerApiGuidePage,
     bot_json_guide::BotJsonGuidePage,
     download::DownloadPage,
+    arbitrage_landing::ArbitrageTerminalLandingPage,
     seo_landing::{
         CompareHubPage, ComparisonSeoPage, TradeAssetPage, TradeHubPage, TradeSeoPage,
         TradeVenuePage,
@@ -933,6 +935,11 @@ pub enum Route {
     #[route("/:lang/automation")]
     AutomationRoute { lang: Language },
 
+    // `?view=holdings|connections|defi|rebalance` deep-links a tab. Declared on the
+    // route so the router keeps it instead of canonicalising it away.
+    #[route("/:lang/portfolio?:view")]
+    PortfolioRoute { lang: Language, view: String },
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/trading-presets")]
     TradingPresetsRoute { lang: Language },
@@ -981,6 +988,10 @@ pub enum Route {
     CompareHubRoute { lang: Language },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/arbitrage-terminal")]
+    ArbitrageTerminalLandingRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/compare/:competitor")]
     ComparisonSeoRoute { lang: Language, competitor: String },
 
@@ -1003,6 +1014,10 @@ pub enum Route {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/compare")]
     CompareHubAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/arbitrage-terminal")]
+    ArbitrageTerminalLandingAuto {},
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/compare/:competitor")]
@@ -1232,6 +1247,11 @@ fn MarketsRoute(lang: Language) -> Element {
 #[component]
 fn AutomationRoute(lang: Language) -> Element {
     rsx!( AutomationPage { lang } )
+}
+
+#[component]
+fn PortfolioRoute(lang: Language, view: String) -> Element {
+    rsx!( PortfolioPage { lang, view } )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1706,6 +1726,13 @@ fn AppShell() -> Element {
                             // the horizontally-scrollable overflow region on tight desktop widths.
                             // A primary item could therefore be clipped halfway (or entirely) while
                             // the rest of the header stayed visible.
+                            // Portfolio sits here, not in `nav-primary`, for the same reason:
+                            // it is a daily destination and must never scroll out of view.
+                            if header_user.read().is_some() {
+                                li { class: "nav-item nav-panel-item",
+                                    Link { class: "nav-link", to: Route::PortfolioRoute { lang: language, view: String::new() }, { t(language, "nav.portfolio") } }
+                                }
+                            }
                             li { class: "nav-item nav-panel-item",
                                 if header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } }
@@ -2443,6 +2470,23 @@ fn ResetPasswordAuto() -> Element {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
+fn ArbitrageTerminalLandingRoute(lang: Language) -> Element {
+    rsx!( ArbitrageTerminalLandingPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn ArbitrageTerminalLandingAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::ArbitrageTerminalLandingRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
 fn ToolsHubRoute(lang: Language) -> Element {
     rsx!( ToolsHubPage { lang } )
 }
@@ -2980,7 +3024,8 @@ fn current_language(route: &Route) -> Language {
         | Route::BacktestRoute { lang }
         | Route::ScannerRoute { lang }
         | Route::MarketsRoute { lang }
-        | Route::AutomationRoute { lang } => *lang,
+        | Route::AutomationRoute { lang }
+        | Route::PortfolioRoute { lang, .. } => *lang,
 
         // Web/desktop-only landing-page + content routes.
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2989,6 +3034,7 @@ fn current_language(route: &Route) -> Language {
         | Route::NewsRoute { lang }
         | Route::FreebiesRoute { lang }
         | Route::ToolsHubRoute { lang }
+        | Route::ArbitrageTerminalLandingRoute { lang }
         | Route::RiskCardToolRoute { lang }
         | Route::JournalAnalyzerToolRoute { lang }
         | Route::PortfolioBacktestToolRoute { lang }
@@ -3046,6 +3092,7 @@ fn current_language(route: &Route) -> Language {
         | Route::NewsAuto {}
         | Route::FreebiesAuto {}
         | Route::ToolsHubAuto {}
+        | Route::ArbitrageTerminalLandingAuto {}
         | Route::RiskCardToolAuto {}
         | Route::JournalAnalyzerToolAuto {}
         | Route::PortfolioBacktestToolAuto {}
@@ -3164,6 +3211,10 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::ToolsHubAuto {} | Route::ToolsHubRoute { .. } => Route::ToolsHubRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::ArbitrageTerminalLandingAuto {} | Route::ArbitrageTerminalLandingRoute { .. } => {
+            Route::ArbitrageTerminalLandingRoute { lang: language }
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::RiskCardToolAuto {} | Route::RiskCardToolRoute { .. } => {
             Route::RiskCardToolRoute { lang: language }
         }
@@ -3207,6 +3258,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::ScannerRoute { .. } => Route::ScannerRoute { lang: language },
         Route::MarketsRoute { .. } => Route::MarketsRoute { lang: language },
         Route::AutomationRoute { .. } => Route::AutomationRoute { lang: language },
+        Route::PortfolioRoute { view, .. } => Route::PortfolioRoute { lang: language, view: view.clone() },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::TradingPresetsAuto {} | Route::TradingPresetsRoute { .. } => Route::TradingPresetsRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

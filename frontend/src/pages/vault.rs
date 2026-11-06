@@ -810,6 +810,8 @@ struct AnalyticsOverview {
     source_breakdown: Vec<AnalyticsSource>,
     #[serde(default)]
     origin_breakdown: Vec<AnalyticsOrigin>,
+    #[serde(default)]
+    discovery: AnalyticsDiscovery,
     reseller: AnalyticsReseller,
     note: String,
 }
@@ -881,6 +883,41 @@ struct AnalyticsOrigin {
     signups: i64,
     active_subscriptions: i64,
     mrr_cents: i64,
+}
+
+/// Self-reported "How did you hear about us?" answers, with denominators.
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+struct AnalyticsDiscovery {
+    #[serde(default)]
+    responses: i64,
+    #[serde(default)]
+    eligible_signups: i64,
+    #[serde(default)]
+    since: Option<String>,
+    #[serde(default)]
+    breakdown: Vec<AnalyticsDiscoveryStat>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsDiscoveryStat {
+    source: String,
+    signups: i64,
+    active_subscriptions: i64,
+    mrr_cents: i64,
+}
+
+fn discovery_source_label(source: &str) -> &'static str {
+    match source {
+        "chatgpt" => "ChatGPT",
+        "other_ai" => "Other AI assistant",
+        "google" => "Google / search engine",
+        "youtube" => "YouTube",
+        "x_twitter" => "X (Twitter)",
+        "community" => "Online community",
+        "friend" => "Friend or colleague",
+        "other" => "Other",
+        _ => "Unknown",
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -1483,6 +1520,30 @@ pub fn VaultPage(lang: Language) -> Element {
     let recent_campaigns = campaigns.read().clone();
     let campaign_variant_reports_snapshot = campaign_variant_reports.read().clone();
     let total_bots = managed_user_bots.read().len();
+    // The task desk deliberately derives its counts from the same live sources as
+    // the detailed workspaces. It is an operator inbox, not a second datastore.
+    let hot_lead_count = hot_leads.read().users.len() + hot_leads.read().emails.len();
+    let pending_login_count = admin_login_approvals.read().len();
+    let inactive_user_count = total_users.saturating_sub(active_users);
+    // Integrity checks are deliberately derived from the secured user list so
+    // they cannot become stale, separate admin state.
+    let mut managed_email_frequency = HashMap::<String, usize>::new();
+    for user in &managed_users_snapshot {
+        if let Some(email) = user.email.as_deref().map(str::trim).filter(|email| !email.is_empty()) {
+            *managed_email_frequency.entry(email.to_lowercase()).or_default() += 1;
+        }
+    }
+    let duplicate_email_groups = managed_email_frequency.values().filter(|count| **count > 1).count();
+    let compliance_gap_count = managed_users_snapshot
+        .iter()
+        .filter(|user| user.is_active.unwrap_or(true))
+        .filter(|user| !user.terms_accepted.unwrap_or(false) || !user.privacy_accepted.unwrap_or(false) || !user.risk_acknowledged.unwrap_or(false))
+        .count();
+    let unverified_user_count = managed_users_snapshot.iter().filter(|user| !user.email_verified.unwrap_or(false)).count();
+    let admin_without_mfa_count = managed_users_snapshot
+        .iter()
+        .filter(|user| user_has_admin_role(user) && !user.two_factor_enabled.unwrap_or(false))
+        .count();
     let selected_managed_user = managed_users_snapshot
         .iter()
         .find(|u| u.user_id == *managed_selected_user_id.read())
@@ -1497,6 +1558,20 @@ pub fn VaultPage(lang: Language) -> Element {
                 "disabled" => !user.is_active.unwrap_or(true),
                 "verified" => user.email_verified.unwrap_or(false),
                 "unverified" => !user.email_verified.unwrap_or(false),
+                "compliance" => user.is_active.unwrap_or(true)
+                    && (!user.terms_accepted.unwrap_or(false)
+                        || !user.privacy_accepted.unwrap_or(false)
+                        || !user.risk_acknowledged.unwrap_or(false)),
+                "admin_mfa" => user_has_admin_role(user) && !user.two_factor_enabled.unwrap_or(false),
+                "duplicates" => user
+                    .email
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|email| !email.is_empty())
+                    .and_then(|email| managed_email_frequency.get(&email.to_lowercase()))
+                    .copied()
+                    .unwrap_or_default()
+                    > 1,
                 _ => true,
             })
             .filter(|user| {
@@ -4463,6 +4538,57 @@ pub fn VaultPage(lang: Language) -> Element {
                     animation: vault-tab-enter 220ms ease-out;
                 }
 
+                .vault-task-grid {
+                    display: grid;
+                    grid-template-columns: minmax(0, 1.45fr) minmax(250px, 0.72fr);
+                    gap: 1rem;
+                }
+
+                .vault-task-card {
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr) auto;
+                    align-items: center;
+                    gap: 0.85rem;
+                    padding: 1rem;
+                    border: 1px solid rgba(148, 163, 184, 0.14);
+                    border-radius: 16px;
+                    background: rgba(3, 9, 20, 0.44);
+                    margin-top: 0.65rem;
+                }
+
+                .vault-task-card.is-urgent {
+                    border-color: rgba(251, 191, 36, 0.4);
+                    background: linear-gradient(90deg, rgba(120, 74, 8, 0.16), rgba(3, 9, 20, 0.42));
+                }
+
+                .vault-task-priority {
+                    display: grid;
+                    place-items: center;
+                    min-width: 2.2rem;
+                    height: 2.2rem;
+                    border-radius: 0.7rem;
+                    color: #cffafe;
+                    background: rgba(6, 182, 212, 0.12);
+                    font-size: 0.72rem;
+                    font-weight: 800;
+                    letter-spacing: 0.06em;
+                }
+
+                .vault-task-card.is-urgent .vault-task-priority {
+                    color: #fef3c7;
+                    background: rgba(251, 191, 36, 0.16);
+                }
+
+                .vault-task-card h3 { color: var(--text-light); font-size: 0.94rem; margin: 0; }
+                .vault-task-card p { color: var(--text-muted); font-size: 0.82rem; margin: 0.22rem 0 0; line-height: 1.45; }
+                .vault-task-count { color: #a5f3fc; font-size: 1.15rem; font-weight: 800; text-align: right; }
+                .vault-task-count span { display: block; color: var(--text-muted); font-size: 0.65rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+                .vault-task-side { padding: 1.1rem; border-radius: 18px; border: 1px solid rgba(103, 232, 249, 0.14); background: linear-gradient(180deg, rgba(8, 22, 35, 0.9), rgba(8, 14, 28, 0.92)); }
+                .vault-task-side h3 { color: var(--text-light); font-size: 0.96rem; margin: 0 0 0.8rem; }
+                .vault-task-side-row { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.66rem 0; border-bottom: 1px solid rgba(148, 163, 184, 0.1); color: var(--text-muted); font-size: 0.84rem; }
+                .vault-task-side-row:last-of-type { border-bottom: 0; }
+                .vault-task-side-row strong { color: var(--text-light); }
+
                 @keyframes vault-tab-enter {
                     from { opacity: 0; transform: translateY(6px); }
                     to { opacity: 1; transform: translateY(0); }
@@ -4591,6 +4717,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     .vault-jumpbar {
                         top: 5.1rem;
                     }
+                    .vault-task-grid { grid-template-columns: 1fr; }
                 }
 
                 @media (max-width: 640px) {
@@ -4622,6 +4749,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
             div { class: "vault-jumpbar", role: "tablist", aria_label: "Admin workspaces",
                 button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "overview" { "true" } else { "false" }, class: if *active_console_tab.read() == "overview" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("overview".to_string()), span { class: "vault-tab-icon", "01" } { t(language, "vault.nav.overview") } }
+                button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "tasks" { "true" } else { "false" }, class: if *active_console_tab.read() == "tasks" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("tasks".to_string()), span { class: "vault-tab-icon", "!" } "Task desk" }
                 button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "users" { "true" } else { "false" }, class: if *active_console_tab.read() == "users" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("users".to_string()), span { class: "vault-tab-icon", "02" } "Users & bots" }
                 button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "revenue" { "true" } else { "false" }, class: if *active_console_tab.read() == "revenue" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("revenue".to_string()), span { class: "vault-tab-icon", "03" } "Revenue" }
                 button { r#type: "button", role: "tab", aria_selected: if *active_console_tab.read() == "subscriptions" { "true" } else { "false" }, class: if *active_console_tab.read() == "subscriptions" { "is-active" } else { "" }, onclick: move |_| active_console_tab.set("subscriptions".to_string()), span { class: "vault-tab-icon", "04" } "Subscriptions" }
@@ -4631,6 +4759,7 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             {match active_console_tab.read().as_str() {
+                "tasks" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "!" } div { h2 { "Operator task desk" } p { "A single, prioritized inbox for the live signals that deserve an operator decision." } } } },
                 "users" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "02" } div { h2 { "Users & bots" } p { "Manage customer accounts, permissions, security settings, and bot activity in one focused workspace." } } } },
                 "revenue" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "03" } div { h2 { "Revenue controls" } p { "Manage promotions, reseller operations, affiliate payouts, and commercial settings." } } } },
                 "subscriptions" => rsx! { div { class: "vault-workspace-summary", div { class: "vault-workspace-symbol", "04" } div { h2 { "Subscription analytics" } p { "Track subscription movement, recurring revenue, churn, cohorts, and monthly progression over time." } } } },
@@ -4644,6 +4773,62 @@ pub fn VaultPage(lang: Language) -> Element {
                 AdminBroadcastPanel { lang: language }
                 AnnouncementsPanel { lang: language }
                 ComplianceAuditPanel { lang: language }
+            }
+
+            div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "tasks",
+                div { class: "vault-task-grid",
+                    div { class: "vault-section-card", style: "margin-bottom: 0;",
+                        div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;",
+                            div { h3 { style: "color: var(--text-light); margin: 0;", "Priority queue" } p { style: "color: var(--text-muted); margin: 0.25rem 0 0; font-size: 0.86rem;", "Work is ordered by risk and time sensitivity. Each item opens its existing control surface." } }
+                            button { class: "btn btn-outline-custom btn-sm", onclick: refresh_admin_login_approvals_action, "Refresh queue" }
+                        }
+                        div { class: if pending_login_count > 0 { "vault-task-card is-urgent" } else { "vault-task-card" },
+                            div { class: "vault-task-priority", if pending_login_count > 0 { "NOW" } else { "CLEAR" } }
+                            div { h3 { "Admin access approvals" } p { if pending_login_count > 0 { "A privileged sign-in is awaiting review. Approve only after independent verification." } else { "No privileged sign-in requests require action." } } }
+                            button { class: "vault-task-count btn btn-link", onclick: move |_| active_console_tab.set("overview".to_string()), "{pending_login_count}" span { "pending" } }
+                        }
+                        div { class: "vault-task-card",
+                            div { class: "vault-task-priority", "LEADS" }
+                            div { h3 { "High-intent prospects" } p { "Review recently identified users and email prospects, then move the strongest conversations forward." } }
+                            button { class: "vault-task-count btn btn-link", onclick: move |_| active_console_tab.set("users".to_string()), "{hot_lead_count}" span { "to review" } }
+                        }
+                        div { class: "vault-task-card",
+                            div { class: "vault-task-priority", "CARE" }
+                            div { h3 { "Account health follow-up" } p { "Inspect disabled or dormant accounts before they become a support or retention issue." } }
+                            button { class: "vault-task-count btn btn-link", onclick: move |_| active_console_tab.set("users".to_string()), "{inactive_user_count}" span { "inactive" } }
+                        }
+                        div { class: if admin_without_mfa_count > 0 { "vault-task-card is-urgent" } else { "vault-task-card" },
+                            div { class: "vault-task-priority", "MFA" }
+                            div { h3 { "Privileged account protection" } p { if admin_without_mfa_count > 0 { "Administrators without two-factor authentication should be secured before routine account work." } else { "Every administrator in the loaded account set has two-factor authentication enabled." } } }
+                            button { class: "vault-task-count btn btn-link", onclick: move |_| { user_filter_mode.set("admin_mfa".to_string()); active_console_tab.set("users".to_string()); }, "{admin_without_mfa_count}" span { "at risk" } }
+                        }
+                        div { class: "vault-task-card",
+                            div { class: "vault-task-priority", "LEGAL" }
+                            div { h3 { "Consent & risk acknowledgements" } p { "Active accounts missing a terms, privacy, or trading-risk acknowledgement need a documented follow-up." } }
+                            button { class: "vault-task-count btn btn-link", onclick: move |_| { user_filter_mode.set("compliance".to_string()); active_console_tab.set("users".to_string()); }, "{compliance_gap_count}" span { "gaps" } }
+                        }
+                        div { class: "vault-task-card",
+                            div { class: "vault-task-priority", "MATCH" }
+                            div { h3 { "Possible duplicate identities" } p { "Accounts sharing a normalized email are grouped for review; no automatic enforcement is applied." } }
+                            button { class: "vault-task-count btn btn-link", onclick: move |_| { user_filter_mode.set("duplicates".to_string()); active_console_tab.set("users".to_string()); }, "{duplicate_email_groups}" span { "groups" } }
+                        }
+                        div { class: "vault-task-card",
+                            div { class: "vault-task-priority", "PULSE" }
+                            div { h3 { "Platform operations" } p { "Review releases, content, audit trail, and current commercial performance in the operations workspace." } }
+                            button { class: "btn btn-outline-custom btn-sm", onclick: move |_| active_console_tab.set("operations".to_string()), "Open operations" }
+                        }
+                    }
+                    aside { class: "vault-task-side",
+                        h3 { "Today at a glance" }
+                        div { class: "vault-task-side-row", span { "Managed users" } strong { "{total_users}" } }
+                        div { class: "vault-task-side-row", span { "Active accounts" } strong { "{active_users}" } }
+                        div { class: "vault-task-side-row", span { "Verified email" } strong { "{verified_users}" } }
+                        div { class: "vault-task-side-row", span { "Email follow-ups" } strong { "{unverified_user_count}" } }
+                        div { class: "vault-task-side-row", span { "Duplicate email groups" } strong { "{duplicate_email_groups}" } }
+                        div { class: "vault-task-side-row", span { "Bots in focus" } strong { "{total_bots}" } }
+                        p { style: "color: var(--text-muted); font-size: 0.8rem; line-height: 1.5; margin: 1rem 0 0;", "Counts are drawn from the same secured feeds used by the detailed admin workspaces." }
+                    }
+                }
             }
 
             div { class: "vault-tab-panel", role: "tabpanel", hidden: *active_console_tab.read() != "overview",
@@ -4944,6 +5129,9 @@ pub fn VaultPage(lang: Language) -> Element {
                                 option { value: "disabled", { t(language, "vault.workspace.filter_disabled") } }
                                 option { value: "verified", { t(language, "vault.workspace.filter_verified") } }
                                 option { value: "unverified", { t(language, "vault.workspace.filter_unverified") } }
+                                option { value: "compliance", "Compliance gaps" }
+                                option { value: "admin_mfa", "Admins without MFA" }
+                                option { value: "duplicates", "Duplicate emails" }
                             }
                         }
                         div { id: "vault-user-list", style: "display: grid; gap: 0.75rem;" ,
@@ -6882,6 +7070,56 @@ pub fn VaultPage(lang: Language) -> Element {
                                                         td { style: "padding: 0.42rem 0.35rem;", "{origin.signups}" }
                                                         td { style: "padding: 0.42rem 0.35rem;", "{origin.active_subscriptions}" }
                                                         td { style: "padding: 0.42rem 0.35rem; color: #99f6e4; font-weight: 700;", "{format_money((origin.mrr_cents as f64) / 100.0)}" }
+                                                    }
+                                                })} }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Self-reported discovery ("How did you hear about us?")
+                        {
+                            let discovery = data.discovery.clone();
+                            let answered_pct = if discovery.eligible_signups > 0 {
+                                format!("{:.0}%", (discovery.responses as f64) * 100.0 / (discovery.eligible_signups as f64))
+                            } else {
+                                "—".to_string()
+                            };
+                            let since_label = discovery
+                                .since
+                                .as_deref()
+                                .map(|value| value.chars().take(10).collect::<String>())
+                                .unwrap_or_else(|| "—".to_string());
+                            let discovery_bars: Vec<BarDatum> = discovery.breakdown.iter().map(|stat| BarDatum {
+                                label: discovery_source_label(&stat.source).to_string(),
+                                value: stat.signups as f64,
+                            }).collect();
+                            rsx! {
+                                div { style: "margin-top: 0.35rem; border-top: 1px solid var(--border-color); padding-top: 1rem;",
+                                    h5 { style: "color: var(--text-light); margin: 0 0 0.25rem;", "How did you hear about us? (self-reported)" }
+                                    p { style: "color: var(--text-muted); font-size: 0.84rem; margin: 0 0 0.8rem;",
+                                        "{discovery.responses} of {discovery.eligible_signups} new accounts answered ({answered_pct}) since {since_label}. Optional question on the register form. Answers are what people remember, not proof of where they came from: read them next to the tracked origins above, never added to them."
+                                    }
+                                    if discovery.breakdown.is_empty() {
+                                        p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0;", "No answers yet." }
+                                    } else {
+                                        BarChartSvg { bars: discovery_bars, title: Some("Signups by self-reported discovery source".to_string()), height: Some(210) }
+                                        div { style: "overflow-x: auto; margin-top: 0.85rem;",
+                                            table { style: "width: 100%; border-collapse: collapse; color: var(--text-light); font-size: 0.85rem;",
+                                                thead { tr { style: "color: var(--text-muted); text-align: right;",
+                                                    th { style: "text-align: left; padding: 0.35rem;", "Answer" }
+                                                    th { style: "padding: 0.35rem;", "Signups" }
+                                                    th { style: "padding: 0.35rem;", "Active subscriptions" }
+                                                    th { style: "padding: 0.35rem;", "Estimated MRR" }
+                                                } }
+                                                tbody { {discovery.breakdown.iter().cloned().map(|stat| rsx! {
+                                                    tr { style: "text-align: right; border-top: 1px solid var(--border-color);",
+                                                        td { style: "text-align: left; padding: 0.42rem 0.35rem; font-weight: 600;", { discovery_source_label(&stat.source) } }
+                                                        td { style: "padding: 0.42rem 0.35rem;", "{stat.signups}" }
+                                                        td { style: "padding: 0.42rem 0.35rem;", "{stat.active_subscriptions}" }
+                                                        td { style: "padding: 0.42rem 0.35rem; color: #99f6e4; font-weight: 700;", "{format_money((stat.mrr_cents as f64) / 100.0)}" }
                                                     }
                                                 })} }
                                             }

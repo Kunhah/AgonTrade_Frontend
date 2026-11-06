@@ -34,7 +34,7 @@ use crate::components::org_panel::OrgPanel;
 use crate::pages::evm_dashboard::EvmDashboardEmbed;
 use crate::pages::solana_dashboard::SolanaDashboardEmbed;
 use crate::components::strategy_forms::{
-    CopyTradingFormCard, DCAFormCard, LimitOrderFormCard, PortfolioFormCard, SniperFormCard,
+    CopyTradingFormCard, DCAFormCard, LimitOrderFormCard, SniperFormCard,
 };
 #[cfg(target_arch = "wasm32")]
 use crate::grpc;
@@ -3404,12 +3404,20 @@ pub fn DashboardPage(lang: Language) -> Element {
     let mut publish_bot_risk = use_signal(|| "medium".to_string());
     let publish_bot_busy = use_signal(|| false);
     let mut active_workspace = use_signal(|| "build".to_string());
+    // Connections tab: "wallet" shows the wallet approval steps, "exchange"
+    // the API-key form. Editing a key or arriving from the bot form's
+    // "register a key" button switches it to "exchange".
+    let mut connect_method = use_signal(|| "wallet".to_string());
+    // Sub-tab of the Data workspace; lifted here so the cockpit's sentiment
+    // chip can open it straight on Sentiment.
+    let data_tab = use_signal(|| "sentiment".to_string());
     // Deep links: `?tab=connections|build|markets|…` opens that workspace tab,
     // `?bot=<id>` selects a bot (the wizard lands here after creating one).
     #[cfg(target_arch = "wasm32")]
     {
         let mut selected_bot_id = selected_bot_id;
         let mut active_workspace = active_workspace;
+        let mut connect_method = connect_method;
         use_hook(move || {
             if let Some(tab) = crate::utils::navigation::decoded_query_param("tab") {
                 let key = match tab.as_str() {
@@ -3418,6 +3426,11 @@ pub fn DashboardPage(lang: Language) -> Element {
                     other => other,
                 };
                 active_workspace.set(key.to_string());
+            }
+            if let Some(method) = crate::utils::navigation::decoded_query_param("method") {
+                if method == "exchange" || method == "wallet" {
+                    connect_method.set(method);
+                }
             }
             if let Some(bot) = crate::utils::navigation::decoded_query_param("bot") {
                 if !bot.trim().is_empty() {
@@ -5628,6 +5641,7 @@ pub fn DashboardPage(lang: Language) -> Element {
             if !broker_slug.trim().is_empty() {
                 credential_broker.set(broker_slug);
             }
+            connect_method.set("exchange".to_string());
             active_workspace.set("brokers".to_string());
         }
     };
@@ -5679,7 +5693,13 @@ pub fn DashboardPage(lang: Language) -> Element {
         // more tabs up here: the tab strip is already at the width a phone can
         // hold, and these five belong together.
         rsx! {
-            crate::components::market_workspace::MarketWorkspace {}
+            crate::components::market_workspace::MarketWorkspace { lang: language }
+        }
+    } else if workspace_key == "data" {
+        // Every input a bot can act on: sentiment, the unified data layer and
+        // the indicator / feature-key reference.
+        rsx! {
+            crate::components::data_workspace::DataWorkspace { tab: data_tab }
         }
     } else if workspace_key == "strategies" {
         rsx! {
@@ -5706,6 +5726,10 @@ pub fn DashboardPage(lang: Language) -> Element {
                     BeginnerQuizPanel { lang: language }
                 }
             }
+        }
+    } else if workspace_key == "portfolio" {
+        rsx! {
+            crate::pages::portfolio::PortfolioWorkspace { lang: language, embedded: true }
         }
     } else if workspace_key == "automation" {
         rsx! {
@@ -5735,12 +5759,6 @@ pub fn DashboardPage(lang: Language) -> Element {
                         onclick: move |_| active_strategy.set("sniper".to_string()),
                         { t(language, "dashboard.automation.sniper") }
                     }
-                    button {
-                        r#type: "button",
-                        class: if strategy_key == "portfolio" { "dex-subtab active" } else { "dex-subtab" },
-                        onclick: move |_| active_strategy.set("portfolio".to_string()),
-                        { t(language, "dashboard.automation.portfolio") }
-                    }
                 }
                 {
                     match strategy_key.as_str() {
@@ -5748,7 +5766,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                         "dca" => rsx! { DCAFormCard {} },
                         "copy" => rsx! { CopyTradingFormCard {} },
                         "sniper" => rsx! { SniperFormCard {} },
-                        _ => rsx! { PortfolioFormCard {} },
+                        _ => rsx! { LimitOrderFormCard {} },
                     }
                 }
             }
@@ -5986,15 +6004,33 @@ pub fn DashboardPage(lang: Language) -> Element {
         // API keys without digging into Operations → Credentials. The bot form's
         // "Register a new broker API key" button switches the workspace to
         // this panel.
+        let creds_snapshot = credentials.read().clone();
+        let active_count = creds_snapshot.iter().filter(|c| c.is_active).count();
+        let revoked_count = creds_snapshot.len() - active_count;
+        let method = connect_method.read().clone();
         rsx! {
-            div {
-                div { style: "margin-bottom: 1.25rem;",
-                    crate::components::connect_to_trade::ConnectToTradePanel { lang: language }
-                }
-                div { class: "dex-section-title", style: "margin-bottom: 0.4rem;", { t(language, "dashboard.brokers.title") } }
-                div { style: "color: rgba(148,163,184,0.78); font-size: 0.9rem; margin-bottom: 0.95rem; line-height: 1.55; max-width: 60ch;",
-                    { t(language, "dashboard.brokers.description") } " "
-                    { broker_setup_guide_link(language) }
+            div { class: "cx",
+                style { {CONNECTIONS_CSS} }
+                div { class: "cx-head",
+                    div {
+                        h2 { { t(language, "dashboard.workspace.brokers") } }
+                        p {
+                            { t(language, "dashboard.conn.subtitle") } " "
+                            { broker_setup_guide_link(language) }
+                        }
+                    }
+                    div { class: "cx-stats",
+                        span { class: if active_count > 0 { "cx-stat on" } else { "cx-stat" },
+                            strong { "{active_count}" }
+                            { t(language, "dashboard.conn.active") }
+                        }
+                        if revoked_count > 0 {
+                            span { class: "cx-stat",
+                                strong { "{revoked_count}" }
+                                { t(language, "dashboard.conn.revoked") }
+                            }
+                        }
+                    }
                 }
                 if let Some(status) = credential_status.read().clone() {
                     {
@@ -6015,348 +6051,391 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                 }
 
-                // ── Add new credential ────────────────────────────────────────
-                // Two shapes depending on broker family:
-                //   - CEX (Binance, Coinbase, etc.): API key + secret + optional
-                //     passphrase. Saved via /api/credentials.
-                //   - On-chain (PancakeSwap, SushiSwap, GMX V2): no static keys.
-                //     Capture wallet address + chain for display; the user runs
-                //     the on-chain approval below via AllowanceApprovalCard.
-                {
-                    let selected_broker = credential_broker.read().clone();
-                    let selected_chain = credential_chain.read().clone();
-                    let is_onchain = is_onchain_broker_slug(&selected_broker);
-                    let chain_explorer = chain_explorer_info(&selected_chain);
-                    rsx! {
-                        div { class: "dex-indicator-panel", style: "padding: 1.15rem 1.2rem; margin-bottom: 1rem;",
-                            div { style: "color: var(--text-light); font-weight: 700; font-size: 1rem; margin-bottom: 0.7rem;", { t(language, "dashboard.brokers.add_new_key") } }
-                            div { class: "dex-form-grid",
-                                div {
-                                    label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.broker") } }
-                                    select {
-                                        class: "dex-form-control",
-                                        value: "{selected_broker}",
-                                        onchange: move |evt| credential_broker.set(evt.value()),
-                                        option { value: "", disabled: true, { t(language, "dashboard.brokers.select_broker") } }
-                                        for opt in displayed_broker_options.iter().filter(|o| o.slug != "wallet") {
-                                            option { value: "{opt.slug}", "{opt.label}" }
-                                        }
-                                    }
-                                    // Per-exchange "Connect" button + setup checklist.
-                                    // Renders nothing for on-chain or unsupported brokers,
-                                    // so the manual paste form below stays the fallback.
-                                    crate::components::exchange_connect_button::ExchangeConnectButton {
-                                        language: language,
-                                        broker_slug: selected_broker.clone(),
-                                    }
-                                }
-                                div {
-                                    label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.label") } }
-                                    input { class: "dex-form-control", r#type: "text", placeholder: "{t(language, \"dashboard.brokers.label_placeholder\")}",
-                                        value: "{credential_label.read()}",
-                                        oninput: move |evt| credential_label.set(evt.value()) }
-                                }
-                                if is_onchain {
-                                    // For on-chain brokers we capture the wallet
-                                    // address only — there's no secret to share
-                                    // with the platform. Auth happens by signing.
-                                    div {
-                                        label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.network") } }
-                                        select {
-                                            class: "dex-form-control",
-                                            value: "{selected_chain}",
-                                            onchange: move |evt| credential_chain.set(evt.value()),
-                                            for (slug, label) in supported_chains().iter() {
-                                                option { value: "{slug}", "{label}" }
+                // ── Existing credentials ──────────────────────────────────────
+                section {
+                    h3 { class: "cx-section-title", { t(language, "dashboard.conn.yours") } }
+                    if creds_snapshot.is_empty() {
+                        div { class: "cx-empty",
+                            i { class: "fas fa-plug", "aria-hidden": "true" }
+                            strong { { t(language, "dashboard.conn.empty_title") } }
+                            span { { t(language, "dashboard.conn.empty_body") } }
+                        }
+                    } else {
+                        div { class: "cx-grid",
+                            for item in creds_snapshot.iter() {
+                                {
+                                    let cid_for_revoke = item.credential_id.clone();
+                                    let cid_for_edit = item.credential_id.clone();
+                                    let label_text = item.label.clone();
+                                    let broker_label = displayed_broker_options
+                                        .iter()
+                                        .find(|o| o.slug == item.broker)
+                                        .map(|o| o.label.clone())
+                                        .unwrap_or_else(|| item.broker.clone());
+                                    let initial = broker_label.chars().next().unwrap_or('?').to_uppercase().to_string();
+                                    let cid_label = item.credential_id.clone();
+                                    let cid_short: String = cid_label.chars().take(8).collect();
+                                    let is_active = item.is_active;
+                                    rsx! {
+                                        div { class: if is_active { "cx-card" } else { "cx-card off" },
+                                            span { class: "cx-avatar", "aria-hidden": "true", "{initial}" }
+                                            div { style: "min-width: 0;",
+                                                div { class: "cx-name", title: "{label_text}", "{label_text}" }
+                                                div { class: "cx-meta",
+                                                    span { "{broker_label}" }
+                                                    span { "·" }
+                                                    span { title: "{cid_label}", style: "font-family: 'IBM Plex Mono', monospace;", "{cid_short}" }
+                                                }
                                             }
-                                        }
-                                    }
-                                    div { style: "grid-column: 1 / -1;",
-                                        label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.wallet_public_address") } }
-                                        input { class: "dex-form-control", r#type: "text", placeholder: "{t(language, \"dashboard.brokers.wallet_placeholder\")}", autocomplete: "off",
-                                            value: "{credential_api_key.read()}",
-                                            oninput: move |evt| credential_api_key.set(evt.value()) }
-                                        small { style: "display: block; color: rgba(148,163,184,0.7); margin-top: 0.3rem; font-size: 0.78rem; line-height: 1.5;",
-                                            { t(language, "dashboard.brokers.wallet_help") } }
-                                    }
-                                } else {
-                                    div {
-                                        label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.api_key") } }
-                                        input { class: "dex-form-control", r#type: "password", placeholder: "{t(language, \"dashboard.brokers.api_key_placeholder\")}", autocomplete: "off",
-                                            value: "{credential_api_key.read()}",
-                                            oninput: move |evt| credential_api_key.set(evt.value()) }
-                                    }
-                                    div {
-                                        label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.api_secret") } }
-                                        input { class: "dex-form-control", r#type: "password", placeholder: "{t(language, \"dashboard.brokers.api_secret_placeholder\")}", autocomplete: "off",
-                                            value: "{credential_secret_key.read()}",
-                                            oninput: move |evt| credential_secret_key.set(evt.value()) }
-                                    }
-                                    div {
-                                        label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.passphrase_optional") } }
-                                        input { class: "dex-form-control", r#type: "password", placeholder: "{t(language, \"dashboard.brokers.passphrase_help\")}", autocomplete: "off",
-                                            value: "{credential_passphrase.read()}",
-                                            oninput: move |evt| credential_passphrase.set(evt.value()) }
-                                    }
-                                    label {
-                                        style: "display: flex; gap: 0.5rem; align-items: flex-start; cursor: pointer; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-top: 0.2rem;",
-                                        input {
-                                            r#type: "checkbox",
-                                            checked: *credential_is_testnet.read(),
-                                            onchange: move |_| { let v = *credential_is_testnet.read(); credential_is_testnet.set(!v); },
-                                        }
-                                        span { "Testnet / sandbox keys — route this bot's orders to the exchange testnet (e.g. Binance testnet). Leave off for real (mainnet) trading." }
-                                    }
-                                }
-                            }
-                            div { style: "display: flex; gap: 0.5rem; margin-top: 0.85rem; flex-wrap: wrap; align-items: center;",
-                                // Inline closure so the save action is colocated with
-                                // the button — the previous indirection through a
-                                // top-of-function closure made the click handler a
-                                // moving target during refactors and broke silently.
-                                button {
-                                    r#type: "button",
-                                    class: "dex-workspace-tab active",
-                                    onclick: move |_| {
-                                        let broker = credential_broker.read().trim().to_string();
-                                        let label = credential_label.read().trim().to_string();
-                                        let api_key = credential_api_key.read().trim().to_string();
-                                        let secret_key = credential_secret_key.read().trim().to_string();
-                                        let passphrase = optional_string(credential_passphrase.read().as_str());
-                                        let is_testnet = *credential_is_testnet.read();
-                                        let editing_id = editing_credential_id.read().clone();
-
-                                        if broker.is_empty() {
-                                            credential_status.set(Some(t(language, "dashboard.brokers.pick_broker").to_string()));
-                                            return;
-                                        }
-                                        if label.is_empty() {
-                                            credential_status.set(Some(t(language, "dashboard.brokers.add_label").to_string()));
-                                            return;
-                                        }
-                                        let onchain = is_onchain_broker_slug(&broker);
-                                        if !onchain && (api_key.is_empty() || secret_key.is_empty()) {
-                                            credential_status.set(Some(t(language, "dashboard.brokers.api_required").to_string()));
-                                            return;
-                                        }
-                                        if onchain && api_key.is_empty() {
-                                            credential_status.set(Some(t(language, "dashboard.brokers.wallet_required").to_string()));
-                                            return;
-                                        }
-
-                                        credential_status.set(Some(t(language, "dashboard.brokers.saving_credential").to_string()));
-
-                                        // When editing an existing credential we go through
-                                        // /rotate so the credential_id stays the same and any
-                                        // bots already wired to it keep working. Creating a
-                                        // new credential always uses POST /api/credentials.
-                                        if let Some(cid) = editing_id {
-                                            let rotate_payload = CredentialRotatePayload {
-                                                api_key: api_key.clone(),
-                                                secret_key: if onchain { String::new() } else { secret_key.clone() },
-                                                passphrase: passphrase.clone(),
-                                            };
-
-                                            #[cfg(target_arch = "wasm32")]
-                                            spawn_local(async move {
-                                                match rotate_credential(&cid, rotate_payload).await {
-                                                    Ok(_) => match fetch_credentials().await {
-                                                        Ok(items) => {
-                                                            credentials.set(items);
-                                                            credential_broker.set(String::new());
-                                                            credential_label.set(String::new());
-                                                            credential_api_key.set(String::new());
-                                                            credential_secret_key.set(String::new());
-                                                            credential_passphrase.set(String::new());
-                                                            editing_credential_id.set(None);
-                                                            credential_status.set(Some(t(language, "dashboard.brokers.credential_saved").to_string()));
-                                                        }
-                                                        Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed_refresh")))),
-                                                    },
-                                                    Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed")))),
-                                                }
-                                            });
-                                            #[cfg(not(target_arch = "wasm32"))]
-                                            { let _ = rotate_payload; let _ = cid; }
-                                        } else {
-                                            let payload = CredentialCreatePayload {
-                                                broker: broker.clone(),
-                                                label: label.clone(),
-                                                api_key: api_key.clone(),
-                                                // On-chain has no secret; send empty.
-                                                secret_key: if onchain { String::new() } else { secret_key.clone() },
-                                                passphrase: passphrase.clone(),
-                                                is_testnet,
-                                            };
-
-                                            #[cfg(target_arch = "wasm32")]
-                                            spawn_local(async move {
-                                                match create_credential(payload).await {
-                                                    Ok(_) => match fetch_credentials().await {
-                                                        Ok(items) => {
-                                                            credentials.set(items);
-                                                            credential_broker.set(String::new());
-                                                            credential_label.set(String::new());
-                                                            credential_api_key.set(String::new());
-                                                            credential_secret_key.set(String::new());
-                                                            credential_passphrase.set(String::new());
-                                                            credential_is_testnet.set(false);
-                                                            credential_status.set(Some(t(language, "dashboard.brokers.credential_saved").to_string()));
-                                                        }
-                                                        Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed_refresh")))),
-                                                    },
-                                                    Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed")))),
-                                                }
-                                            });
-                                            #[cfg(not(target_arch = "wasm32"))]
-                                            { let _ = payload; }
-                                        }
-                                    },
-                                    {
-                                        if editing_credential_id.read().is_some() {
-                                            t(language, "dashboard.brokers.save_changes")
-                                        } else {
-                                            t(language, "dashboard.brokers.save_key")
-                                        }
-                                    }
-                                }
-                                if editing_credential_id.read().is_some() {
-                                    button {
-                                        r#type: "button",
-                                        class: "dex-workspace-tab",
-                                        onclick: move |_| {
-                                            editing_credential_id.set(None);
-                                            credential_broker.set(String::new());
-                                            credential_label.set(String::new());
-                                            credential_api_key.set(String::new());
-                                            credential_secret_key.set(String::new());
-                                            credential_passphrase.set(String::new());
-                                            credential_status.set(None);
-                                        },
-                                        { t(language, "dashboard.brokers.cancel_edit") }
-                                    }
-                                }
-                                button { r#type: "button", class: "dex-workspace-tab", onclick: move |_| refresh_credentials(()), { t(language, "dashboard.brokers.refresh_list") } }
-                            }
-                            // On-chain brokers need a one-time approval so the
-                            // trading contract can move tokens on the user's behalf.
-                            // Includes a transparency block linking the contract on
-                            // the network's block explorer so users can verify the
-                            // code (and the "transfer back" guarantee) themselves.
-                            if is_onchain {
-                                div { style: "margin-top: 1rem; padding: 0.95rem 1.05rem; border-radius: 12px; border: 1px solid rgba(0, 178, 252, 0.126); background: rgba(0, 178, 252, 0.035);",
-                                    div { style: "color: var(--text-light); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.4rem;",
-                                        "{t(language, \"dashboard.brokers.verify_contract_title\")} " { chain_explorer.display_name } }
-                                    p { style: "color: rgba(148,163,184,0.85); font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.65rem;",
-                                        "{t(language, \"dashboard.brokers.verify_contract_body\")} " { chain_explorer.display_name } "." }
-                                    if let Some(spender) = chain_explorer.spender_address {
-                                        {
-                                            let explorer_link = format!("{}/address/{}", chain_explorer.explorer_base, spender);
-                                            rsx! {
-                                                div { style: "display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; font-family: 'IBM Plex Mono', monospace; font-size: 0.8rem;",
-                                                    span { style: "color: rgba(148,163,184,0.7);", { t(language, "dashboard.brokers.trading_contract") } }
-                                                    a {
-                                                        href: "{explorer_link}",
-                                                        target: "_blank",
-                                                        rel: "noopener noreferrer",
-                                                        style: "color: var(--accent-brand-light); text-decoration: underline; word-break: break-all;",
-                                                        "{spender}"
+                                            span { class: if is_active { "cx-pill ok" } else { "cx-pill off" },
+                                                { if is_active { t(language, "dashboard.brokers.active") } else { t(language, "dashboard.brokers.revoked") } }
+                                            }
+                                            if is_active {
+                                                div { class: "cx-actions",
+                                                    // Edit pulls the decrypted credential via
+                                                    // /api/credentials/:id/reveal and pre-fills the
+                                                    // form. Save then routes through /rotate so the
+                                                    // credential_id stays stable for any wired bots.
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "cx-btn",
+                                                        onclick: move |_| {
+                                                            let cid = cid_for_edit.clone();
+                                                            credential_status.set(Some(t(language, "dashboard.brokers.loading_credential").to_string()));
+                                                            #[cfg(target_arch = "wasm32")]
+                                                            spawn_local(async move {
+                                                                match reveal_credential(&cid).await {
+                                                                    Ok(revealed) => {
+                                                                        credential_broker.set(revealed.broker);
+                                                                        credential_label.set(revealed.label);
+                                                                        credential_api_key.set(revealed.api_key);
+                                                                        credential_secret_key.set(revealed.secret_key);
+                                                                        credential_passphrase.set(revealed.passphrase.unwrap_or_default());
+                                                                        editing_credential_id.set(Some(revealed.credential_id));
+                                                                        connect_method.set("exchange".to_string());
+                                                                        credential_status.set(Some(t(language, "dashboard.brokers.editing_credential").to_string()));
+                                                                        // Bring the now-filled form into view.
+                                                                        if let Some(el) = web_sys::window()
+                                                                            .and_then(|w| w.document())
+                                                                            .and_then(|d| d.get_element_by_id("cx-add"))
+                                                                        {
+                                                                            el.scroll_into_view();
+                                                                        }
+                                                                    }
+                                                                    Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.load_failed")))),
+                                                                }
+                                                            });
+                                                            #[cfg(not(target_arch = "wasm32"))]
+                                                            { let _ = cid; }
+                                                        },
+                                                        i { class: "fas fa-pen", "aria-hidden": "true" }
+                                                        { t(language, "dashboard.brokers.edit") }
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "cx-btn danger",
+                                                        onclick: move |_| revoke_credential_action(cid_for_revoke.clone()),
+                                                        i { class: "fas fa-ban", "aria-hidden": "true" }
+                                                        { t(language, "dashboard.brokers.revoke") }
                                                     }
                                                 }
                                             }
                                         }
-                                    } else {
-                                        p { style: "color: rgba(148,163,184,0.7); font-size: 0.82rem; margin: 0;",
-                                            { t(language, "dashboard.brokers.protocol_level") } }
                                     }
-                                }
-                                div { style: "margin-top: 1rem;",
-                                    AllowanceApprovalCard { lang: language }
                                 }
                             }
                         }
                     }
                 }
 
-                // ── Existing credentials ──────────────────────────────────────
-                div { class: "dex-indicator-panel", style: "padding: 1.15rem 1.2rem; margin-bottom: 1rem;",
-                    div { style: "color: var(--text-light); font-weight: 700; font-size: 1rem; margin-bottom: 0.7rem;", { t(language, "dashboard.brokers.saved_keys") } }
-                    {
-                        let creds_snapshot = credentials.read().clone();
-                        if creds_snapshot.is_empty() {
-                            rsx! {
-                                div { style: "color: rgba(148,163,184,0.7); font-size: 0.86rem;", { t(language, "dashboard.brokers.no_keys_saved") } }
+                // ── Add a connection ──────────────────────────────────────────
+                section { id: "cx-add",
+                    h3 { class: "cx-section-title", { t(language, "dashboard.conn.add") } }
+                    div { class: "cx-methods", role: "radiogroup", "aria-label": t(language, "dashboard.conn.add"),
+                        button {
+                            r#type: "button",
+                            role: "radio",
+                            class: "cx-method",
+                            "aria-checked": if method == "wallet" { "true" } else { "false" },
+                            onclick: move |_| connect_method.set("wallet".to_string()),
+                            span { class: "ic", i { class: "fas fa-wallet", "aria-hidden": "true" } }
+                            span { class: "t",
+                                { t(language, "connect.choice.wallet") }
+                                span { class: "eq-pill eq-pill--accent", style: "font-size: 0.68rem;", { t(language, "connect.choice.recommended") } }
                             }
-                        } else {
+                            span { class: "b", { t(language, "connect.choice.wallet_body") } }
+                        }
+                        button {
+                            r#type: "button",
+                            role: "radio",
+                            class: "cx-method",
+                            "aria-checked": if method == "exchange" { "true" } else { "false" },
+                            onclick: move |_| connect_method.set("exchange".to_string()),
+                            span { class: "ic", i { class: "fas fa-key", "aria-hidden": "true" } }
+                            span { class: "t", { t(language, "connect.choice.exchange") } }
+                            span { class: "b", { t(language, "connect.choice.exchange_body") } }
+                        }
+                    }
+                    if method == "wallet" {
+                        crate::components::connect_to_trade::ConnectToTradePanel { lang: language, embedded: true }
+                    } else {
+                        // ── Add new credential ────────────────────────────────────────
+                        // Two shapes depending on broker family:
+                        //   - CEX (Binance, Coinbase, etc.): API key + secret + optional
+                        //     passphrase. Saved via /api/credentials.
+                        //   - On-chain (PancakeSwap, SushiSwap, GMX V2): no static keys.
+                        //     Capture wallet address + chain for display; the user runs
+                        //     the on-chain approval below via AllowanceApprovalCard.
+                        {
+                            let selected_broker = credential_broker.read().clone();
+                            let selected_chain = credential_chain.read().clone();
+                            let is_onchain = is_onchain_broker_slug(&selected_broker);
+                            let chain_explorer = chain_explorer_info(&selected_chain);
                             rsx! {
-                                div { style: "display: grid; gap: 0.45rem;",
-                                    for item in creds_snapshot.iter() {
-                                        {
-                                            let cid_for_revoke = item.credential_id.clone();
-                                            let cid_for_edit = item.credential_id.clone();
-                                            let label_text = item.label.clone();
-                                            let broker_label = item.broker.clone();
-                                            let cid_label = item.credential_id.clone();
-                                            let is_active = item.is_active;
-                                            rsx! {
-                                                div { style: "display: flex; gap: 0.7rem; align-items: center; flex-wrap: wrap; padding: 0.55rem 0.75rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.02);",
-                                                    div { style: "flex: 1 1 auto; min-width: 200px;",
-                                                        div { style: "color: var(--text-light); font-weight: 600; font-size: 0.92rem;", "{label_text}" }
-                                                        div { style: "color: rgba(148,163,184,0.6); font-size: 0.78rem; margin-top: 0.15rem;", "{broker_label} · {cid_label}" }
-                                                    }
-                                                    span {
-                                                        style: if is_active { "padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(0, 178, 252, 0.224); background: rgba(0, 178, 252, 0.084); color: var(--accent-brand);" } else { "padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(248,113,113,0.45); background: rgba(64,12,12,0.55); color: #fecaca;" },
-                                                        { if is_active { t(language, "dashboard.brokers.active") } else { t(language, "dashboard.brokers.revoked") } }
-                                                    }
-                                                    if is_active {
-                                                        // Edit pulls the decrypted credential via
-                                                        // /api/credentials/:id/reveal and pre-fills the
-                                                        // form. Save then routes through /rotate so the
-                                                        // credential_id stays stable for any wired bots.
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "dex-workspace-tab",
-                                                            style: "padding: 0.3rem 0.7rem; font-size: 0.78rem;",
-                                                            onclick: move |_| {
-                                                                let cid = cid_for_edit.clone();
-                                                                credential_status.set(Some(t(language, "dashboard.brokers.loading_credential").to_string()));
-                                                                #[cfg(target_arch = "wasm32")]
-                                                                spawn_local(async move {
-                                                                    match reveal_credential(&cid).await {
-                                                                        Ok(revealed) => {
-                                                                            credential_broker.set(revealed.broker);
-                                                                            credential_label.set(revealed.label);
-                                                                            credential_api_key.set(revealed.api_key);
-                                                                            credential_secret_key.set(revealed.secret_key);
-                                                                            credential_passphrase.set(revealed.passphrase.unwrap_or_default());
-                                                                            editing_credential_id.set(Some(revealed.credential_id));
-                                                                            credential_status.set(Some(t(language, "dashboard.brokers.editing_credential").to_string()));
-                                                                            // Scroll back to the form so the user
-                                                                            // sees the populated fields right away
-                                                                            // instead of staring at the saved-keys
-                                                                            // list they just clicked from.
-                                                                            if let Some(window) = web_sys::window() {
-                                                                                window.scroll_to_with_x_and_y(0.0, 0.0);
-                                                                            }
-                                                                        }
-                                                                        Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.load_failed")))),
-                                                                    }
-                                                                });
-                                                                #[cfg(not(target_arch = "wasm32"))]
-                                                                { let _ = cid; }
-                                                            },
-                                                            { t(language, "dashboard.brokers.edit") }
-                                                        }
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "dex-workspace-tab",
-                                                            style: "color: #ff7070; border-color: rgba(255,100,100,0.25); padding: 0.3rem 0.7rem; font-size: 0.78rem;",
-                                                            onclick: move |_| revoke_credential_action(cid_for_revoke.clone()),
-                                                            { t(language, "dashboard.brokers.revoke") }
-                                                        }
+                                div { class: "dex-indicator-panel", style: "padding: 1.15rem 1.2rem; margin-bottom: 1rem;",
+                                    div { style: "color: var(--text-light); font-weight: 700; font-size: 1rem; margin-bottom: 0.7rem;", { t(language, "dashboard.brokers.add_new_key") } }
+                                    div { class: "dex-form-grid",
+                                        div {
+                                            label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.broker") } }
+                                            select {
+                                                class: "dex-form-control",
+                                                value: "{selected_broker}",
+                                                onchange: move |evt| credential_broker.set(evt.value()),
+                                                option { value: "", disabled: true, { t(language, "dashboard.brokers.select_broker") } }
+                                                for opt in displayed_broker_options.iter().filter(|o| o.slug != "wallet") {
+                                                    option { value: "{opt.slug}", "{opt.label}" }
+                                                }
+                                            }
+                                            // Per-exchange "Connect" button + setup checklist.
+                                            // Renders nothing for on-chain or unsupported brokers,
+                                            // so the manual paste form below stays the fallback.
+                                            crate::components::exchange_connect_button::ExchangeConnectButton {
+                                                language: language,
+                                                broker_slug: selected_broker.clone(),
+                                            }
+                                        }
+                                        div {
+                                            label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.label") } }
+                                            input { class: "dex-form-control", r#type: "text", placeholder: "{t(language, \"dashboard.brokers.label_placeholder\")}",
+                                                value: "{credential_label.read()}",
+                                                oninput: move |evt| credential_label.set(evt.value()) }
+                                        }
+                                        if is_onchain {
+                                            // For on-chain brokers we capture the wallet
+                                            // address only — there's no secret to share
+                                            // with the platform. Auth happens by signing.
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.network") } }
+                                                select {
+                                                    class: "dex-form-control",
+                                                    value: "{selected_chain}",
+                                                    onchange: move |evt| credential_chain.set(evt.value()),
+                                                    for (slug, label) in supported_chains().iter() {
+                                                        option { value: "{slug}", "{label}" }
                                                     }
                                                 }
                                             }
+                                            div { style: "grid-column: 1 / -1;",
+                                                label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.wallet_public_address") } }
+                                                input { class: "dex-form-control", r#type: "text", placeholder: "{t(language, \"dashboard.brokers.wallet_placeholder\")}", autocomplete: "off",
+                                                    value: "{credential_api_key.read()}",
+                                                    oninput: move |evt| credential_api_key.set(evt.value()) }
+                                                small { style: "display: block; color: rgba(148,163,184,0.7); margin-top: 0.3rem; font-size: 0.78rem; line-height: 1.5;",
+                                                    { t(language, "dashboard.brokers.wallet_help") } }
+                                            }
+                                        } else {
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.api_key") } }
+                                                input { class: "dex-form-control", r#type: "password", placeholder: "{t(language, \"dashboard.brokers.api_key_placeholder\")}", autocomplete: "off",
+                                                    value: "{credential_api_key.read()}",
+                                                    oninput: move |evt| credential_api_key.set(evt.value()) }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.api_secret") } }
+                                                input { class: "dex-form-control", r#type: "password", placeholder: "{t(language, \"dashboard.brokers.api_secret_placeholder\")}", autocomplete: "off",
+                                                    value: "{credential_secret_key.read()}",
+                                                    oninput: move |evt| credential_secret_key.set(evt.value()) }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-bottom: 0.3rem; font-weight: 600;", { t(language, "dashboard.brokers.passphrase_optional") } }
+                                                input { class: "dex-form-control", r#type: "password", placeholder: "{t(language, \"dashboard.brokers.passphrase_help\")}", autocomplete: "off",
+                                                    value: "{credential_passphrase.read()}",
+                                                    oninput: move |evt| credential_passphrase.set(evt.value()) }
+                                            }
+                                            label {
+                                                style: "display: flex; gap: 0.5rem; align-items: flex-start; cursor: pointer; font-size: 0.8rem; color: rgba(148,163,184,0.85); margin-top: 0.2rem;",
+                                                input {
+                                                    r#type: "checkbox",
+                                                    checked: *credential_is_testnet.read(),
+                                                    onchange: move |_| { let v = *credential_is_testnet.read(); credential_is_testnet.set(!v); },
+                                                }
+                                                span { { t(language, "dashboard.conn.testnet") } }
+                                            }
+                                        }
+                                    }
+                                    div { style: "display: flex; gap: 0.5rem; margin-top: 0.85rem; flex-wrap: wrap; align-items: center;",
+                                        // Inline closure so the save action is colocated with
+                                        // the button — the previous indirection through a
+                                        // top-of-function closure made the click handler a
+                                        // moving target during refactors and broke silently.
+                                        button {
+                                            r#type: "button",
+                                            class: "dex-workspace-tab active",
+                                            onclick: move |_| {
+                                                let broker = credential_broker.read().trim().to_string();
+                                                let label = credential_label.read().trim().to_string();
+                                                let api_key = credential_api_key.read().trim().to_string();
+                                                let secret_key = credential_secret_key.read().trim().to_string();
+                                                let passphrase = optional_string(credential_passphrase.read().as_str());
+                                                let is_testnet = *credential_is_testnet.read();
+                                                let editing_id = editing_credential_id.read().clone();
+
+                                                if broker.is_empty() {
+                                                    credential_status.set(Some(t(language, "dashboard.brokers.pick_broker").to_string()));
+                                                    return;
+                                                }
+                                                if label.is_empty() {
+                                                    credential_status.set(Some(t(language, "dashboard.brokers.add_label").to_string()));
+                                                    return;
+                                                }
+                                                let onchain = is_onchain_broker_slug(&broker);
+                                                if !onchain && (api_key.is_empty() || secret_key.is_empty()) {
+                                                    credential_status.set(Some(t(language, "dashboard.brokers.api_required").to_string()));
+                                                    return;
+                                                }
+                                                if onchain && api_key.is_empty() {
+                                                    credential_status.set(Some(t(language, "dashboard.brokers.wallet_required").to_string()));
+                                                    return;
+                                                }
+
+                                                credential_status.set(Some(t(language, "dashboard.brokers.saving_credential").to_string()));
+
+                                                // When editing an existing credential we go through
+                                                // /rotate so the credential_id stays the same and any
+                                                // bots already wired to it keep working. Creating a
+                                                // new credential always uses POST /api/credentials.
+                                                if let Some(cid) = editing_id {
+                                                    let rotate_payload = CredentialRotatePayload {
+                                                        api_key: api_key.clone(),
+                                                        secret_key: if onchain { String::new() } else { secret_key.clone() },
+                                                        passphrase: passphrase.clone(),
+                                                    };
+
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    spawn_local(async move {
+                                                        match rotate_credential(&cid, rotate_payload).await {
+                                                            Ok(_) => match fetch_credentials().await {
+                                                                Ok(items) => {
+                                                                    credentials.set(items);
+                                                                    credential_broker.set(String::new());
+                                                                    credential_label.set(String::new());
+                                                                    credential_api_key.set(String::new());
+                                                                    credential_secret_key.set(String::new());
+                                                                    credential_passphrase.set(String::new());
+                                                                    editing_credential_id.set(None);
+                                                                    credential_status.set(Some(t(language, "dashboard.brokers.credential_saved").to_string()));
+                                                                }
+                                                                Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed_refresh")))),
+                                                            },
+                                                            Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed")))),
+                                                        }
+                                                    });
+                                                    #[cfg(not(target_arch = "wasm32"))]
+                                                    { let _ = rotate_payload; let _ = cid; }
+                                                } else {
+                                                    let payload = CredentialCreatePayload {
+                                                        broker: broker.clone(),
+                                                        label: label.clone(),
+                                                        api_key: api_key.clone(),
+                                                        // On-chain has no secret; send empty.
+                                                        secret_key: if onchain { String::new() } else { secret_key.clone() },
+                                                        passphrase: passphrase.clone(),
+                                                        is_testnet,
+                                                    };
+
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    spawn_local(async move {
+                                                        match create_credential(payload).await {
+                                                            Ok(_) => match fetch_credentials().await {
+                                                                Ok(items) => {
+                                                                    credentials.set(items);
+                                                                    credential_broker.set(String::new());
+                                                                    credential_label.set(String::new());
+                                                                    credential_api_key.set(String::new());
+                                                                    credential_secret_key.set(String::new());
+                                                                    credential_passphrase.set(String::new());
+                                                                    credential_is_testnet.set(false);
+                                                                    credential_status.set(Some(t(language, "dashboard.brokers.credential_saved").to_string()));
+                                                                }
+                                                                Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed_refresh")))),
+                                                            },
+                                                            Err(err) => credential_status.set(Some(format!("{} {err}", t(language, "dashboard.brokers.save_failed")))),
+                                                        }
+                                                    });
+                                                    #[cfg(not(target_arch = "wasm32"))]
+                                                    { let _ = payload; }
+                                                }
+                                            },
+                                            {
+                                                if editing_credential_id.read().is_some() {
+                                                    t(language, "dashboard.brokers.save_changes")
+                                                } else {
+                                                    t(language, "dashboard.brokers.save_key")
+                                                }
+                                            }
+                                        }
+                                        if editing_credential_id.read().is_some() {
+                                            button {
+                                                r#type: "button",
+                                                class: "dex-workspace-tab",
+                                                onclick: move |_| {
+                                                    editing_credential_id.set(None);
+                                                    credential_broker.set(String::new());
+                                                    credential_label.set(String::new());
+                                                    credential_api_key.set(String::new());
+                                                    credential_secret_key.set(String::new());
+                                                    credential_passphrase.set(String::new());
+                                                    credential_status.set(None);
+                                                },
+                                                { t(language, "dashboard.brokers.cancel_edit") }
+                                            }
+                                        }
+                                        button { r#type: "button", class: "dex-workspace-tab", onclick: move |_| refresh_credentials(()), { t(language, "dashboard.brokers.refresh_list") } }
+                                    }
+                                    // On-chain brokers need a one-time approval so the
+                                    // trading contract can move tokens on the user's behalf.
+                                    // Includes a transparency block linking the contract on
+                                    // the network's block explorer so users can verify the
+                                    // code (and the "transfer back" guarantee) themselves.
+                                    if is_onchain {
+                                        div { style: "margin-top: 1rem; padding: 0.95rem 1.05rem; border-radius: 12px; border: 1px solid rgba(0, 178, 252, 0.126); background: rgba(0, 178, 252, 0.035);",
+                                            div { style: "color: var(--text-light); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.4rem;",
+                                                "{t(language, \"dashboard.brokers.verify_contract_title\")} " { chain_explorer.display_name } }
+                                            p { style: "color: rgba(148,163,184,0.85); font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.65rem;",
+                                                "{t(language, \"dashboard.brokers.verify_contract_body\")} " { chain_explorer.display_name } "." }
+                                            if let Some(spender) = chain_explorer.spender_address {
+                                                {
+                                                    let explorer_link = format!("{}/address/{}", chain_explorer.explorer_base, spender);
+                                                    rsx! {
+                                                        div { style: "display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; font-family: 'IBM Plex Mono', monospace; font-size: 0.8rem;",
+                                                            span { style: "color: rgba(148,163,184,0.7);", { t(language, "dashboard.brokers.trading_contract") } }
+                                                            a {
+                                                                href: "{explorer_link}",
+                                                                target: "_blank",
+                                                                rel: "noopener noreferrer",
+                                                                style: "color: var(--accent-brand-light); text-decoration: underline; word-break: break-all;",
+                                                                "{spender}"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                p { style: "color: rgba(148,163,184,0.7); font-size: 0.82rem; margin: 0;",
+                                                    { t(language, "dashboard.brokers.protocol_level") } }
+                                            }
+                                        }
+                                        div { style: "margin-top: 1rem;",
+                                            AllowanceApprovalCard { lang: language }
                                         }
                                     }
                                 }
@@ -7731,6 +7810,18 @@ pub fn DashboardPage(lang: Language) -> Element {
                 }
             }
         }
+    } else if bot_tab_key == "data" {
+        // Strategy live state, full metrics and stored walk-forward runs.
+        match selected_bot.as_ref().map(|bot| bot.id.clone()) {
+            Some(bot_id) => rsx! {
+                crate::components::bot_live_data::BotLiveData { key: "{bot_id}", bot_id: bot_id.clone() }
+            },
+            None => rsx! {
+                div { class: "dex-research-card", style: "margin-top: 16px; color: rgba(148,163,184,0.72); font-size: 0.85rem;",
+                    "Create or select a bot to see its live state, metrics and validation history."
+                }
+            },
+        }
     } else if bot_tab_key == "indicators" {
         let ml_run_predict = {
             to_owned![
@@ -8367,9 +8458,27 @@ pub fn DashboardPage(lang: Language) -> Element {
                             div { style: "color: rgba(148,163,184,0.55); font-size: 0.72rem; margin-top: 0.22rem;", { t(language, "dashboard.research.backtest_end_help") } }
                         }
                     }
-                    // Unified data layer: dataset catalog, IC feature screen,
-                    // and user CSV uploads (ext: features).
-                    crate::components::research_panel::ResearchDataPanel {}
+                    // The unified data layer (catalogue, IC screen, uploads) lives
+                    // in the Data workspace; point there instead of nesting it
+                    // inside this form.
+                    div { style: "display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; margin-top:0.9rem; color: rgba(148,163,184,0.72); font-size:0.8rem;",
+                        span { "Looking for ext: data columns, the IC signal screen or your uploads?" }
+                        button {
+                            r#type: "button",
+                            class: "dex-workspace-tab",
+                            onclick: {
+                                let mut data_tab = data_tab;
+                                let mut active_workspace = active_workspace;
+                                move |_| {
+                                    data_tab.set("layer".to_string());
+                                    active_workspace.set("data".to_string());
+                                    scroll_to_workspace();
+                                }
+                            },
+                            i { class: "fas fa-database", style: "margin-right:0.35rem;" }
+                            "Open the data layer"
+                        }
+                    }
                     if research_mode.read().as_str() == "simple" {
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; margin-top: 0.95rem;" ,
                             div {
@@ -9434,6 +9543,18 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         span { class: "dex-cockpit-divider" }
                                         span { class: "dex-cockpit-live is-idle", { t(language, "dashboard.cockpit.signed_out") } }
                                     }
+                                    span { class: "dex-cockpit-divider" }
+                                    crate::components::sentiment_panel::SentimentChip {
+                                        on_open: {
+                                            let mut data_tab = data_tab;
+                                            let mut active_workspace = active_workspace;
+                                            move |_| {
+                                                data_tab.set("sentiment".to_string());
+                                                active_workspace.set("data".to_string());
+                                                scroll_to_workspace();
+                                            }
+                                        },
+                                    }
                                 }
                                 div { class: "dex-cockpit-actions",
                                     if signed_in {
@@ -9622,6 +9743,12 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                             button {
                                 r#type: "button",
+                                class: if bot_tab_key == "data" { "dex-tab-btn active" } else { "dex-tab-btn" },
+                                onclick: move |_| active_bot_tab.set("data".to_string()),
+                                "Data"
+                            }
+                            button {
+                                r#type: "button",
                                 class: if bot_tab_key == "indicators" { "dex-tab-btn active" } else { "dex-tab-btn" },
                                 onclick: move |_| active_bot_tab.set("indicators".to_string()),
                                 { t(language, "dashboard.tab.indicators") }
@@ -9666,7 +9793,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                 }
 
-                div { class: "dex-workspace",
+                div { class: "dex-workspace", id: "dex-workspace",
                     div { class: "dex-section-title", { t(language, "dashboard.workspace.title") } }
                     // Each workspace tab gets a Font Awesome glyph in front of
                     // its label to make the active section easier to scan at a
@@ -9690,6 +9817,24 @@ pub fn DashboardPage(lang: Language) -> Element {
                             onclick: move |_| active_workspace.set("markets".to_string()),
                             i { class: "fas fa-chart-area", style: "margin-right: 0.45rem; opacity: 0.85;" }
                             "Markets"
+                        }
+                        button {
+                            r#type: "button",
+                            role: "tab",
+                            "aria-selected": workspace_key == "portfolio",
+                            class: if workspace_key == "portfolio" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("portfolio".to_string()),
+                            i { class: "fas fa-pie-chart", style: "margin-right: 0.45rem; opacity: 0.85;" }
+                            { t(language, "nav.portfolio") }
+                        }
+                        button {
+                            r#type: "button",
+                            role: "tab",
+                            "aria-selected": workspace_key == "data",
+                            class: if workspace_key == "data" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("data".to_string()),
+                            i { class: "fas fa-database", style: "margin-right: 0.45rem; opacity: 0.85;" }
+                            "Data"
                         }
                         // Strategies workspace tab temporarily hidden (panel code still present).
                         // button {
@@ -12613,6 +12758,57 @@ async fn fetch_admin_overview(_active_bots: usize) -> Result<AdminOverview, Stri
     Ok(AdminOverview::default())
 }
 
+/// Connections tab layout. Scoped by the `cx-` prefix; colours follow the
+/// dashboard's existing brand blue and slate text.
+const CONNECTIONS_CSS: &str = r#"
+.cx { display: grid; gap: 1.6rem; }
+.cx section { min-width: 0; }
+.cx-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; padding-bottom: 1.1rem; border-bottom: 1px solid rgba(148,163,184,0.12); }
+.cx-head h2 { margin: 0; font-size: 1.3rem; color: var(--text-light); letter-spacing: -0.01em; }
+.cx-head p { margin: 0.35rem 0 0; color: rgba(148,163,184,0.85); font-size: 0.9rem; line-height: 1.55; max-width: 62ch; }
+.cx-stats { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.cx-stat { display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.4rem 0.8rem; border-radius: 999px; border: 1px solid rgba(148,163,184,0.2); background: rgba(255,255,255,0.02); font-size: 0.8rem; color: rgba(148,163,184,0.9); }
+.cx-stat strong { color: var(--text-light); font-size: 1rem; font-variant-numeric: tabular-nums; }
+.cx-stat.on { border-color: rgba(0,178,252,0.35); background: rgba(0,178,252,0.06); }
+.cx-stat.on strong { color: var(--accent-brand, #00b2fc); }
+.cx-section-title { margin: 0 0 0.75rem; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: rgba(148,163,184,0.85); }
+.cx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 0.75rem; }
+.cx-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.6rem 0.8rem; align-items: center; padding: 0.9rem 1rem; border-radius: 14px; border: 1px solid rgba(148,163,184,0.14); background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.01)); transition: border-color 0.15s ease; }
+.cx-card:hover { border-color: rgba(0,178,252,0.35); }
+.cx-card.off { opacity: 0.6; }
+.cx-avatar { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; font-size: 1rem; color: #dff4ff; background: rgba(0,178,252,0.14); border: 1px solid rgba(0,178,252,0.3); }
+.cx-card.off .cx-avatar { color: rgba(148,163,184,0.9); background: rgba(148,163,184,0.1); border-color: rgba(148,163,184,0.25); }
+.cx-name { color: var(--text-light); font-weight: 650; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-meta { color: rgba(148,163,184,0.72); font-size: 0.78rem; margin-top: 0.15rem; display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
+.cx-pill { padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
+.cx-pill.ok { color: var(--accent-brand, #00b2fc); background: rgba(0,178,252,0.09); border: 1px solid rgba(0,178,252,0.25); }
+.cx-pill.off { color: #fecaca; background: rgba(64,12,12,0.55); border: 1px solid rgba(248,113,113,0.45); }
+.cx-actions { grid-column: 1 / -1; display: flex; gap: 0.4rem; justify-content: flex-end; padding-top: 0.6rem; border-top: 1px solid rgba(148,163,184,0.08); }
+.cx-btn { appearance: none; display: inline-flex; align-items: center; gap: 0.4rem; min-height: 32px; padding: 0.3rem 0.8rem; border-radius: 8px; border: 1px solid rgba(148,163,184,0.22); background: transparent; color: var(--text-light); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.cx-btn:hover { border-color: rgba(0,178,252,0.5); background: rgba(0,178,252,0.06); }
+.cx-btn.danger { color: #ff8a8a; border-color: rgba(255,100,100,0.28); }
+.cx-btn.danger:hover { border-color: rgba(255,100,100,0.5); background: rgba(255,71,87,0.08); }
+.cx-btn i { font-size: 0.75rem; }
+.cx-empty { display: grid; justify-items: center; text-align: center; gap: 0.35rem; padding: 1.75rem 1rem; border: 1px dashed rgba(148,163,184,0.28); border-radius: 14px; color: rgba(148,163,184,0.82); font-size: 0.88rem; }
+.cx-empty i { font-size: 1.4rem; color: rgba(0,178,252,0.75); margin-bottom: 0.2rem; }
+.cx-empty strong { color: var(--text-light); font-size: 0.95rem; }
+.cx-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+.cx-method { appearance: none; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.85rem; align-items: start; padding: 1rem 1.1rem; border-radius: 14px; border: 1px solid rgba(148,163,184,0.2); background: rgba(10,14,22,0.6); color: var(--text-light); font: inherit; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.cx-method:hover { border-color: rgba(0,178,252,0.45); }
+.cx-method[aria-checked="true"] { border-color: var(--accent-brand, #00b2fc); background: rgba(0,178,252,0.07); box-shadow: inset 0 0 0 1px var(--accent-brand, #00b2fc); }
+.cx-method:focus-visible, .cx-btn:focus-visible { outline: 2px solid var(--accent-brand, #00b2fc); outline-offset: 2px; }
+.cx-method .ic { grid-row: span 2; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: rgba(0,178,252,0.12); color: var(--accent-brand, #00b2fc); }
+.cx-method .t { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; font-weight: 700; font-size: 0.95rem; }
+.cx-method .b { color: rgba(148,163,184,0.85); font-size: 0.85rem; line-height: 1.5; }
+@media (max-width: 520px) {
+  .cx-card { grid-template-columns: auto minmax(0, 1fr); }
+  .cx-card > .cx-pill { grid-column: 2; justify-self: start; }
+  .cx-actions { justify-content: stretch; }
+  .cx-actions .cx-btn { flex: 1; justify-content: center; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .cx-card, .cx-btn, .cx-method { transition: none; } }
+"#;
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn broker_setup_guide_link(language: Language) -> Element {
     rsx! {
@@ -12627,3 +12823,14 @@ fn broker_setup_guide_link(language: Language) -> Element {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn broker_setup_guide_link(_language: Language) -> Element { rsx!() }
+
+/// Bring the workspace section into view after a cockpit shortcut switches it.
+fn scroll_to_workspace() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("dex-workspace"))
+    {
+        el.scroll_into_view_with_bool(true);
+    }
+}

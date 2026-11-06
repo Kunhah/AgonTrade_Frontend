@@ -1,5 +1,6 @@
 pub mod market_data;
 pub mod bot_form;
+pub mod bot_live_data;
 pub mod strategy_forms;
 pub mod my_strategies;
 pub mod strategy_presets;
@@ -71,6 +72,7 @@ pub mod news_tone_panel;
 pub mod sentiment_panel;
 pub mod glossary_panel;
 pub mod market_workspace;
+pub mod data_workspace;
 pub mod wallet_sign_in;
 pub mod connect_to_trade;
 pub mod login_methods_panel;

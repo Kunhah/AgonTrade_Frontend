@@ -28,7 +28,7 @@ use crate::components::free_tool_gate::{fetch_quota, AccountWall, QuotaBadge, To
 #[cfg(target_arch = "wasm32")]
 use crate::components::free_tool_gate::{spend, Spend};
 use crate::i18n::Language;
-use crate::pages::tools::{tools_text, OtherTools, PORTFOLIO_BACKTEST};
+use crate::pages::tools::{tools_text, OtherTools, ToolFaq, PORTFOLIO_BACKTEST};
 use crate::seo::{apply_seo, portfolio_tool_seo};
 
 #[cfg(target_arch = "wasm32")]
@@ -656,8 +656,53 @@ pub fn PortfolioBacktestToolPage(lang: Language) -> Element {
                     }
                 }
             }
+            ToolFaq { lang, items: faqs(lang) }
             OtherTools { lang, current: PORTFOLIO_BACKTEST.to_string() }
         }
+    }
+}
+
+/// What the page answers in prose, and what the SSG turns into `FAQPage`.
+/// Every answer restates something this module does (see the module docs and
+/// the tests below); nothing here is a claim the code does not back.
+pub fn faqs(lang: Language) -> Vec<(&'static str, &'static str)> {
+    match lang {
+        Language::EnUs => vec![
+            ("What does the buy-and-hold portfolio backtest calculate?",
+             "It replays daily closing prices for the basket and weights you choose and reports what simply holding it would have done over the window: final value, total return, annualised return (CAGR) from the actual window length, maximum drawdown from the peak, annualised volatility, the best and worst day, and each asset's own return."),
+            ("Does it charge fees when the portfolio is rebalanced?",
+             "Yes. With monthly rebalancing the basket is brought back to its target weights every 30 days, and every rebalance is charged at the fee per trade you enter. Pure buy and hold never trades, so it pays no fees whatever the fee rate."),
+            ("Where do the prices come from, and is my portfolio uploaded?",
+             "Prices are Binance's public daily klines, fetched by your browser directly, and the calculation runs in your browser. Nothing about the portfolio reaches our servers."),
+            ("What can this backtest not tell me?",
+             "It uses daily closes only, so nothing that happened within a day is visible. Series are aligned to the shortest history in the basket. It does not correct for survivorship: you pick pairs knowing they still exist today, which flatters every basket of altcoins. The result is past, hypothetical performance, not a forecast."),
+            ("Why compare a strategy against buy and hold?",
+             "Holding the same assets over the same period is the benchmark an active strategy has to beat. On AgonTrade every bot result is shown next to buy-and-hold on the same pair and period."),
+        ],
+        Language::PtBr => vec![
+            ("O que o backtest de carteira buy-and-hold calcula?",
+             "Ele reproduz os fechamentos diarios da cesta e dos pesos que voce escolher e mostra o que simplesmente segurar teria feito na janela: valor final, retorno total, retorno anualizado (CAGR) pelo tamanho real da janela, drawdown maximo a partir do pico, volatilidade anualizada, o melhor e o pior dia, e o retorno de cada ativo."),
+            ("Ele cobra taxas quando a carteira e rebalanceada?",
+             "Sim. Com rebalanceamento mensal a cesta volta aos pesos-alvo a cada 30 dias, e cada rebalanceamento paga a taxa por operacao que voce informar. Buy and hold puro nunca opera, entao nao paga taxa, qualquer que seja a taxa."),
+            ("De onde vem os precos, e minha carteira e enviada?",
+             "Os precos sao os klines diarios publicos da Binance, buscados diretamente pelo seu navegador, e o calculo roda no navegador. Nada sobre a carteira chega aos nossos servidores."),
+            ("O que este backtest nao consegue me dizer?",
+             "Ele usa apenas fechamentos diarios, entao nada do que aconteceu dentro do dia aparece. As series sao alinhadas ao historico mais curto da cesta. Nao ha correcao de sobrevivencia: voce escolhe pares sabendo que ainda existem hoje, o que favorece qualquer cesta de altcoins. O resultado e desempenho passado e hipotetico, nao uma previsao."),
+            ("Por que comparar uma estrategia com buy and hold?",
+             "Segurar os mesmos ativos no mesmo periodo e o parametro que uma estrategia ativa precisa superar. Na AgonTrade todo resultado de bot aparece ao lado do buy-and-hold no mesmo par e periodo."),
+        ],
+        Language::Es => vec![
+            ("Que calcula el backtest de cartera buy-and-hold?",
+             "Reproduce los cierres diarios de la cesta y los pesos que elijas y muestra lo que simplemente mantenerla habria hecho en la ventana: valor final, rendimiento total, rendimiento anualizado (CAGR) segun la duracion real de la ventana, drawdown maximo desde el pico, volatilidad anualizada, el mejor y el peor dia, y el rendimiento de cada activo."),
+            ("Cobra comisiones cuando se rebalancea la cartera?",
+             "Si. Con rebalanceo mensual la cesta vuelve a sus pesos objetivo cada 30 dias, y cada rebalanceo paga la comision por operacion que indiques. El buy and hold puro nunca opera, asi que no paga comisiones, sea cual sea la tasa."),
+            ("De donde salen los precios, y se sube mi cartera?",
+             "Los precios son los klines diarios publicos de Binance, que tu navegador descarga directamente, y el calculo se ejecuta en tu navegador. Nada sobre la cartera llega a nuestros servidores."),
+            ("Que no puede decirme este backtest?",
+             "Usa solo cierres diarios, asi que nada de lo que paso dentro del dia es visible. Las series se alinean al historial mas corto de la cesta. No corrige el sesgo de supervivencia: eliges pares sabiendo que siguen existiendo hoy, lo que favorece a cualquier cesta de altcoins. El resultado es rendimiento pasado e hipotetico, no un pronostico."),
+            ("Por que comparar una estrategia con buy and hold?",
+             "Mantener los mismos activos en el mismo periodo es la referencia que una estrategia activa tiene que superar. En AgonTrade cada resultado de bot se muestra junto al buy-and-hold en el mismo par y periodo."),
+        ],
     }
 }
 

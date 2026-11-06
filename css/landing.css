@@ -10943,7 +10943,7 @@ div.founder-contact__link:hover::before {
   padding: var(--eq-space-5, 1.25rem);
 }
 
-.eq-seo-pillar h3 {
+.eq-seo-pillar h2 {
   color: var(--text-light);
   font-size: var(--eq-text-base, 1rem);
   font-weight: 700;

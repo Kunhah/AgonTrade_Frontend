@@ -37,6 +37,10 @@ use super::{
 pub const SIGNUP_COOKIE: &str = "eq_signup";
 pub const SIGNUP_TTL_MINUTES: i64 = 30;
 const WALLET_CHALLENGE_TTL_MINUTES: i64 = 10;
+/// A wallet approval for a sensitive account operation must be fresh.  This is
+/// deliberately much shorter than a sign-in challenge and cannot be replayed
+/// as a login or as a different operation.
+const WALLET_ACTION_CHALLENGE_TTL_MINUTES: i64 = 5;
 
 /// Provider key for EVM wallet identities.
 pub const WALLET_EVM_PROVIDER: &str = "wallet_evm";
@@ -75,6 +79,13 @@ pub struct SignupIntent {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WalletChallenge {
+    pub address: String,
+    pub message: String,
+    pub expires_in: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WalletActionChallenge {
     pub address: String,
     pub message: String,
     pub expires_in: i64,
@@ -124,6 +135,24 @@ pub(super) async fn initialize_signup_schema(pool: &sqlx::PgPool) -> Result<(), 
         CREATE TABLE IF NOT EXISTS wallet_login_challenges (
             address TEXT PRIMARY KEY,
             message TEXT NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL
+        )
+        "#,
+        r#"
+        CREATE TABLE IF NOT EXISTS wallet_action_challenges (
+            id UUID PRIMARY KEY,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            address TEXT NOT NULL,
+            action TEXT NOT NULL,
+            message TEXT NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL
+        )
+        "#,
+        r#"
+        CREATE TABLE IF NOT EXISTS wallet_action_proofs (
+            token UUID PRIMARY KEY,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            action TEXT NOT NULL,
             expires_at TIMESTAMPTZ NOT NULL
         )
         "#,
@@ -181,6 +210,17 @@ fn wallet_message(address: &str, nonce: &str, issued_at: &str) -> String {
     )
 }
 
+fn wallet_action_message(address: &str, action: &str, nonce: &str, issued_at: &str) -> String {
+    format!(
+        "Confirm sensitive AgonTrade action.\n\n\
+         Action: {action}\n\
+         Address: {address}\n\
+         Nonce: {nonce}\n\
+         Issued at: {issued_at}\n\n\
+         This signature authorizes only this action. It is free and does not send a transaction."
+    )
+}
+
 /// Recover the signer of an EIP-191 `personal_sign` message.
 fn recover_personal_sign(message: &str, signature: &str) -> Result<String, AuthError> {
     let signature = Signature::from_str(signature.trim().trim_start_matches("0x"))
@@ -192,6 +232,141 @@ fn recover_personal_sign(message: &str, signature: &str) -> Result<String, AuthE
 }
 
 impl AuthService {
+    /// Issue a one-time, action-bound wallet challenge for a signed-in user.
+    /// Unlike `wallet_challenge`, this cannot establish a session.
+    pub async fn wallet_action_challenge(
+        &self,
+        user_id: Uuid,
+        address: &str,
+        action: &str,
+    ) -> Result<WalletActionChallenge, AuthError> {
+        let address = normalize_evm_address(address)
+            .ok_or_else(|| AuthError::Validation("Enter a valid wallet address.".into()))?;
+        if !matches!(action, "account_deletion" | "totp_disable") {
+            return Err(AuthError::Validation("Unsupported sensitive action.".into()));
+        }
+        let linked = sqlx::query(
+            "SELECT 1 FROM user_auth_identities WHERE provider = $1 AND subject = $2 AND user_id = $3",
+        )
+        .bind(WALLET_EVM_PROVIDER)
+        .bind(&address)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?
+        .is_some();
+        if !linked {
+            return Err(AuthError::Validation("That wallet is not linked to this account.".into()));
+        }
+
+        let id = Uuid::new_v4();
+        let nonce = Uuid::new_v4().simple().to_string();
+        let issued_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let message = wallet_action_message(&address, action, &nonce, &issued_at);
+        let expires_at = Utc::now() + Duration::minutes(WALLET_ACTION_CHALLENGE_TTL_MINUTES);
+        sqlx::query(
+            "INSERT INTO wallet_action_challenges (id, user_id, address, action, message, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(&address)
+        .bind(action)
+        .bind(&message)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(WalletActionChallenge {
+            address,
+            message,
+            expires_in: WALLET_ACTION_CHALLENGE_TTL_MINUTES * 60,
+        })
+    }
+
+    /// Verify and consume a sensitive-action challenge, returning a one-use
+    /// proof to attach to the protected request.
+    pub async fn verify_wallet_action(
+        &self,
+        user_id: Uuid,
+        address: &str,
+        action: &str,
+        signature: &str,
+    ) -> Result<Uuid, AuthError> {
+        let address = normalize_evm_address(address)
+            .ok_or_else(|| AuthError::Validation("Enter a valid wallet address.".into()))?;
+        let row = sqlx::query(
+            "SELECT id, message FROM wallet_action_challenges WHERE user_id = $1 AND address = $2 AND action = $3 AND expires_at > NOW() ORDER BY expires_at DESC LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(&address)
+        .bind(action)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?
+        .ok_or_else(|| AuthError::Validation("The confirmation request expired. Please try again.".into()))?;
+        let id: Uuid = row.get("id");
+        let message: String = row.get("message");
+        if recover_personal_sign(&message, signature)? != address {
+            return Err(AuthError::InvalidCredentials);
+        }
+        // Delete before issuing the proof, so even concurrent requests can use
+        // the signature only once.
+        let deleted = sqlx::query("DELETE FROM wallet_action_challenges WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        if deleted.rows_affected() != 1 {
+            return Err(AuthError::Validation("The confirmation request was already used.".into()));
+        }
+        let proof = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO wallet_action_proofs (token, user_id, action, expires_at) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(proof)
+        .bind(user_id)
+        .bind(action)
+        .bind(Utc::now() + Duration::minutes(WALLET_ACTION_CHALLENGE_TTL_MINUTES))
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(proof)
+    }
+
+    /// Consume an action-specific proof.  It is intentionally one-use.
+    pub async fn consume_wallet_action_proof(
+        &self,
+        user_id: Uuid,
+        action: &str,
+        proof: Uuid,
+    ) -> Result<(), AuthError> {
+        let deleted = sqlx::query(
+            "DELETE FROM wallet_action_proofs WHERE token = $1 AND user_id = $2 AND action = $3 AND expires_at > NOW()",
+        )
+        .bind(proof)
+        .bind(user_id)
+        .bind(action)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        if deleted.rows_affected() != 1 {
+            return Err(AuthError::Validation("A fresh wallet confirmation is required.".into()));
+        }
+        Ok(())
+    }
+
+    /// Whether this account can use wallet-based step-up authentication.
+    pub async fn has_wallet_identity(&self, user_id: Uuid) -> Result<bool, AuthError> {
+        Ok(sqlx::query(
+            "SELECT 1 FROM user_auth_identities WHERE provider = $1 AND user_id = $2 LIMIT 1",
+        )
+        .bind(WALLET_EVM_PROVIDER)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?
+        .is_some())
+    }
     /// Issue access + refresh tokens for an account that just proved itself.
     pub(super) async fn start_session(&self, user: &UserRecord) -> Result<LoginResponse, AuthError> {
         let (access_token, refresh_token, expires_in) =

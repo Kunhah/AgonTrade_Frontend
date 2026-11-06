@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use crate::components::chart_reader_panel::ChartReaderPanel;
 use crate::components::free_tool_gate::{fetch_quota, AccountWall, QuotaBadge, ToolQuota};
 use crate::i18n::Language;
-use crate::pages::tools::{tools_text, OtherTools, CHART_READER};
+use crate::pages::tools::{tools_text, OtherTools, ToolFaq, CHART_READER};
 use crate::seo::{apply_seo, chart_reader_tool_seo};
 
 /// Where the anonymous reader posts. The authenticated route is metered per
@@ -92,7 +92,44 @@ pub fn ChartReaderToolPage(lang: Language) -> Element {
                     p { class: "tool-note tool-note--warn", { reader_text(lang, "honesty") } }
                 }
             }
+            ToolFaq { lang, items: faqs(lang) }
             OtherTools { lang, current: CHART_READER.to_string() }
         }
     }
+}
+
+/// What the page answers in prose, and what the SSG turns into `FAQPage`.
+/// The privacy and honesty answers are the page's own notes, word for word.
+pub fn faqs(lang: Language) -> Vec<(&'static str, &'static str)> {
+    let (what, stored, signal, account) = match lang {
+        Language::EnUs => (
+            "What does the chart reader do?",
+            "Is my chart image stored?",
+            "Is a chart reading a trading signal?",
+            "Do I need an account?",
+        ),
+        Language::PtBr => (
+            "O que o leitor de graficos faz?",
+            "A imagem do meu grafico fica armazenada?",
+            "Uma leitura de grafico e um sinal de trade?",
+            "Preciso de uma conta?",
+        ),
+        Language::Es => (
+            "Que hace el lector de graficos?",
+            "Se guarda la imagen de mi grafico?",
+            "Una lectura de grafico es una senal de trading?",
+            "Necesito una cuenta?",
+        ),
+    };
+    let account_answer = match lang {
+        Language::EnUs => "No. The chart reader is free every day without an account; past the daily allowance, a free account keeps it open. There is no time-limited trial.",
+        Language::PtBr => "Nao. O leitor de graficos e gratuito todo dia sem conta; passado o limite diario, uma conta gratuita mantem o acesso. Nao existe teste por tempo limitado.",
+        Language::Es => "No. El lector de graficos es gratuito cada dia sin cuenta; pasado el limite diario, una cuenta gratuita lo mantiene abierto. No hay prueba por tiempo limitado.",
+    };
+    vec![
+        (what, reader_text(lang, "subtitle")),
+        (stored, reader_text(lang, "privacy")),
+        (signal, reader_text(lang, "honesty")),
+        (account, account_answer),
+    ]
 }

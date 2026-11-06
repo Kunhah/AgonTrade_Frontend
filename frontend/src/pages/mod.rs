@@ -35,6 +35,7 @@ pub mod backtest;
 pub mod scanner;
 pub mod markets;
 pub mod automation;
+pub mod portfolio;
 
 // Web/desktop-only: marketing & content pages.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -72,3 +73,5 @@ pub mod copy_trading;
 pub mod download;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod seo_landing;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod arbitrage_landing;

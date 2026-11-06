@@ -41,6 +41,9 @@ pub struct AnalyticsOverview {
     pub tier_breakdown: Vec<TierStat>,
     pub source_breakdown: Vec<SourceStat>,
     pub origin_breakdown: Vec<OriginStat>,
+    /// Self-reported "How did you hear about us?" answers. Separate from
+    /// `origin_breakdown` (tracked links / campaign parameters) by design.
+    pub discovery: DiscoveryReport,
     pub reseller: ResellerStat,
     pub note: String,
 }
@@ -116,6 +119,26 @@ pub struct OriginStat {
     pub mrr_cents: i64,
 }
 
+/// One self-reported discovery answer and what those accounts became.
+#[derive(Debug, Clone, Serialize)]
+pub struct DiscoveryStat {
+    pub source: String,
+    pub signups: i64,
+    pub active_subscriptions: i64,
+    pub mrr_cents: i64,
+}
+
+/// Self-reported discovery with its denominators: `responses` answered out of
+/// `eligible_signups` accounts created since the first answer was recorded
+/// (the question did not exist before that, so older accounts are excluded).
+#[derive(Debug, Clone, Serialize)]
+pub struct DiscoveryReport {
+    pub responses: i64,
+    pub eligible_signups: i64,
+    pub since: Option<DateTime<Utc>>,
+    pub breakdown: Vec<DiscoveryStat>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ResellerStat {
     pub total_sales: i64,
@@ -188,6 +211,11 @@ impl AnalyticsService {
         let lifetime = self.lifetime(snapshot.arpu_cents, months).await?;
         let source_breakdown = self.source_breakdown().await?;
         let origin_breakdown = self.origin_breakdown().await?;
+        // Fail soft: a missing table must not take down the whole dashboard.
+        let discovery = self.discovery_report().await.unwrap_or_else(|err| {
+            tracing::warn!("discovery report unavailable: {err}");
+            DiscoveryReport { responses: 0, eligible_signups: 0, since: None, breakdown: Vec::new() }
+        });
         let reseller = self.reseller_stat().await?;
 
         Ok(AnalyticsOverview {
@@ -198,6 +226,7 @@ impl AnalyticsService {
             tier_breakdown,
             source_breakdown,
             origin_breakdown,
+            discovery,
             reseller,
             note: "Churn and lifetime are exact for events recorded after the \
                    subscription event log went live. Cancellations that occurred \
@@ -282,6 +311,64 @@ impl AnalyticsService {
                 mrr_cents: row.try_get("mrr_cents").unwrap_or_default(),
             })
             .collect())
+    }
+
+    async fn discovery_report(&self) -> Result<DiscoveryReport, AnalyticsError> {
+        let since: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT MIN(reported_at) FROM signup_discovery_reports")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| AnalyticsError::Database(e.to_string()))?;
+        let Some(since) = since else {
+            return Ok(DiscoveryReport {
+                responses: 0,
+                eligible_signups: 0,
+                since: None,
+                breakdown: Vec::new(),
+            });
+        };
+        let eligible_signups: i64 =
+            sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM users WHERE created_at >= $1")
+                .bind(since)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| AnalyticsError::Database(e.to_string()))?;
+        let rows = sqlx::query(
+            r#"
+            SELECT d.source,
+                   COUNT(*)::BIGINT AS signups,
+                   COUNT(*) FILTER (WHERE u.tier > 0 AND u.is_active = TRUE)::BIGINT
+                       AS active_subscriptions,
+                   COALESCE(SUM(CASE WHEN u.tier > 0 AND u.is_active = TRUE THEN
+                       CASE u.tier
+                           WHEN 1 THEN 1470 WHEN 2 THEN 3470 WHEN 3 THEN 6970
+                           WHEN 4 THEN 9970 WHEN 5 THEN 16970 ELSE 0
+                       END
+                   ELSE 0 END), 0)::BIGINT AS mrr_cents
+            FROM signup_discovery_reports d
+            JOIN users u ON u.id = d.user_id
+            GROUP BY d.source
+            ORDER BY signups DESC, d.source ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AnalyticsError::Database(e.to_string()))?;
+        let breakdown: Vec<DiscoveryStat> = rows
+            .into_iter()
+            .map(|row| DiscoveryStat {
+                source: row.try_get("source").unwrap_or_default(),
+                signups: row.try_get("signups").unwrap_or_default(),
+                active_subscriptions: row.try_get("active_subscriptions").unwrap_or_default(),
+                mrr_cents: row.try_get("mrr_cents").unwrap_or_default(),
+            })
+            .collect();
+        Ok(DiscoveryReport {
+            responses: breakdown.iter().map(|s| s.signups).sum(),
+            eligible_signups,
+            since: Some(since),
+            breakdown,
+        })
     }
 
     async fn snapshot(&self, mrr_cents: i64) -> Result<Snapshot, AnalyticsError> {

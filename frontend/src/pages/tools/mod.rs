@@ -67,7 +67,7 @@ pub fn tools_text(lang: Language, key: &'static str) -> &'static str {
         Language::EnUs => match key {
             "hub.eyebrow" => "Free tools · no account, no download",
             "hub.title" => "Four tools that answer before you commit capital.",
-            "hub.subtitle" => "They run here, in this page. Three of them never send your numbers anywhere — your equity, your trade history and your portfolio stay in the browser. Each is free every day; past the daily allowance a free account keeps them open.",
+            "hub.subtitle" => "Four free trading tools that run in your browser: a position sizer, a trade journal analyzer, a buy-and-hold portfolio backtest and a chart reader. Three of them never send your numbers anywhere — your equity, your trade history and your portfolio stay in the browser. Each is free every day; past the daily allowance a free account keeps them open.",
             "hub.offline" => "Prefer them offline? The sizer and the journal analyzer are also downloadable files on the freebies page.",
             "hub.offline_cta" => "See the downloads",
             "hub.open" => "Open the tool",
@@ -83,12 +83,13 @@ pub fn tools_text(lang: Language, key: &'static str) -> &'static str {
             "shell.free" => "Free · no account needed",
             "shell.private" => "Runs in your browser · nothing is uploaded",
             "shell.server" => "Runs on our server · the image is never stored",
+            "faq.title" => "Questions about this tool",
             _ => key,
         },
         Language::PtBr => match key {
             "hub.eyebrow" => "Ferramentas gratuitas · sem conta, sem download",
             "hub.title" => "Quatro ferramentas que respondem antes de voce arriscar capital.",
-            "hub.subtitle" => "Elas rodam aqui, nesta pagina. Tres delas nunca enviam seus numeros a lugar nenhum — patrimonio, historico de trades e carteira ficam no navegador. Todas sao gratuitas todo dia; passado o limite diario, uma conta gratuita mantem o acesso.",
+            "hub.subtitle" => "Quatro ferramentas gratuitas de trading que rodam no seu navegador: um calculador de tamanho de posicao, um analisador de diario de trades, um backtest de carteira buy-and-hold e um leitor de graficos. Tres delas nunca enviam seus numeros a lugar nenhum — patrimonio, historico de trades e carteira ficam no navegador. Todas sao gratuitas todo dia; passado o limite diario, uma conta gratuita mantem o acesso.",
             "hub.offline" => "Prefere offline? O calculador de tamanho e o analisador de diario tambem sao arquivos para baixar na pagina de materiais gratuitos.",
             "hub.offline_cta" => "Ver os downloads",
             "hub.open" => "Abrir a ferramenta",
@@ -104,12 +105,13 @@ pub fn tools_text(lang: Language, key: &'static str) -> &'static str {
             "shell.free" => "Gratuito · sem precisar de conta",
             "shell.private" => "Roda no seu navegador · nada e enviado",
             "shell.server" => "Roda no nosso servidor · a imagem nunca e armazenada",
+            "faq.title" => "Perguntas sobre esta ferramenta",
             _ => tools_text(Language::EnUs, key),
         },
         Language::Es => match key {
             "hub.eyebrow" => "Herramientas gratuitas · sin cuenta, sin descarga",
             "hub.title" => "Cuatro herramientas que responden antes de arriesgar capital.",
-            "hub.subtitle" => "Funcionan aqui, en esta pagina. Tres de ellas nunca envian tus numeros a ningun sitio — tu capital, tu historial y tu cartera se quedan en el navegador. Todas son gratuitas cada dia; pasado el limite diario, una cuenta gratuita las mantiene abiertas.",
+            "hub.subtitle" => "Cuatro herramientas gratuitas de trading que funcionan en tu navegador: un calculador de tamano de posicion, un analizador de diario de trades, un backtest de cartera buy-and-hold y un lector de graficos. Tres de ellas nunca envian tus numeros a ningun sitio — tu capital, tu historial y tu cartera se quedan en el navegador. Todas son gratuitas cada dia; pasado el limite diario, una cuenta gratuita las mantiene abiertas.",
             "hub.offline" => "Prefieres offline? El calculador de tamano y el analizador de diario tambien son archivos descargables en la pagina de recursos gratuitos.",
             "hub.offline_cta" => "Ver las descargas",
             "hub.open" => "Abrir la herramienta",
@@ -125,6 +127,7 @@ pub fn tools_text(lang: Language, key: &'static str) -> &'static str {
             "shell.free" => "Gratis · sin cuenta",
             "shell.private" => "Se ejecuta en tu navegador · no se sube nada",
             "shell.server" => "Se ejecuta en nuestro servidor · la imagen nunca se guarda",
+            "faq.title" => "Preguntas sobre esta herramienta",
             _ => tools_text(Language::EnUs, key),
         },
     }
@@ -153,10 +156,32 @@ pub fn OtherTools(lang: Language, current: String) -> Element {
     }
 }
 
+/// The questions a tool page answers in prose, under the tool itself.
+///
+/// The form alone tells a crawler or an answer engine nothing: before this the
+/// prerendered portfolio backtest was a list of inputs and a button. Each tool
+/// that has one exposes `faqs(lang)`; the SSG builds the page's `FAQPage`
+/// JSON-LD from the very same pairs, so the structured data can never say
+/// something the page does not.
+#[component]
+pub fn ToolFaq(lang: Language, items: Vec<(&'static str, &'static str)>) -> Element {
+    rsx! {
+        section { class: "container tool-body tool-faq",
+            h2 { class: "tool-more-title", { tools_text(lang, "faq.title") } }
+            for (question, answer) in items.into_iter() {
+                div { class: "tool-faq-item",
+                    h3 { class: "tool-subhead", { question } }
+                    p { class: "tool-note", { answer } }
+                }
+            }
+        }
+    }
+}
+
 /// `tools_text` takes `&'static str`, and the card keys are built by joining a
 /// prefix with a suffix at runtime. Interning the handful of resulting strings
 /// once is cheaper than duplicating the key list in every card.
-pub(crate) fn leak_key(prefix: &'static str, suffix: &'static str) -> &'static str {
+pub fn leak_key(prefix: &'static str, suffix: &'static str) -> &'static str {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<(&'static str, &'static str), &'static str>>> =

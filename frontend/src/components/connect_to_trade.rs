@@ -27,6 +27,11 @@ pub struct ConnectToTradeProps {
     /// connected.
     #[props(default)]
     pub on_changed: Option<EventHandler<()>>,
+    /// Only the wallet steps, without the title and the wallet/exchange
+    /// choice: the dashboard's Connections tab asks that question itself and
+    /// shows the exchange-key form in place.
+    #[props(default)]
+    pub embedded: bool,
 }
 
 #[component]
@@ -73,6 +78,20 @@ pub fn ConnectToTradePanel(props: ConnectToTradeProps) -> Element {
         }
     };
 
+    if props.embedded {
+        return rsx! {
+            div { class: "connect-to-trade eq-panel eq-panel--tight eq-panel--no-crosshair", style: "display: grid; gap: 1.25rem;",
+                if props.futures_first {
+                    {futures_step}
+                    {spot_step}
+                } else {
+                    {spot_step}
+                    {futures_step}
+                }
+            }
+        };
+    }
+
     rsx! {
         div { class: "connect-to-trade eq-panel eq-panel--tight eq-panel--no-crosshair", style: "display: grid; gap: 1rem;",
             div {
@@ -109,7 +128,7 @@ pub fn ConnectToTradePanel(props: ConnectToTradeProps) -> Element {
                     a {
                         class: "btn btn-primary",
                         style: "justify-self: start;",
-                        href: format!("/{}/dashboard?tab=connections", language.as_path()),
+                        href: format!("/{}/dashboard?tab=connections&method=exchange", language.as_path()),
                         target: "_blank",
                         rel: "noopener",
                         { t(language, "connect.exchange.cta") }

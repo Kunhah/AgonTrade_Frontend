@@ -173,6 +173,9 @@ pub struct AuthPanelProps {
     pub allow_register: bool,
     #[props(default = true)]
     pub restore_session: bool,
+    /// Extra sign-in buttons shown first in the social login list
+    /// (the login page puts the wallet button here).
+    pub oauth_extra: Option<Element>,
 }
 
 #[component]
@@ -623,6 +626,9 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     { t(language, "auth.oauth.divider") }
                 }
                 div { style: "display: grid; gap: 0.6rem;",
+                    if let Some(extra) = props.oauth_extra.clone() {
+                        {extra}
+                    }
                     a {
                         class: "btn btn-secondary",
                         href: "/api/auth/google",

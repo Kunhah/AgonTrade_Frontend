@@ -86,7 +86,9 @@ fn relative(lang: Language, iso: &str) -> String {
 
 /// A labelled stat tile (`arb-stat`) with a tone and a caption.
 pub(super) fn tile(label: &str, value: String, tone: &str, hint: &str) -> Element {
-    let cls = format!("sv {}", if tone.is_empty() { "flat" } else { tone });
+    // Figures (counts, %, money, "—") take the mono face; words don't.
+    let fig = value.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-' | '−' | '$' | '—'));
+    let cls = format!("sv {}{}", if fig { "fig " } else { "" }, if tone.is_empty() { "flat" } else { tone });
     rsx! {
         div { class: "arb-stat",
             p { class: "sl", "{label}" }
@@ -381,6 +383,7 @@ pub(super) fn OverviewStatus(lang: Language) -> Element {
     ];
     let all_done = steps.iter().all(|s| s.2);
     let first_open = steps.iter().position(|s| !s.2);
+    let advanced = (ctx.advanced)();
 
     rsx! {
         if loaded && !service_ok {
@@ -423,6 +426,9 @@ pub(super) fn OverviewStatus(lang: Language) -> Element {
                     &tn(lang, "arbitrage.ws.accounts_one", "arbitrage.ws.accounts_many", accounts.len()),
                 )
             }
+            // Quote freshness, opportunity counts and fill quality are
+            // diagnostics; simple mode stops at "is it running and live".
+            if advanced {
             {
                 tile(
                     t(lang, "arbitrage.ws.quote_freshness"),
@@ -477,6 +483,7 @@ pub(super) fn OverviewStatus(lang: Language) -> Element {
                     },
                 )
             }
+            }
         }
     }
 }
@@ -492,6 +499,7 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut confirm_delete = use_signal(|| false);
+    let advanced = (ctx.advanced)();
 
     if bots.is_empty() {
         return rsx!();
@@ -582,6 +590,14 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                         if let Some(e) = error() {
                             div { class: "arb-note warn", "{e}" }
                         }
+                        if !advanced {
+                            div { class: "arb-chips",
+                                span { class: "arb-chip", { t(lang, if profile_is_paper(&bot) { "arbitrage.ws.paper" } else { "arbitrage.ws.live" }) } }
+                                span { class: "arb-chip", { tn(lang, "arbitrage.ws.pairs_one", "arbitrage.ws.pairs_many", symbols.len()) } }
+                                span { class: "arb-chip", { tn(lang, "arbitrage.ws.exchanges_one", "arbitrage.ws.exchanges_many", exchanges.len()) } }
+                                span { class: "arb-chip", { tf(lang, "arbitrage.ws.chip_updated", &[("v", updated.clone())]) } }
+                            }
+                        } else {
                         div { class: "arb-chips",
                             span { class: "arb-chip", { tf(lang, "arbitrage.ws.chip_style", &[("v", str_field(&execution, "execution_style"))]) } }
                             span { class: "arb-chip", { tf(lang, "arbitrage.ws.chip_concurrency", &[("v", str_field(&execution, "max_concurrent_executions"))]) } }
@@ -656,6 +672,7 @@ pub(super) fn BotWorkspace(lang: Language) -> Element {
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -697,6 +714,7 @@ pub(super) fn FeedBotHero(lang: Language, state: Value) -> Element {
     let healthy = active && age.map(|s| s < 15.0).unwrap_or(false);
     let started = str_field(&state, "started_at");
     let paper = profile_is_paper(&bot);
+    let advanced = (ctx.advanced)();
 
     rsx! {
         h3 { class: "arb-section-h", style: "margin-top: 0;", { t(lang, if paper { "arbitrage.ws.paper_results" } else { "arbitrage.ws.performance" }) } }
@@ -723,17 +741,19 @@ pub(super) fn FeedBotHero(lang: Language, state: Value) -> Element {
                     "",
                 )
             }
-            {
-                tile(
-                    t(lang, "arbitrage.ws.clean_fill_rate"),
-                    clean_pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into()),
-                    match clean_pct { None => "", Some(p) if p >= 60.0 => "pos", Some(p) if p >= 40.0 => "", _ => "warn" },
-                    &if stats.attempts > 0 {
-                        tf(lang, "arbitrage.ws.clean_fills_hint", &[("clean", stats.clean.to_string()), ("attempts", stats.attempts.to_string())])
-                    } else {
-                        t(lang, "arbitrage.ws.clean_fills_hint_empty").to_string()
-                    },
-                )
+            if advanced {
+                {
+                    tile(
+                        t(lang, "arbitrage.ws.clean_fill_rate"),
+                        clean_pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into()),
+                        match clean_pct { None => "", Some(p) if p >= 60.0 => "pos", Some(p) if p >= 40.0 => "", _ => "warn" },
+                        &if stats.attempts > 0 {
+                            tf(lang, "arbitrage.ws.clean_fills_hint", &[("clean", stats.clean.to_string()), ("attempts", stats.attempts.to_string())])
+                        } else {
+                            t(lang, "arbitrage.ws.clean_fills_hint_empty").to_string()
+                        },
+                    )
+                }
             }
             {
                 tile(
@@ -751,6 +771,7 @@ pub(super) fn FeedBotHero(lang: Language, state: Value) -> Element {
                     &tf(lang, "arbitrage.ws.avg_trade_profit_hint", &[("n", stats.realized_count.to_string())]),
                 )
             }
+            if advanced {
             {
                 tile(
                     t(lang, "arbitrage.ws.hedged_exits"),
@@ -766,6 +787,7 @@ pub(super) fn FeedBotHero(lang: Language, state: Value) -> Element {
                     match fail_pct { Some(p) if p >= 20.0 => "neg", Some(p) if p >= 10.0 => "warn", _ => "" },
                     &tf(lang, "arbitrage.ws.failed_hint", &[("n", stats.failed.to_string()), ("total", stats.attempts.to_string())]),
                 )
+            }
             }
         }
     }

@@ -4,6 +4,80 @@
 
 use super::*;
 
+/// One-click, paper-only comparison run for the two arbitrage engines.  The
+/// service owns the creation so repeated clicks resume the same two bots and
+/// preserve a continuous performance history.
+#[component]
+pub(super) fn QuickPaperTests(lang: Language) -> Element {
+    let mut running = use_signal(|| false);
+    let mut message = use_signal(|| None::<(bool, String)>);
+    let start = move |_| {
+        if running() {
+            return;
+        }
+        running.set(true);
+        message.set(None);
+        spawn(async move {
+            match post_json("/api/arbitrage/api/v1/paper-tests/quick-start", "{}".to_string()).await {
+                Ok(_) => message.set(Some((true, "Both paper tests are running. P2P results appear in the P2P scanner; Polymarket results are measured below.".into()))),
+                Err(error) => message.set(Some((false, error))),
+            }
+            running.set(false);
+        });
+    };
+
+    rsx! {
+        div { class: "arb-card", style: "margin-bottom: 1rem;",
+            div { class: "arb-opp-head",
+                div {
+                    p { class: "arb-eyebrow", "Quick paper comparison" }
+                    h3 { "Test P2P + Polymarket" }
+                    p { class: "arb-opp-sub", "Starts or resumes one paper-only bot for each strategy. No orders or funds are used." }
+                }
+                button { class: "arb-btn", disabled: running(), onclick: start,
+                    if running() { "Starting…" } else { "Start paper tests" }
+                }
+            }
+            p { class: "arb-opp-sub", "Use each bot's realized/expected performance panels to compare results over the same observation window." }
+            if let Some((ok, text)) = message() {
+                p { class: if ok { "arb-opp-sub" } else { "arb-opp-sub warn" }, "{text}" }
+            }
+        }
+    }
+}
+
+/// Per-bot, fee-adjusted paper metrics. Unlike P2P's simulated settlement
+/// P&L, prediction bots do not place paper orders; their profit is therefore
+/// labelled theoretical and only reflects recorded, fillable opportunities.
+#[component]
+pub(super) fn PredictionPaperPerformance(bot_id: String) -> Element {
+    let path = format!("/api/arbitrage/api/v1/prediction/bots/{bot_id}/performance");
+    let mut summary = use_resource(use_reactive!(|path| async move { fetch(&path).await }));
+    use_future(move || async move {
+        loop {
+            sleep_ms(30_000).await;
+            summary.restart();
+        }
+    });
+    let value = summary.read().as_ref().and_then(|result| result.as_ref()).cloned();
+    let Some(metrics) = value else {
+        return rsx!(p { class: "arb-opp-sub", "Measuring paper performance…" });
+    };
+    let edge = num_opt(&metrics, "avg_net_edge_bps").unwrap_or(0.0);
+    let edge_tone = if edge > 0.0 { "arb-num pos" } else if edge < 0.0 { "arb-num neg" } else { "arb-num" };
+    let profit = num_opt(&metrics, "theoretical_profit_usd").unwrap_or(0.0);
+    let profit_tone = if profit > 0.0 { "arb-num pos" } else if profit < 0.0 { "arb-num neg" } else { "arb-num" };
+    rsx! {
+        div { class: "arb-kpi", style: "margin-top: 0.7rem;",
+            span { "Detected " b { "{str_field(&metrics, \"opportunities\")}" } }
+            span { "Markets " b { "{str_field(&metrics, \"markets\")}" } }
+            span { "Avg net edge " b { class: "{edge_tone}", "{format_bps_as_percent(Some(edge))}" } }
+            span { "Expected P&L " b { class: "{profit_tone}", { format!("${profit:.2}") } } }
+        }
+        p { class: "arb-opp-sub", "Expected P&L is the fee-adjusted opportunity total, not realized trading profit." }
+    }
+}
+
 /// `(label, tone, blurb)` for a verdict code from `/prediction/edge-summary`.
 fn verdict(lang: Language, code: &str) -> (&'static str, &'static str, &'static str) {
     let (key, tone) = match code {

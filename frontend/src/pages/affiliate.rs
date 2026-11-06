@@ -500,64 +500,66 @@ pub fn AffiliatePage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "affiliate-section affiliate-section-alt reveal-on-scroll",
-                div { class: "container",
-                    div { class: "affiliate-section-title",
-                        h2 { "Estimate your earnings" }
-                        p { "Plug in the Pro subs you'd refer per month — we'll show all three tiers." }
-                    }
-                    div { class: "aff-calc",
-                        {
-                            let mut input_signal = calculator_input.clone();
-                            let input_value = calculator_input.read().clone();
-                            let count: f64 = input_value.trim().parse::<f64>().unwrap_or(0.0).max(0.0);
-                            let pro = 34.70_f64;
-                            let t1_monthly = (count * pro * 0.60 * 100.0).round() / 100.0;
-                            let t1_yearly = t1_monthly * 12.0;
-                            let t2_monthly = (count * 5.0 * pro * 0.10 * 100.0).round() / 100.0;
-                            let t3_monthly = (count * 5.0 * 5.0 * pro * 0.05 * 100.0).round() / 100.0;
-                            let total_monthly = t1_monthly + t2_monthly + t3_monthly;
-                            rsx! {
-                                div { class: "aff-calc-input glass-card",
-                                    label { class: "form-label", "Direct Pro referrals per month" }
-                                    input {
-                                        class: "form-input",
-                                        r#type: "number",
-                                        min: "0",
-                                        step: "1",
-                                        value: "{input_value}",
-                                        oninput: move |evt| input_signal.set(evt.value()),
-                                    }
-                                    p { class: "form-hint", style: "margin-top: 0.4rem;",
-                                        "Pro plan reference: $34.70/mo. Estimate uses default tier percentages."
-                                    }
-                                    div { class: "aff-calc-total",
-                                        span { class: "aff-stat-label", "Total per month (all tiers)" }
-                                        span { class: "aff-calc-total-num", "${total_monthly:.2}" }
-                                    }
-                                }
-                                div { class: "aff-calc-tiles",
-                                    div { class: "aff-calc-tile aff-calc-tile--primary",
-                                        span { class: "aff-calc-badge", "Tier 1 · 60%" }
-                                        span { class: "aff-calc-amount", "${t1_monthly:.2}" }
-                                        span { class: "aff-calc-meta", "monthly · ${t1_yearly:.2}/yr" }
-                                    }
-                                    div { class: "aff-calc-tile",
-                                        span { class: "aff-calc-badge", "Tier 2 · 10%" }
-                                        span { class: "aff-calc-amount", "${t2_monthly:.2}" }
-                                        span { class: "aff-calc-meta", "if each refers 5" }
-                                    }
-                                    div { class: "aff-calc-tile",
-                                        span { class: "aff-calc-badge", "Tier 3 · 5%" }
-                                        span { class: "aff-calc-amount", "${t3_monthly:.2}" }
-                                        span { class: "aff-calc-meta", "if T2 each refers 5" }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // PRICING-DISABLED: the earnings calculator multiplies the Pro list price, which is
+            // hidden while the team decides pricing. Not deleted on purpose — restore with pricing.
+            // section { class: "affiliate-section affiliate-section-alt reveal-on-scroll",
+            //     div { class: "container",
+            //         div { class: "affiliate-section-title",
+            //             h2 { "Estimate your earnings" }
+            //             p { "Plug in the Pro subs you'd refer per month — we'll show all three tiers." }
+            //         }
+            //         div { class: "aff-calc",
+            //             {
+            //                 let mut input_signal = calculator_input.clone();
+            //                 let input_value = calculator_input.read().clone();
+            //                 let count: f64 = input_value.trim().parse::<f64>().unwrap_or(0.0).max(0.0);
+            //                 let pro = 34.70_f64;
+            //                 let t1_monthly = (count * pro * 0.60 * 100.0).round() / 100.0;
+            //                 let t1_yearly = t1_monthly * 12.0;
+            //                 let t2_monthly = (count * 5.0 * pro * 0.10 * 100.0).round() / 100.0;
+            //                 let t3_monthly = (count * 5.0 * 5.0 * pro * 0.05 * 100.0).round() / 100.0;
+            //                 let total_monthly = t1_monthly + t2_monthly + t3_monthly;
+            //                 rsx! {
+            //                     div { class: "aff-calc-input glass-card",
+            //                         label { class: "form-label", "Direct Pro referrals per month" }
+            //                         input {
+            //                             class: "form-input",
+            //                             r#type: "number",
+            //                             min: "0",
+            //                             step: "1",
+            //                             value: "{input_value}",
+            //                             oninput: move |evt| input_signal.set(evt.value()),
+            //                         }
+            //                         p { class: "form-hint", style: "margin-top: 0.4rem;",
+            //                             "Pro plan reference: $34.70/mo. Estimate uses default tier percentages."
+            //                         }
+            //                         div { class: "aff-calc-total",
+            //                             span { class: "aff-stat-label", "Total per month (all tiers)" }
+            //                             span { class: "aff-calc-total-num", "${total_monthly:.2}" }
+            //                         }
+            //                     }
+            //                     div { class: "aff-calc-tiles",
+            //                         div { class: "aff-calc-tile aff-calc-tile--primary",
+            //                             span { class: "aff-calc-badge", "Tier 1 · 60%" }
+            //                             span { class: "aff-calc-amount", "${t1_monthly:.2}" }
+            //                             span { class: "aff-calc-meta", "monthly · ${t1_yearly:.2}/yr" }
+            //                         }
+            //                         div { class: "aff-calc-tile",
+            //                             span { class: "aff-calc-badge", "Tier 2 · 10%" }
+            //                             span { class: "aff-calc-amount", "${t2_monthly:.2}" }
+            //                             span { class: "aff-calc-meta", "if each refers 5" }
+            //                         }
+            //                         div { class: "aff-calc-tile",
+            //                             span { class: "aff-calc-badge", "Tier 3 · 5%" }
+            //                             span { class: "aff-calc-amount", "${t3_monthly:.2}" }
+            //                             span { class: "aff-calc-meta", "if T2 each refers 5" }
+            //                         }
+            //                     }
+            //                 }
+            //             }
+            //         }
+            //     }
+            // }
 
             section { class: "affiliate-section reveal-on-scroll",
                 div { class: "container",

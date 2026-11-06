@@ -1053,6 +1053,26 @@ impl ApiClient {
         self.grpc_proxy("GET", path, Vec::new(), headers).await
     }
 
+    /// Forward one request verbatim and hand back the upstream
+    /// `(status, body, content_type)`, so a passthrough route can relay the
+    /// bot's own status codes and error bodies instead of flattening them.
+    pub async fn forward_raw(
+        &self,
+        method: &str,
+        token: Option<&str>,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<(u16, Vec<u8>, String), String> {
+        let mut headers = HashMap::new();
+        if let Some(token) = token.filter(|t| !t.is_empty()) {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        if !body.is_empty() {
+            headers.insert("content-type".to_string(), "application/json".to_string());
+        }
+        self.grpc_proxy(method, path, body, headers).await
+    }
+
     // Limit orders
     pub async fn create_limit_order(
         &self,

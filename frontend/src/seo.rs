@@ -151,6 +151,8 @@ pub fn robots_for_path(path: &str) -> &'static str {
         "payment",
         "affiliate/earnings",
         "reseller/earnings",
+        // Not indexed: AgonTrade is not built for beginners (PRODUCT.md, "Not served").
+        "beginner-guide",
     ];
     // Products that are planned but not live (owner, 2026-11-05: no Copy Trading
     // yet; the Business tier is planned). Their pages stay reachable from the
@@ -334,6 +336,17 @@ pub fn dashboard_seo(lang: Language) -> SeoContent {
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
         alternates: alternate_locales("dashboard"),
+    }
+}
+
+pub fn portfolio_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.portfolio.title").to_string(),
+        description: t(lang, "meta.portfolio.description").to_string(),
+        path: page_path(lang, "portfolio"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("portfolio"),
     }
 }
 

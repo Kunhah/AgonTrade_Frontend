@@ -48,6 +48,7 @@ tonic-prost = "0.14.2"
 base64 = "0.22.1"
 hmac = "0.12.1"
 sha2 = "0.10.8"
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 
 [[bin]]
 name = "ssg"

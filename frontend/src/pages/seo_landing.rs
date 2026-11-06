@@ -960,15 +960,15 @@ fn pillars(lang: Language) -> Element {
     rsx! {
         div { class: "eq-seo-pillars",
             div { class: "eq-seo-pillar",
-                h3 { { sl(lang, "pillar.test.title") } }
+                h2 { { sl(lang, "pillar.test.title") } }
                 p { { sl(lang, "pillar.test.body") } }
             }
             div { class: "eq-seo-pillar",
-                h3 { { sl(lang, "pillar.custody.title") } }
+                h2 { { sl(lang, "pillar.custody.title") } }
                 p { { sl(lang, "pillar.custody.body") } }
             }
             div { class: "eq-seo-pillar",
-                h3 { { sl(lang, "pillar.risk.title") } }
+                h2 { { sl(lang, "pillar.risk.title") } }
                 p { { sl(lang, "pillar.risk.body") } }
             }
         }
@@ -1480,7 +1480,8 @@ const OUR_MC: &str = "Yes, free tier included";
 const OUR_DSR: &str = "Yes — Deflated Sharpe corrects for how many configurations were searched";
 const OUR_VENUES: &str = "12 exchange adapters covering spot and USDT-M perpetuals";
 const OUR_CUSTODY: &str = "Funds stay on your exchange; encrypted trade-only API keys";
-const OUR_ENTRY: &str = "Free tier, then $14.70/mo";
+// PRICING-DISABLED: list prices are hidden while the team decides pricing; was "Free tier, then $14.70/mo".
+const OUR_ENTRY: &str = "Free account with a permanent daily quota; paid plans not yet published";
 
 const COMPETITORS: &[Competitor] = &[
     Competitor {
@@ -1700,7 +1701,7 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
         lang,
         "badge.hub",
         format!("AgonTrade vs {name}"),
-        format!("An honest side-by-side for traders choosing an automated crypto trading platform — including where {name} is the better pick. {model}.", model = data.model),
+        format!("AgonTrade and {name} are both platforms for automating crypto trading strategies. This side-by-side compares validation, custody, exchange coverage and cost, including where {name} is the better pick. {name}: {model}.", model = data.model),
         body,
     )
 }

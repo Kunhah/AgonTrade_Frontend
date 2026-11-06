@@ -72,6 +72,9 @@ pub(super) fn RiskPanel(lang: Language, state: Value) -> Element {
     let ctx = use_context::<ArbCtx>();
     let profile_id = (ctx.selected)();
     let Some(risk) = risk_for(&state, &profile_id).cloned() else {
+        if !(ctx.advanced)() {
+            return rsx!();
+        }
         return rsx! {
             h3 { class: "arb-section-h", { t(lang, "arbitrage.risk.title") } }
             p { class: "arb-sub", { t(lang, "arbitrage.risk.unreported") } }
@@ -100,9 +103,14 @@ pub(super) fn RiskPanel(lang: Language, state: Value) -> Element {
         .collect();
     let halt = risk.get("halt").filter(|h| !h.is_null()).cloned();
     let gross = in_flight + held;
+    // Simple mode keeps only the one risk fact a beginner must see: trading
+    // has been paused by a limit.
+    let advanced = (ctx.advanced)();
 
     rsx! {
-        h3 { class: "arb-section-h", { t(lang, "arbitrage.risk.title") } }
+        if advanced {
+            h3 { class: "arb-section-h", { t(lang, "arbitrage.risk.title") } }
+        }
         if let Some(halt) = halt {
             {
                 let reason = str_field(&halt, "reason");
@@ -120,93 +128,95 @@ pub(super) fn RiskPanel(lang: Language, state: Value) -> Element {
                 }
             }
         }
-        div { class: "arb-stat-grid",
-            {
-                workspace::tile(
-                    t(lang, "arbitrage.risk.pnl_today"),
-                    signed_usd(pnl),
-                    if pnl > 0.0 { "pos" } else if pnl < 0.0 { "neg" } else { "" },
-                    &tf(lang, "arbitrage.risk.pnl_today_hint", &[("peak", signed_usd(peak))]),
-                )
+        if advanced {
+            div { class: "arb-stat-grid",
+                {
+                    workspace::tile(
+                        t(lang, "arbitrage.risk.pnl_today"),
+                        signed_usd(pnl),
+                        if pnl > 0.0 { "pos" } else if pnl < 0.0 { "neg" } else { "" },
+                        &tf(lang, "arbitrage.risk.pnl_today_hint", &[("peak", signed_usd(peak))]),
+                    )
+                }
+                {
+                    workspace::tile(
+                        t(lang, "arbitrage.risk.drawdown"),
+                        usd(drawdown),
+                        if drawdown > 0.0 { "warn" } else { "" },
+                        t(lang, "arbitrage.risk.drawdown_hint"),
+                    )
+                }
+                {
+                    workspace::tile(
+                        t(lang, "arbitrage.risk.trades_today"),
+                        format!("{trades:.0}"),
+                        "",
+                        &tf(lang, "arbitrage.risk.trades_today_hint", &[("w", format!("{wins:.0}")), ("l", format!("{losses:.0}"))]),
+                    )
+                }
+                {
+                    workspace::tile(
+                        t(lang, "arbitrage.risk.streak"),
+                        format!("{streak:.0}"),
+                        if streak >= 3.0 { "warn" } else { "" },
+                        t(lang, "arbitrage.risk.streak_hint"),
+                    )
+                }
+                {
+                    workspace::tile(
+                        t(lang, "arbitrage.risk.gross"),
+                        usd(gross),
+                        "",
+                        &tf(lang, "arbitrage.risk.gross_hint", &[("f", usd(in_flight)), ("h", usd(held))]),
+                    )
+                }
             }
-            {
-                workspace::tile(
-                    t(lang, "arbitrage.risk.drawdown"),
-                    usd(drawdown),
-                    if drawdown > 0.0 { "warn" } else { "" },
-                    t(lang, "arbitrage.risk.drawdown_hint"),
-                )
-            }
-            {
-                workspace::tile(
-                    t(lang, "arbitrage.risk.trades_today"),
-                    format!("{trades:.0}"),
-                    "",
-                    &tf(lang, "arbitrage.risk.trades_today_hint", &[("w", format!("{wins:.0}")), ("l", format!("{losses:.0}"))]),
-                )
-            }
-            {
-                workspace::tile(
-                    t(lang, "arbitrage.risk.streak"),
-                    format!("{streak:.0}"),
-                    if streak >= 3.0 { "warn" } else { "" },
-                    t(lang, "arbitrage.risk.streak_hint"),
-                )
-            }
-            {
-                workspace::tile(
-                    t(lang, "arbitrage.risk.gross"),
-                    usd(gross),
-                    "",
-                    &tf(lang, "arbitrage.risk.gross_hint", &[("f", usd(in_flight)), ("h", usd(held))]),
-                )
-            }
-        }
 
-        if limits.is_empty() {
-            p { class: "arb-sub", { t(lang, "arbitrage.risk.no_limits") } }
-        } else {
-            div { class: "arb-table-wrap",
-                table { class: "arb-table",
-                    thead {
-                        tr {
-                            th { { t(lang, "arbitrage.risk.col.limit") } }
-                            th { { t(lang, "arbitrage.risk.col.used") } }
-                            th { { t(lang, "arbitrage.risk.col.cap") } }
-                            th { style: "min-width: 8rem;", { t(lang, "arbitrage.risk.col.utilization") } }
-                            th { { t(lang, "arbitrage.risk.col.where") } }
+            if limits.is_empty() {
+                p { class: "arb-sub", { t(lang, "arbitrage.risk.no_limits") } }
+            } else {
+                div { class: "arb-table-wrap",
+                    table { class: "arb-table",
+                        thead {
+                            tr {
+                                th { { t(lang, "arbitrage.risk.col.limit") } }
+                                th { { t(lang, "arbitrage.risk.col.used") } }
+                                th { { t(lang, "arbitrage.risk.col.cap") } }
+                                th { style: "min-width: 8rem;", { t(lang, "arbitrage.risk.col.utilization") } }
+                                th { { t(lang, "arbitrage.risk.col.where") } }
+                            }
                         }
-                    }
-                    tbody {
-                        for limit in limits.iter().cloned() {
-                            {
-                                let is_usd = str_field(&limit, "unit") == "usd";
-                                let fmt = |v: f64| if is_usd { usd(v) } else { format!("{v:.0}") };
-                                let used = num_opt(&limit, "used").unwrap_or(0.0);
-                                let cap = num_opt(&limit, "limit").unwrap_or(0.0);
-                                let util = num_opt(&limit, "utilization_pct");
-                                let tone = match util {
-                                    Some(u) if u >= 100.0 => "bad",
-                                    Some(u) if u >= 75.0 => "warn",
-                                    _ => "good",
-                                };
-                                let detail = limit.get("detail").and_then(|d| d.as_str()).unwrap_or("").to_string();
-                                rsx! {
-                                    tr { class: if tone == "bad" { "bad" } else { "" },
-                                        td { { t(lang, limit_key(&str_field(&limit, "key"))) } }
-                                        td { { fmt(used) } }
-                                        td { if cap > 0.0 { { fmt(cap) } } else { { t(lang, "arbitrage.risk.not_set") } } }
-                                        td {
-                                            if let Some(u) = util {
-                                                div { class: "arb-bar", title: "{u:.1}%",
-                                                    div { class: "fill {tone}", style: "width: {u.min(100.0):.1}%;" }
+                        tbody {
+                            for limit in limits.iter().cloned() {
+                                {
+                                    let is_usd = str_field(&limit, "unit") == "usd";
+                                    let fmt = |v: f64| if is_usd { usd(v) } else { format!("{v:.0}") };
+                                    let used = num_opt(&limit, "used").unwrap_or(0.0);
+                                    let cap = num_opt(&limit, "limit").unwrap_or(0.0);
+                                    let util = num_opt(&limit, "utilization_pct");
+                                    let tone = match util {
+                                        Some(u) if u >= 100.0 => "bad",
+                                        Some(u) if u >= 75.0 => "warn",
+                                        _ => "good",
+                                    };
+                                    let detail = limit.get("detail").and_then(|d| d.as_str()).unwrap_or("").to_string();
+                                    rsx! {
+                                        tr { class: if tone == "bad" { "bad" } else { "" },
+                                            td { { t(lang, limit_key(&str_field(&limit, "key"))) } }
+                                            td { { fmt(used) } }
+                                            td { if cap > 0.0 { { fmt(cap) } } else { { t(lang, "arbitrage.risk.not_set") } } }
+                                            td {
+                                                if let Some(u) = util {
+                                                    div { class: "arb-bar", title: "{u:.1}%",
+                                                        div { class: "fill {tone}", style: "width: {u.min(100.0):.1}%;" }
+                                                    }
+                                                    span { class: "arb-mono-sub", "{u:.1}%" }
+                                                } else {
+                                                    "—"
                                                 }
-                                                span { class: "arb-mono-sub", "{u:.1}%" }
-                                            } else {
-                                                "—"
                                             }
+                                            td { if detail.is_empty() { "—" } else { "{detail}" } }
                                         }
-                                        td { if detail.is_empty() { "—" } else { "{detail}" } }
                                     }
                                 }
                             }
@@ -214,42 +224,42 @@ pub(super) fn RiskPanel(lang: Language, state: Value) -> Element {
                     }
                 }
             }
-        }
 
-        if !by_venue.is_empty() || !by_symbol.is_empty() {
-            div { class: "arb-grid",
-                { exposure_table(lang, t(lang, "arbitrage.risk.by_venue"), &by_venue, gross) }
-                { exposure_table(lang, t(lang, "arbitrage.risk.by_symbol"), &by_symbol, gross) }
+            if !by_venue.is_empty() || !by_symbol.is_empty() {
+                div { class: "arb-grid",
+                    { exposure_table(lang, t(lang, "arbitrage.risk.by_venue"), &by_venue, gross) }
+                    { exposure_table(lang, t(lang, "arbitrage.risk.by_symbol"), &by_symbol, gross) }
+                }
             }
-        }
 
-        if !cooling.is_empty() {
-            h4 { class: "arb-section-h", { tf(lang, "arbitrage.risk.cooling", &[("n", cooling.len().to_string())]) } }
-            div { class: "arb-table-wrap",
-                table { class: "arb-table",
-                    thead {
-                        tr {
-                            th { { t(lang, "arbitrage.risk.col.route") } }
-                            th { { t(lang, "arbitrage.risk.col.resumes") } }
-                        }
-                    }
-                    tbody {
-                        for route in cooling.iter().cloned() {
+            if !cooling.is_empty() {
+                h4 { class: "arb-section-h", { tf(lang, "arbitrage.risk.cooling", &[("n", cooling.len().to_string())]) } }
+                div { class: "arb-table-wrap",
+                    table { class: "arb-table",
+                        thead {
                             tr {
-                                td { "{str_field(&route, \"symbol\")} · {str_field(&route, \"buy_exchange\")} → {str_field(&route, \"sell_exchange\")}" }
-                                td { { duration_text(num_opt(&route, "remaining_secs").unwrap_or(0.0)) } }
+                                th { { t(lang, "arbitrage.risk.col.route") } }
+                                th { { t(lang, "arbitrage.risk.col.resumes") } }
+                            }
+                        }
+                        tbody {
+                            for route in cooling.iter().cloned() {
+                                tr {
+                                    td { "{str_field(&route, \"symbol\")} · {str_field(&route, \"buy_exchange\")} → {str_field(&route, \"sell_exchange\")}" }
+                                    td { { duration_text(num_opt(&route, "remaining_secs").unwrap_or(0.0)) } }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        if !rejections.is_empty() {
-            p { class: "arb-sub", { t(lang, "arbitrage.risk.rejections") } }
-            div { class: "arb-chips",
-                for (reason, count) in rejections {
-                    span { class: "arb-badge", "{t(lang, reason_key(&reason))} × {count:.0}" }
+            if !rejections.is_empty() {
+                p { class: "arb-sub", { t(lang, "arbitrage.risk.rejections") } }
+                div { class: "arb-chips",
+                    for (reason, count) in rejections {
+                        span { class: "arb-badge", "{t(lang, reason_key(&reason))} × {count:.0}" }
+                    }
                 }
             }
         }

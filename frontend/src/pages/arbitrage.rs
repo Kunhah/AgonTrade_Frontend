@@ -43,12 +43,11 @@ fn tn(lang: Language, one: &'static str, many: &'static str, n: usize) -> String
 }
 
 const PAGE_CSS: &str = r#"
-    /* === Arbitrage operator console ===
-       Recreates the standalone Arbitrage dashboard's console aesthetic — mono
-       "kicker" labels, square-edged surfaces, left-accent panels, colour-coded
-       status chips, a console hero with an accent rule + radial glow — on
-       AgonTrade's green/gold branding. Green is primary (matches the source's
-       green), gold is the secondary accent (our twist). Everything keys off
+    /* === Arbitrage terminal ===
+       The terminal desk of DESIGN.md: flat raised panels on hairlines, 8px
+       corners, pill chips, sentence-case Inter for every label a person reads
+       and Plex Mono only for figures, logs and symbols. Uppercase stays for
+       the 11px micro-labels (table heads, buttons). Everything keys off
        --accent-brand & friends so white-label tenants re-skin it for free. */
     .arb-shell {
         --arb-accent: var(--accent-brand, #00b2fc);
@@ -57,81 +56,59 @@ const PAGE_CSS: &str = r#"
         --arb-bg-0: #05080d;
         --arb-bg-1: #0b1118;
         --arb-bg-2: #11151e;
-        --arb-line-1: rgba(211, 223, 236, 0.10);
-        --arb-line-2: rgba(211, 223, 236, 0.20);
+        --arb-line-1: rgba(211, 223, 236, 0.13);
+        --arb-line-2: rgba(211, 223, 236, 0.24);
         --arb-line-3: rgba(0, 178, 252, 0.224);
         --arb-text-1: #f5f7fb;
         --arb-text-2: rgba(237, 243, 248, 0.86);
         --arb-text-3: #8a98a8;
-        --arb-text-4: rgba(223, 227, 239, 0.42);
+        --arb-text-4: rgba(223, 227, 239, 0.62);
         --arb-good: #3fcf9b;
-        --arb-warn: #f2c879;
-        --arb-bad: #ff6b6b;
-        --arb-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-            "Liberation Mono", "Courier New", monospace;
-        --arb-shadow-tile: 0 1px 0 rgba(255, 255, 255, 0.02) inset,
-            0 8px 28px rgba(0, 0, 0, 0.30);
-
+        --arb-warn: #ff8a5c;
+        --arb-bad: #ff4757;
+        --arb-mono: "IBM Plex Mono", "IBM Plex Mono Fallback", SFMono-Regular, Consolas, monospace;
+        --arb-shadow-tile: var(--eq-elev-2, 0 2px 4px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.28));
         max-width: 1240px;
         margin: 0 auto;
         /* Top pad clears the fixed-top navbar — matches the other dashboards.
            (Was 1.5rem, which hid the page header behind the navbar.) */
         padding: 7rem clamp(0.85rem, 2vw, 1.6rem) 4rem;
         color: var(--arb-text-2);
+        --arb-sans: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --arb-display: "Inter Tight", "Inter Tight Fallback", var(--arb-sans);
+        --arb-wash-ink: #d2edff;
+        --arb-r: 8px;
+        --arb-r-sm: 6px;
+        font-family: var(--arb-sans);
+        font-size: 0.875rem;
+        line-height: 1.45;
     }
-    /* Console hero — left accent rule (green→gold) + soft radial glow. */
+    /* Page header: title and plain summary, the mode switch, plan limits. */
     .arb-hero {
         position: relative;
         overflow: hidden;
         border: 1px solid var(--arb-line-1);
-        border-radius: 2px;
-        padding: 1.4rem 1.6rem;
+        border-radius: var(--arb-r);
+        padding: 1.5rem 1.6rem;
         margin-bottom: 1.8rem;
-        background:
-            linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 42%),
-            var(--arb-bg-1);
+        background: var(--arb-bg-1);
         box-shadow: var(--arb-shadow-tile);
     }
-    .arb-hero::before {
-        content: "";
-        position: absolute;
-        inset: 0 auto 0 0;
-        width: 3px;
-        background: linear-gradient(180deg, var(--arb-accent), var(--arb-accent-2));
-        opacity: 0.9;
-    }
-    .arb-hero::after {
-        content: "";
-        position: absolute;
-        top: -45%;
-        right: -8%;
-        width: 24rem;
-        height: 24rem;
-        pointer-events: none;
-        background: radial-gradient(circle, var(--accent-brand-glow, rgba(0, 178, 252, 0.126)), transparent 64%);
-    }
     .arb-hero > * { position: relative; }
-    .arb-eyebrow {
-        font-family: var(--arb-mono);
-        text-transform: uppercase;
-        letter-spacing: 0.22em;
-        font-size: 0.72rem;
-        font-weight: 700;
-        color: color-mix(in srgb, var(--arb-accent) 80%, white 20%);
-        margin: 0 0 0.55rem 0;
-    }
     .arb-h {
         font-size: clamp(1.5rem, 2.8vw, 2.1rem);
-        font-weight: 800;
-        letter-spacing: -0.02em;
-        margin: 0 0 0.4rem 0;
-        line-height: 1.05;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        margin: 0 0 0.5rem 0;
+        line-height: 1.1;
         color: var(--arb-text-1);
+        font-family: var(--arb-display);
+        text-wrap: balance;
     }
     .arb-sub {
         color: var(--arb-text-3);
         margin: 0;
-        font-size: 0.97rem;
+        font-size: 0.9375rem;
         line-height: 1.55;
         max-width: 70ch;
     }
@@ -143,22 +120,21 @@ const PAGE_CSS: &str = r#"
         margin-top: 1.15rem;
         padding-top: 1rem;
         border-top: 1px solid var(--arb-line-1);
-        font-family: var(--arb-mono);
-        font-size: 0.74rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-family: var(--arb-sans);
+        font-size: 0.8125rem;
         color: var(--arb-text-3);
     }
     .arb-plan .tier {
         font-weight: 700;
         color: var(--arb-bg-0);
         background: var(--arb-accent);
-        padding: 0.18rem 0.6rem;
-        border-radius: 2px;
-        letter-spacing: 0.1em;
+        padding: 0.2rem 0.7rem;
+        border-radius: 999px;
+        letter-spacing: 0.06em;
+        font-size: 0.6875rem;
     }
     .arb-plan .meter { color: var(--arb-text-3); }
-    .arb-plan .meter b { color: var(--arb-text-1); font-variant-numeric: tabular-nums; margin-left: 0.15rem; }
+    .arb-plan .meter b { color: var(--arb-text-1); font-variant-numeric: tabular-nums; margin-left: 0.15rem; font-family: var(--arb-mono); font-weight: 600; }
     .arb-plan .live-on { color: var(--arb-accent-strong); font-weight: 700; }
     .arb-plan .live-off { color: var(--arb-warn); font-weight: 700; }
     .arb-grid {
@@ -169,54 +145,52 @@ const PAGE_CSS: &str = r#"
     .arb-card {
         position: relative;
         border: 1px solid var(--arb-line-1);
-        border-radius: 2px;
+        border-radius: var(--arb-r);
         padding: 1.15rem 1.2rem;
-        background: rgba(255, 255, 255, 0.025);
+        background: var(--arb-bg-1);
         transition: border-color 160ms ease, background-color 160ms ease;
     }
     .arb-card:hover { border-color: rgba(0, 178, 252, 0.21); background: rgba(255, 255, 255, 0.04); }
     .arb-card h3 { margin: 0 0 0.4rem 0; font-size: 1rem; font-weight: 700; color: var(--arb-text-1); }
-    .arb-card p { margin: 0; color: var(--arb-text-3); font-size: 0.88rem; line-height: 1.5; }
+    .arb-card p { margin: 0; color: var(--arb-text-3); font-size: 0.875rem; line-height: 1.5; }
     .arb-metric { display: flex; align-items: baseline; gap: 0.5rem; margin-top: 0.7rem; }
-    .arb-metric .v { font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--arb-accent-strong); }
+    .arb-metric .v { font-size: 1.55rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--arb-accent-strong); font-family: var(--arb-mono); }
     .arb-metric .l {
         color: var(--arb-text-3);
-        font-size: 0.74rem;
-        font-family: var(--arb-mono);
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
+        font-size: 0.8125rem;
+        font-family: var(--arb-sans);
     }
-    /* Mono "kicker" section header — the console's signature label. */
+    /* Section heading inside a view. */
     .arb-section-h {
-        font-family: var(--arb-mono);
-        font-size: 0.82rem;
-        font-weight: 700;
-        letter-spacing: 0.16em;
-        text-transform: uppercase;
-        color: color-mix(in srgb, var(--arb-accent) 78%, white 22%);
+        font-family: var(--arb-sans);
+        font-size: 1.125rem;
+        font-weight: 650;
+        color: var(--arb-text-1);
         margin: 1.7rem 0 0.8rem;
+        line-height: 1.3;
+        text-wrap: balance;
     }
     .arb-table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.86rem;
+        font-size: 0.875rem;
         border: 1px solid var(--arb-line-1);
         background: var(--arb-bg-1);
     }
     .arb-table th {
         text-align: left;
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
         color: var(--arb-text-3);
-        font-weight: 700;
-        padding: 0.6rem 0.7rem;
+        font-weight: 600;
+        padding: 0.6rem 0.75rem;
         border-bottom: 1px solid var(--arb-line-2);
-        background: rgba(255, 255, 255, 0.02);
+        background: rgba(255, 255, 255, 0.03);
         text-transform: uppercase;
-        letter-spacing: 0.1em;
-        font-size: 0.68rem;
+        letter-spacing: 0.06em;
+        font-size: 0.6875rem;
     }
     .arb-table td {
-        padding: 0.6rem 0.7rem;
+        padding: 0.65rem 0.75rem;
         border-bottom: 1px solid var(--arb-line-1);
         color: var(--arb-text-2);
         font-variant-numeric: tabular-nums;
@@ -246,18 +220,16 @@ const PAGE_CSS: &str = r#"
         color: var(--arb-text-3);
         border-bottom: 1px solid var(--arb-line-1);
     }
-    .arb-alt-label { color: var(--arb-text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+    .arb-alt-label { color: var(--arb-text-2); }
     .arb-pill {
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
-        font-family: var(--arb-mono);
-        padding: 0.2rem 0.5rem;
-        border-radius: 2px;
-        font-size: 0.68rem;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
+        font-family: var(--arb-sans);
+        padding: 0.2rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
         border: 1px solid transparent;
         background: color-mix(in srgb, var(--arb-good) 16%, transparent);
         color: var(--arb-good);
@@ -268,33 +240,32 @@ const PAGE_CSS: &str = r#"
     }
     .arb-empty {
         border: 1px dashed var(--arb-line-2);
-        border-radius: 2px;
+        border-radius: var(--arb-r);
         padding: 1.8rem;
         text-align: center;
-        color: var(--arb-text-3);
+        color: var(--arb-text-2);
         font-size: 0.92rem;
         background: rgba(255, 255, 255, 0.012);
     }
     .arb-chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.7rem; }
     .arb-chip {
-        font-family: var(--arb-mono);
-        font-size: 0.72rem;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
+        font-family: var(--arb-sans);
+        font-size: 0.75rem;
         padding: 0.28rem 0.6rem;
-        border-radius: 2px;
-        background: color-mix(in srgb, var(--arb-accent) 12%, transparent);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--arb-accent) 8%, transparent);
         border: 1px solid var(--arb-line-3);
-        color: var(--arb-accent-strong);
+        color: var(--arb-wash-ink);
     }
     .arb-note {
         margin-top: 1.5rem;
-        border-left: 2px solid var(--arb-accent);
         background: rgba(255, 255, 255, 0.02);
-        padding: 0.7rem 0.9rem 0.7rem 0.95rem;
-        color: var(--arb-text-3);
+        padding: 0.75rem 1rem;
+        color: var(--arb-text-2);
         font-size: 0.86rem;
         line-height: 1.5;
+        border: 1px solid var(--arb-line-2);
+        border-radius: var(--arb-r);
     }
     /* Status-filter chips above the trade table — the smaller console-button
        look so the active chip matches the page's active styling everywhere. */
@@ -306,16 +277,14 @@ const PAGE_CSS: &str = r#"
     }
     .arb-filter {
         appearance: none;
-        font-family: var(--arb-mono);
-        border: 1px solid var(--arb-line-1);
+        font-family: var(--arb-sans);
+        border: 1px solid var(--arb-line-2);
         background: rgba(255, 255, 255, 0.02);
-        color: var(--arb-text-3);
-        padding: 0.32rem 0.75rem;
-        border-radius: 2px;
-        font-size: 0.7rem;
-        font-weight: 700;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
+        color: var(--arb-text-2);
+        padding: 0.4rem 0.95rem;
+        border-radius: 999px;
+        font-size: 0.8125rem;
+        font-weight: 600;
         cursor: pointer;
         transition: all 0.15s ease;
     }
@@ -323,7 +292,7 @@ const PAGE_CSS: &str = r#"
     .arb-filter.active {
         background: var(--arb-accent);
         border-color: var(--arb-accent);
-        color: var(--arb-bg-0);
+        color: var(--eq-accent-ink-on, #04101f);
     }
     /* Small stat cards used by the realized-by-cause row under the PnL grid. */
     .arb-stat-grid {
@@ -334,65 +303,64 @@ const PAGE_CSS: &str = r#"
     }
     .arb-stat {
         border: 1px solid var(--arb-line-1);
-        border-radius: 2px;
-        padding: 0.85rem 0.9rem;
-        background: rgba(255, 255, 255, 0.025);
+        border-radius: var(--arb-r);
+        padding: 0.95rem 1rem;
+        background: var(--arb-bg-1);
     }
     .arb-stat .sl {
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
         color: var(--arb-text-3);
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        margin: 0 0 0.35rem 0;
+        font-size: 0.8125rem;
+        margin: 0 0 0.4rem 0;
+        font-weight: 500;
     }
-    .arb-stat .sv { font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--arb-text-1); }
+    .arb-stat .sv { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--arb-text-1); }
+    /* Figures take the mono face; word values ("Online", "Live") stay Inter. */
+    .arb-stat .sv.fig { font-family: var(--arb-mono); font-weight: 600; }
     .arb-stat .sv.pos { color: var(--arb-good); }
     .arb-stat .sv.neg { color: var(--arb-bad); }
     .arb-stat .sv.flat { color: var(--arb-text-2); }
-    .arb-stat .sh { color: var(--arb-text-4); font-size: 0.72rem; margin: 0.3rem 0 0 0; line-height: 1.4; }
+    .arb-stat .sh { color: var(--arb-text-4); font-size: 0.75rem; margin: 0.3rem 0 0 0; line-height: 1.45; }
     .arb-loadmore {
         appearance: none;
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
         margin-top: 1rem;
         border: 1px solid var(--arb-line-2);
         background: rgba(255, 255, 255, 0.02);
         color: var(--arb-text-2);
         padding: 0.5rem 1.15rem;
-        border-radius: 2px;
-        font-size: 0.72rem;
+        border-radius: var(--arb-r);
+        font-size: 0.75rem;
         font-weight: 700;
-        letter-spacing: 0.12em;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
         cursor: pointer;
         transition: all 0.15s ease;
     }
     .arb-loadmore:hover:not(:disabled) { border-color: var(--arb-line-3); color: var(--arb-text-1); background: rgba(255, 255, 255, 0.05); }
     .arb-loadmore:disabled { opacity: 0.5; cursor: default; }
-    .arb-num { text-align: right; font-variant-numeric: tabular-nums; }
+    .arb-num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--arb-mono); font-size: 0.8125rem; }
     .arb-num.pos { color: var(--arb-good); }
     .arb-num.neg { color: var(--arb-bad); }
     .arb-num.flat { color: var(--arb-text-2); }
     .arb-table tr.bad td { background: color-mix(in srgb, var(--arb-bad) 8%, transparent); }
     .arb-drop {
         margin-left: 0.4rem;
-        font-family: var(--arb-mono);
-        font-size: 0.6rem;
+        font-family: var(--arb-sans);
+        font-size: 0.6875rem;
         font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
         color: var(--arb-bad);
         border: 1px solid color-mix(in srgb, var(--arb-bad) 45%, transparent);
-        border-radius: 2px;
+        border-radius: 999px;
         padding: 0.05rem 0.4rem;
+        letter-spacing: 0.04em;
     }
     .arb-perf-section { margin-top: 0.4rem; }
-    /* Bot create/edit form — a left-accent console panel. */
+    /* Bot create/edit form. */
     .arb-form {
         position: relative;
         border: 1px solid var(--arb-line-1);
-        border-left: 2px solid color-mix(in srgb, var(--arb-accent) 70%, transparent);
-        border-radius: 2px;
+        border-radius: var(--arb-r);
         padding: 1.25rem 1.3rem;
         margin-bottom: 1.3rem;
         background: var(--arb-bg-1);
@@ -406,34 +374,32 @@ const PAGE_CSS: &str = r#"
     }
     .arb-field { display: flex; flex-direction: column; gap: 0.3rem; }
     .arb-field label {
-        font-family: var(--arb-mono);
-        color: var(--arb-text-3);
-        font-size: 0.68rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
+        font-family: var(--arb-sans);
+        color: var(--arb-text-2);
+        font-size: 0.8125rem;
+        font-weight: 500;
     }
     .arb-field .hint {
         color: var(--arb-text-4);
-        font-size: 0.7rem;
+        font-size: 0.75rem;
         line-height: 1.4;
         font-family: inherit;
         text-transform: none;
-        letter-spacing: normal;
         font-weight: 400;
     }
     .arb-field input,
     .arb-field select,
     .arb-field textarea {
         appearance: none;
-        border: 1px solid var(--arb-line-1);
-        background: rgba(2, 5, 11, 0.85);
+        border: 1px solid var(--arb-line-2);
+        background: var(--arb-bg-0);
         color: var(--arb-text-1);
-        padding: 0.45rem 0.6rem;
-        border-radius: 2px;
-        font-size: 0.88rem;
+        padding: 0.55rem 0.7rem;
+        border-radius: var(--arb-r-sm);
+        font-size: 0.875rem;
         font-variant-numeric: tabular-nums;
         transition: border-color 160ms ease, box-shadow 160ms ease;
+        font-family: inherit;
     }
     .arb-field textarea {
         font-family: var(--arb-mono);
@@ -445,8 +411,8 @@ const PAGE_CSS: &str = r#"
     .arb-field select:focus,
     .arb-field textarea:focus {
         outline: none;
-        border-color: var(--arb-line-3);
-        box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.084);
+        border-color: var(--arb-accent);
+        box-shadow: 0 0 0 2px var(--eq-focus-halo, #04070c), 0 0 0 4px var(--arb-accent-strong);
     }
     .arb-field input[type="checkbox"] {
         width: auto;
@@ -458,7 +424,7 @@ const PAGE_CSS: &str = r#"
     .arb-log {
         border: 1px solid var(--arb-line-1);
         background: var(--arb-bg-0);
-        border-radius: 2px;
+        border-radius: var(--arb-r);
         padding: 0.6rem 0.75rem;
         max-height: 22rem;
         overflow: auto;
@@ -471,7 +437,7 @@ const PAGE_CSS: &str = r#"
     .arb-log-line .lvl {
         flex: 0 0 3.4rem;
         text-transform: uppercase;
-        letter-spacing: 0.06em;
+        letter-spacing: 0.04em;
         color: var(--arb-text-3);
     }
     .arb-log-line .msg { color: var(--arb-text-2); }
@@ -486,7 +452,7 @@ const PAGE_CSS: &str = r#"
         color: var(--arb-accent-strong);
         background: var(--arb-bg-0);
         border: 1px solid var(--arb-line-1);
-        border-radius: 2px;
+        border-radius: var(--arb-r-sm);
         padding: 0.45rem 0.6rem;
         overflow-x: auto;
         white-space: pre;
@@ -495,15 +461,13 @@ const PAGE_CSS: &str = r#"
         display: inline-flex;
         align-items: center;
         gap: 0.4rem;
-        font-family: var(--arb-mono);
-        border: 1px solid var(--arb-line-1);
+        font-family: var(--arb-sans);
+        border: 1px solid var(--arb-line-2);
         background: rgba(255, 255, 255, 0.02);
-        color: var(--arb-text-3);
-        padding: 0.34rem 0.7rem;
-        border-radius: 2px;
-        font-size: 0.74rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        color: var(--arb-text-2);
+        padding: 0.4rem 0.9rem;
+        border-radius: 999px;
+        font-size: 0.8125rem;
         cursor: pointer;
         margin: 0.2rem 0.3rem 0.2rem 0;
         transition: all 0.15s ease;
@@ -513,13 +477,13 @@ const PAGE_CSS: &str = r#"
         border-color: var(--arb-accent);
         color: var(--arb-text-1);
         background: color-mix(in srgb, var(--arb-accent) 12%, transparent);
+        font-weight: 600;
     }
     /* Per-pair / per-exchange config cards — each item edits its own tuning. */
     .arb-cfg-card {
         border: 1px solid var(--arb-line-1);
-        border-left: 2px solid color-mix(in srgb, var(--arb-accent) 45%, transparent);
-        border-radius: 2px;
-        background: rgba(2, 5, 11, 0.45);
+        border-radius: var(--arb-r);
+        background: var(--arb-bg-1);
         padding: 0.7rem 0.85rem;
         margin: 0.55rem 0;
     }
@@ -533,33 +497,32 @@ const PAGE_CSS: &str = r#"
         flex: 1 1 auto;
         font-family: var(--arb-mono);
         font-size: 0.9rem;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.02em;
         text-transform: uppercase;
         border: 1px solid var(--arb-line-1);
         background: rgba(2, 5, 11, 0.85);
         color: var(--arb-text-1);
         padding: 0.4rem 0.6rem;
-        border-radius: 2px;
+        border-radius: var(--arb-r-sm);
     }
     .arb-cfg-title:focus {
         outline: none;
-        border-color: var(--arb-line-3);
-        box-shadow: 0 0 0 3px rgba(0, 178, 252, 0.084);
+        border-color: var(--arb-accent);
+        box-shadow: 0 0 0 2px var(--eq-focus-halo, #04070c), 0 0 0 4px var(--arb-accent-strong);
     }
     .arb-cfg-name {
         flex: 1 1 auto;
-        font-family: var(--arb-mono);
-        font-size: 0.86rem;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
+        font-family: var(--arb-sans);
+        font-size: 0.9375rem;
         color: var(--arb-text-1);
+        font-weight: 600;
     }
     .arb-cfg-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
         gap: 0.55rem 0.7rem;
     }
-    .arb-cfg-grid .arb-field label { font-size: 0.64rem; }
+    .arb-cfg-grid .arb-field label { font-size: 0.75rem; }
     .arb-cfg-remove {
         flex: 0 0 auto;
         appearance: none;
@@ -568,7 +531,7 @@ const PAGE_CSS: &str = r#"
         color: var(--arb-text-3);
         width: 1.9rem;
         height: 1.9rem;
-        border-radius: 2px;
+        border-radius: var(--arb-r-sm);
         cursor: pointer;
         font-size: 0.85rem;
         line-height: 1;
@@ -577,18 +540,17 @@ const PAGE_CSS: &str = r#"
     .arb-cfg-remove:hover { border-color: var(--arb-bad); color: var(--arb-bad); }
     .arb-add-btn {
         appearance: none;
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
         border: 1px dashed var(--arb-line-3);
         background: transparent;
         color: var(--arb-text-2);
         padding: 0.5rem 0.9rem;
-        border-radius: 2px;
+        border-radius: var(--arb-r);
         cursor: pointer;
-        font-size: 0.78rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-size: 0.8125rem;
         transition: all 0.15s ease;
         margin-top: 0.35rem;
+        font-weight: 600;
     }
     .arb-add-btn:hover {
         border-color: var(--arb-accent);
@@ -598,12 +560,10 @@ const PAGE_CSS: &str = r#"
     .arb-defaults { margin: 0.5rem 0 0.7rem; }
     .arb-defaults > summary {
         cursor: pointer;
-        font-family: var(--arb-mono);
-        font-size: 0.7rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: var(--arb-text-3);
+        font-family: var(--arb-sans);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--arb-text-2);
         padding: 0.3rem 0;
         user-select: none;
     }
@@ -622,20 +582,21 @@ const PAGE_CSS: &str = r#"
     @keyframes arb-spin { to { transform: rotate(360deg); } }
     /* Warning-tinted note (e.g. live trading mode). */
     .arb-note.warn {
-        border-left: 2px solid var(--arb-warn);
         color: var(--arb-warn);
+        border-color: color-mix(in srgb, var(--arb-warn) 45%, transparent);
+        background: color-mix(in srgb, var(--arb-warn) 7%, transparent);
     }
     .arb-btn {
         appearance: none;
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
         border: 1px solid var(--arb-accent);
         background: var(--arb-accent);
-        color: var(--arb-bg-0);
-        padding: 0.5rem 1.15rem;
-        border-radius: 2px;
-        font-size: 0.74rem;
+        color: var(--eq-accent-ink-on, #04101f);
+        padding: 0.6rem 1.15rem;
+        border-radius: var(--arb-r);
+        font-size: 0.75rem;
         font-weight: 700;
-        letter-spacing: 0.12em;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
         cursor: pointer;
         transition: all 0.15s ease;
@@ -653,7 +614,7 @@ const PAGE_CSS: &str = r#"
         border-color: var(--arb-line-3);
     }
     .arb-form-actions { display: flex; gap: 0.6rem; align-items: center; margin-top: 1rem; flex-wrap: wrap; }
-    .arb-form-msg { font-size: 0.82rem; font-family: var(--arb-mono); letter-spacing: 0.04em; }
+    .arb-form-msg { font-size: 0.82rem; font-family: var(--arb-sans); }
     .arb-form-msg.ok { color: var(--arb-good); }
     .arb-form-msg.err { color: var(--arb-bad); }
     .arb-card-actions { margin-top: 0.7rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
@@ -695,10 +656,9 @@ const PAGE_CSS: &str = r#"
     .arb-modal {
         width: min(620px, 100%);
         border: 1px solid var(--arb-line-2);
-        border-left: 2px solid var(--arb-accent);
-        border-radius: 3px;
+        border-radius: var(--arb-r);
         background: var(--arb-bg-1);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+        box-shadow: var(--eq-elev-3, 0 4px 8px rgba(0, 0, 0, 0.32), 0 18px 48px rgba(0, 0, 0, 0.36));
     }
     .arb-modal-head {
         display: flex;
@@ -708,8 +668,8 @@ const PAGE_CSS: &str = r#"
         padding: 1.1rem 1.2rem;
         border-bottom: 1px solid var(--arb-line-1);
     }
-    .arb-modal-head h3 { margin: 0; font-size: 1.15rem; font-weight: 800; color: var(--arb-text-1); }
-    .arb-modal-head p { margin: 0.3rem 0 0; font-size: 0.8rem; color: var(--arb-text-3); font-family: var(--arb-mono); }
+    .arb-modal-head h3 { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--arb-text-1); }
+    .arb-modal-head p { margin: 0.3rem 0 0; font-size: 0.8rem; color: var(--arb-text-3); font-family: var(--arb-sans); }
     .arb-modal-close {
         appearance: none;
         border: 1px solid var(--arb-line-2);
@@ -718,7 +678,7 @@ const PAGE_CSS: &str = r#"
         width: 2rem;
         height: 2rem;
         flex: 0 0 auto;
-        border-radius: 2px;
+        border-radius: var(--arb-r-sm);
         cursor: pointer;
         font-size: 0.9rem;
         line-height: 1;
@@ -728,12 +688,12 @@ const PAGE_CSS: &str = r#"
     .arb-modal-section:last-child { border-bottom: none; }
     .arb-modal-section h4 {
         margin: 0 0 0.55rem;
-        font-family: var(--arb-mono);
-        font-size: 0.7rem;
-        font-weight: 700;
-        letter-spacing: 0.14em;
+        font-family: var(--arb-sans);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
-        color: color-mix(in srgb, var(--arb-accent) 78%, white 22%);
+        color: var(--arb-text-3);
     }
     .arb-kv {
         display: flex;
@@ -744,7 +704,7 @@ const PAGE_CSS: &str = r#"
         font-size: 0.86rem;
     }
     .arb-kv-k { color: var(--arb-text-3); }
-    .arb-kv-v { color: var(--arb-text-1); font-variant-numeric: tabular-nums; text-align: right; }
+    .arb-kv-v { color: var(--arb-text-1); font-variant-numeric: tabular-nums; text-align: right; font-family: var(--arb-mono); font-size: 0.8125rem; }
     .arb-kv-v.pos { color: var(--arb-good); }
     .arb-kv-v.neg { color: var(--arb-bad); }
     .arb-modal-phrase { margin: 0; color: var(--arb-text-2); font-size: 0.86rem; line-height: 1.6; }
@@ -758,8 +718,8 @@ const PAGE_CSS: &str = r#"
         gap: 0.6rem;
     }
     .arb-opp-head h3 { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--arb-text-1); }
-    .arb-opp-sub { margin: 0.15rem 0 0; font-size: 0.78rem; color: var(--arb-text-3); font-family: var(--arb-mono); }
-    .arb-opp-edge { font-size: 1.45rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--arb-text-1); }
+    .arb-opp-sub { margin: 0.15rem 0 0; font-size: 0.8125rem; color: var(--arb-text-3); font-family: var(--arb-sans); }
+    .arb-opp-edge { font-size: 1.45rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--arb-text-1); font-family: var(--arb-mono); }
     .arb-opp-edge.pos { color: var(--arb-good); }
     .arb-opp-edge.neg { color: var(--arb-bad); }
     .arb-route {
@@ -771,20 +731,20 @@ const PAGE_CSS: &str = r#"
     }
     .arb-route .leg {
         border: 1px solid var(--arb-line-1);
-        border-radius: 2px;
+        border-radius: var(--arb-r-sm);
         padding: 0.55rem 0.65rem;
         background: rgba(255, 255, 255, 0.02);
     }
     .arb-route .leg .l {
-        font-family: var(--arb-mono);
-        font-size: 0.64rem;
-        letter-spacing: 0.1em;
+        font-family: var(--arb-sans);
+        font-size: 0.6875rem;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
         color: var(--arb-text-3);
         display: block;
     }
     .arb-route .leg .v { color: var(--arb-text-1); font-size: 0.92rem; font-weight: 700; }
-    .arb-route .leg .p { color: var(--arb-text-2); font-size: 0.82rem; font-variant-numeric: tabular-nums; display: block; margin-top: 0.15rem; }
+    .arb-route .leg .p { color: var(--arb-text-2); font-size: 0.82rem; font-variant-numeric: tabular-nums; display: block; margin-top: 0.15rem; font-family: var(--arb-mono); }
     .arb-route .arrow { color: var(--arb-accent); font-size: 1.1rem; text-align: center; }
     /* Neg-risk baskets / binary sets have a variable number of outcome legs,
        so the prediction cards wrap them instead of the fixed buy→sell grid. */
@@ -795,11 +755,9 @@ const PAGE_CSS: &str = r#"
         margin-left: 0.5rem;
         padding: 0.05rem 0.4rem;
         border: 1px solid var(--arb-accent);
-        border-radius: 2px;
+        border-radius: 999px;
         color: var(--arb-accent);
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
+        font-size: 0.6875rem;
     }
     /* Prediction-bot create form. */
     .arb-pred-form { margin-top: 1.1rem; }
@@ -813,16 +771,14 @@ const PAGE_CSS: &str = r#"
         display: flex;
         flex-direction: column;
         gap: 0.3rem;
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--arb-text-3);
-        font-family: var(--arb-mono);
+        font-size: 0.8125rem;
+        color: var(--arb-text-2);
+        font-family: var(--arb-sans);
     }
     .arb-form-grid input {
         background: rgba(255, 255, 255, 0.03);
-        border: 1px solid var(--arb-line-1);
-        border-radius: 2px;
+        border: 1px solid var(--arb-line-2);
+        border-radius: var(--arb-r-sm);
         padding: 0.5rem 0.6rem;
         color: var(--arb-text-1);
         font-size: 0.9rem;
@@ -834,11 +790,11 @@ const PAGE_CSS: &str = r#"
         margin-top: 0.95rem;
         padding-top: 0.7rem;
         border-top: 1px solid var(--arb-line-1);
-        font-size: 0.78rem;
+        font-size: 0.8125rem;
         color: var(--arb-text-3);
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
     }
-    .arb-kpi b { color: var(--arb-text-1); font-variant-numeric: tabular-nums; margin-left: 0.25rem; font-weight: 700; }
+    .arb-kpi b { color: var(--arb-text-1); font-variant-numeric: tabular-nums; margin-left: 0.25rem; font-weight: 700; font-family: var(--arb-mono); }
     .arb-kpi b.pos { color: var(--arb-good); }
     .arb-kpi b.neg { color: var(--arb-bad); }
 
@@ -853,12 +809,12 @@ const PAGE_CSS: &str = r#"
         margin-left: 0.4rem;
         border: 1px solid var(--arb-line-2);
         border-radius: 50%;
-        font-size: 0.62rem;
+        font-size: 0.6875rem;
         font-weight: 700;
         color: var(--arb-text-3);
         cursor: help;
         vertical-align: middle;
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
     }
     .arb-help:hover { border-color: var(--arb-accent); color: var(--arb-accent); }
     .arb-tip {
@@ -866,16 +822,15 @@ const PAGE_CSS: &str = r#"
         bottom: 145%;
         left: 50%;
         transform: translateX(-50%);
-        width: 230px;
+        width: 260px;
         background: var(--arb-bg-0);
         border: 1px solid var(--arb-line-2);
-        border-radius: 3px;
+        border-radius: var(--arb-r-sm);
         padding: 0.55rem 0.65rem;
-        font-size: 0.74rem;
+        font-size: 0.8125rem;
         line-height: 1.5;
         color: var(--arb-text-2);
         text-transform: none;
-        letter-spacing: normal;
         font-weight: 400;
         font-family: var(--arb-sans, inherit);
         opacity: 0;
@@ -899,15 +854,14 @@ const PAGE_CSS: &str = r#"
     .arb-presets { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 0.3rem; }
     .arb-preset {
         appearance: none;
-        font-family: var(--arb-mono);
+        font-family: var(--arb-sans);
         border: 1px solid var(--arb-line-2);
         background: rgba(255, 255, 255, 0.02);
         color: var(--arb-text-2);
         padding: 0.4rem 0.85rem;
-        border-radius: 2px;
-        font-size: 0.72rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
+        border-radius: 999px;
+        font-size: 0.8125rem;
+        font-weight: 600;
         cursor: pointer;
         transition: all 0.15s ease;
     }
@@ -931,11 +885,11 @@ const PAGE_CSS: &str = r#"
        arbitrage shell. Scoped to `.arb-shell` so the rest of the site is intact. */
     .arb-shell .btn-primary-custom,
     .arb-shell .btn-outline-custom {
-        font-family: var(--arb-mono);
-        border-radius: 2px;
-        letter-spacing: 0.08em;
+        font-family: var(--arb-sans);
+        border-radius: var(--arb-r);
+        letter-spacing: 0.04em;
         text-transform: uppercase;
-        font-size: 0.74rem;
+        font-size: 0.75rem;
         font-weight: 700;
         box-shadow: none;
     }
@@ -962,7 +916,8 @@ const PAGE_CSS: &str = r#"
     /* === Extra breathing room ===
        The tabs felt cramped — widen the vertical rhythm between sections,
        cards, form rows, and stat grids so each block can breathe. */
-    .arb-section-h { margin: 2.6rem 0 1.3rem; }
+    .arb-section-h { margin: 2.5rem 0 0.75rem; }
+    .arb-section-h + .arb-sub { margin-bottom: 1rem; }
     .arb-table { margin-bottom: 1.1rem; }
     .arb-grid { gap: 1.5rem; margin: 0.4rem 0 1rem; }
     .arb-stat-grid { gap: 1.2rem; margin: 1.5rem 0 1.2rem; }
@@ -972,7 +927,7 @@ const PAGE_CSS: &str = r#"
     .arb-form-actions { margin-top: 2rem; gap: 0.85rem; }
     .arb-plan { gap: 0.7rem 1.4rem; margin-top: 1.1rem; }
     .arb-filters { margin: 0.6rem 0 1.7rem; gap: 0.55rem; }
-    .arb-note { margin-top: 1.8rem; padding: 1.05rem 1.2rem; line-height: 1.6; }
+    .arb-note { margin-top: 1.8rem; line-height: 1.6; }
     .arb-perf-section { margin-top: 1.9rem; }
     .arb-card { padding: 1.45rem 1.5rem; }
     .arb-card h3 { margin-bottom: 0.6rem; }
@@ -982,18 +937,26 @@ const PAGE_CSS: &str = r#"
 
     /* Strategy presets, bot focus and workspace panels. */
     .arb-preset.active { border-color: var(--arb-accent); color: var(--arb-text-1); background: color-mix(in srgb, var(--arb-accent) 14%, transparent); }
-    .arb-preset.run { border-color: var(--arb-accent-2); color: var(--arb-accent-2); }
+    .arb-preset.run { border-color: var(--arb-accent); color: var(--arb-accent-strong); background: color-mix(in srgb, var(--arb-accent) 10%, transparent); }
     .arb-preset:disabled { opacity: 0.45; cursor: not-allowed; }
     .arb-preset-group { display: inline-flex; gap: 0.25rem; }
-    .arb-preset-row { border: 1px solid var(--arb-line-1); background: var(--arb-bg-1); padding: 0.75rem 0.95rem; margin: 0.6rem 0; }
-    .arb-preset-row > summary { cursor: pointer; font-family: var(--arb-mono); font-size: 0.74rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--arb-accent-strong); }
+    .arb-preset-row { border: 1px solid var(--arb-line-1); background: var(--arb-bg-1); padding: 0.9rem 1.1rem; margin: 0.6rem 0; border-radius: var(--arb-r); }
+    .arb-preset-row > summary { cursor: pointer; font-family: var(--arb-sans); font-size: 0.9375rem; color: var(--arb-text-1); font-weight: 600; }
     .arb-preset-row .hint, .arb-venue-pairs .hint { display: block; font-size: 0.76rem; color: var(--arb-text-3); margin: 0.45rem 0; line-height: 1.5; }
     .arb-venue-pairs { margin-top: 0.6rem; }
     .arb-venue-pairs > summary { cursor: pointer; font-size: 0.78rem; color: var(--arb-text-3); }
     .arb-focus { margin-bottom: 1.2rem; }
     .arb-focus-side { display: grid; gap: 0.6rem; min-width: 12rem; }
     .arb-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.8rem 0; }
-    .arb-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.55rem; background: var(--arb-text-4); vertical-align: middle; }
+    .arb-dot {
+        display: inline-block;
+        width: 0.6rem;
+        height: 0.6rem;
+        border-radius: 50%;
+        margin-right: 0.55rem;
+        background: var(--arb-text-4);
+        vertical-align: middle;
+    }
     .arb-dot.on { background: var(--arb-good); }
     .arb-dot.warn { background: var(--arb-warn); }
     .arb-bar { height: 6px; background: var(--arb-line-1); margin: 0.6rem 0 0.2rem; overflow: hidden; }
@@ -1003,7 +966,7 @@ const PAGE_CSS: &str = r#"
     .arb-bar .fill.bad { background: var(--arb-bad); }
     .arb-stat .sv.warn { color: var(--arb-warn); }
     .arb-opp-sub.warn { color: var(--arb-warn); }
-    .arb-note.err { border-color: var(--arb-bad); color: var(--arb-bad); }
+    .arb-note.err { border-color: var(--arb-bad); color: var(--arb-bad); background: color-mix(in srgb, var(--arb-bad) 7%, transparent); }
     .arb-btn.danger { border-color: var(--arb-bad); color: var(--arb-bad); background: transparent; }
 
     /* === Layout: grouped side nav + one main column ===
@@ -1025,12 +988,12 @@ const PAGE_CSS: &str = r#"
         gap: 1.3rem;
     }
     .arb-nav-h {
-        font-family: var(--arb-mono);
-        font-size: 0.64rem;
-        font-weight: 700;
-        letter-spacing: 0.18em;
+        font-family: var(--arb-sans);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: var(--arb-text-4);
+        color: var(--arb-text-3);
         margin: 0 0 0.35rem 0.8rem;
     }
     .arb-nav-item {
@@ -1043,30 +1006,33 @@ const PAGE_CSS: &str = r#"
         text-align: left;
         background: transparent;
         border: 0;
-        border-left: 2px solid transparent;
-        padding: 0.5rem 0.8rem;
+        border-left: 0;
+        padding: 0.55rem 0.8rem;
         color: var(--arb-text-3);
         font: inherit;
         font-size: 0.9rem;
-        font-weight: 600;
+        font-weight: 500;
         cursor: pointer;
         transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+        border-radius: var(--arb-r);
     }
     .arb-nav-item:hover { color: var(--arb-text-1); background: rgba(255, 255, 255, 0.03); }
     .arb-nav-item.active {
-        color: var(--arb-text-1);
-        border-left-color: var(--arb-accent);
-        background: color-mix(in srgb, var(--arb-accent) 10%, transparent);
+        color: var(--arb-wash-ink);
+        background: color-mix(in srgb, var(--arb-accent) 12%, transparent);
+        font-weight: 600;
+        box-shadow: inset 0 0 0 1px var(--arb-line-3);
     }
     .arb-nav-item:focus-visible { outline: 2px solid var(--arb-accent); outline-offset: -2px; }
     .arb-nav-badge {
         font-family: var(--arb-mono);
-        font-size: 0.66rem;
-        font-weight: 700;
-        padding: 0.05rem 0.4rem;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        padding: 0.05rem 0.45rem;
         border: 1px solid var(--arb-line-2);
         color: var(--arb-text-3);
         font-variant-numeric: tabular-nums;
+        border-radius: 999px;
     }
     .arb-nav-badge.live { border-color: var(--arb-line-3); color: var(--arb-accent-strong); }
 
@@ -1077,12 +1043,13 @@ const PAGE_CSS: &str = r#"
     }
     .arb-page-head h2 {
         margin: 0 0 0.4rem 0;
-        font-size: 1.45rem;
-        font-weight: 800;
-        letter-spacing: -0.01em;
+        font-size: 1.5rem;
+        font-weight: 700;
         color: var(--arb-text-1);
+        font-family: var(--arb-display);
+        text-wrap: balance;
     }
-    .arb-page-head p { margin: 0; color: var(--arb-text-3); font-size: 0.9rem; line-height: 1.6; max-width: 80ch; }
+    .arb-page-head p { margin: 0; color: var(--arb-text-2); font-size: 0.9375rem; line-height: 1.6; max-width: 72ch; }
 
     /* Bot focus bar - pinned above Overview, Bots, Live Feed and History. */
     .arb-focusbar {
@@ -1093,22 +1060,22 @@ const PAGE_CSS: &str = r#"
         padding: 0.9rem 1.1rem;
         margin-bottom: 1.8rem;
         border: 1px solid var(--arb-line-1);
-        border-left: 2px solid var(--arb-accent);
         background: var(--arb-bg-1);
+        border-radius: var(--arb-r);
     }
     .arb-focusbar-id { display: flex; align-items: center; gap: 0.2rem; flex: 1 1 280px; min-width: 0; }
     .arb-focusbar-id .arb-field { flex: 1; min-width: 0; }
-    .arb-focusbar-id .arb-field label { font-size: 0.66rem; }
+    .arb-focusbar-id .arb-field label { font-size: 0.75rem; }
     .arb-focusbar-chips { margin: 0; }
     .arb-focusbar-k {
         margin: 0 0 0.2rem 0;
-        font-family: var(--arb-mono);
-        font-size: 0.66rem;
-        letter-spacing: 0.12em;
+        font-family: var(--arb-sans);
+        font-size: 0.6875rem;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
         color: var(--arb-text-3);
     }
-    .arb-focusbar-v { margin: 0; color: var(--arb-text-1); font-size: 0.92rem; }
+    .arb-focusbar-v { margin: 0; color: var(--arb-text-1); font-size: 0.9375rem; }
 
     /* Overview setup checklist. */
     .arb-steps {
@@ -1124,24 +1091,25 @@ const PAGE_CSS: &str = r#"
         gap: 0.3rem;
         text-align: left;
         font: inherit;
-        padding: 0.9rem 1rem;
+        padding: 1rem 1.1rem;
         border: 1px solid var(--arb-line-1);
-        background: rgba(255, 255, 255, 0.02);
+        background: var(--arb-bg-1);
         color: var(--arb-text-2);
         cursor: pointer;
         transition: border-color 0.15s ease, background-color 0.15s ease;
+        border-radius: var(--arb-r);
     }
     .arb-step:hover { border-color: var(--arb-line-3); }
     .arb-step .n {
-        font-family: var(--arb-mono);
-        font-size: 0.66rem;
-        font-weight: 700;
-        letter-spacing: 0.12em;
+        font-family: var(--arb-sans);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
         color: var(--arb-text-4);
     }
     .arb-step .t { font-weight: 700; color: var(--arb-text-1); }
-    .arb-step .d { font-size: 0.8rem; line-height: 1.45; color: var(--arb-text-3); }
+    .arb-step .d { font-size: 0.8125rem; line-height: 1.45; color: var(--arb-text-3); }
     .arb-step.done .n { color: var(--arb-good); }
     .arb-step.done .t { color: var(--arb-text-3); }
     .arb-step.current { border-color: var(--arb-accent); background: color-mix(in srgb, var(--arb-accent) 8%, transparent); }
@@ -1161,10 +1129,10 @@ const PAGE_CSS: &str = r#"
     }
     .arb-scopebar .arb-filters { margin: 0; }
     .arb-scopebar-k {
-        font-family: var(--arb-mono);
-        font-size: 0.7rem;
-        font-weight: 700;
-        letter-spacing: 0.14em;
+        font-family: var(--arb-sans);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
         color: var(--arb-text-3);
     }
@@ -1185,15 +1153,112 @@ const PAGE_CSS: &str = r#"
         }
         .arb-nav-group { display: flex; align-items: center; flex: none; gap: 0.1rem; }
         .arb-nav-h { margin: 0 0.35rem 0 0; }
-        .arb-nav-item {
-            width: auto;
-            white-space: nowrap;
-            padding: 0.55rem 0.7rem;
-            border-left: 0;
-            border-bottom: 2px solid transparent;
-        }
-        .arb-nav-item.active { border-bottom-color: var(--arb-accent); }
+        .arb-nav-item { width: auto; white-space: nowrap; }
+        /* Without its row context the current tab needs more weight. */
+        .arb-nav-item.active { font-weight: 700; background: color-mix(in srgb, var(--arb-accent) 16%, transparent); }
         .arb-hero { padding: 1.2rem 1.1rem; }
+        .arb-mode { width: 100%; }
+    }
+
+    /* Simple / advanced switch, top right of the header. */
+    .arb-hero-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1rem 2rem;
+    }
+    .arb-hero-top > div:first-child { flex: 1 1 28rem; min-width: 0; }
+    .arb-mode {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex: 0 0 auto;
+        padding: 0.7rem 0.95rem;
+        border: 1px solid var(--arb-line-2);
+        border-radius: var(--arb-r);
+        background: var(--arb-bg-0);
+        color: var(--arb-text-2);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: border-color var(--eq-dur-fast, 160ms) ease, background-color var(--eq-dur-fast, 160ms) ease;
+    }
+    .arb-mode:hover { border-color: var(--arb-line-3); }
+    .arb-mode-track {
+        position: relative;
+        flex: 0 0 auto;
+        width: 2.25rem;
+        height: 1.3rem;
+        border-radius: 999px;
+        background: var(--arb-line-2);
+        transition: background-color var(--eq-dur-fast, 160ms) ease;
+    }
+    .arb-mode-thumb {
+        position: absolute;
+        top: 0.15rem;
+        left: 0.15rem;
+        width: 1rem;
+        height: 1rem;
+        border-radius: 50%;
+        background: var(--arb-text-1);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+        transition: transform var(--eq-dur-base, 240ms) var(--eq-ease-out, ease-out);
+    }
+    .arb-mode[aria-checked="true"] { border-color: var(--arb-line-3); background: color-mix(in srgb, var(--arb-accent) 8%, var(--arb-bg-0)); }
+    .arb-mode[aria-checked="true"] .arb-mode-track { background: var(--arb-accent); }
+    .arb-mode[aria-checked="true"] .arb-mode-thumb { transform: translateX(0.95rem); background: var(--eq-accent-ink-on, #04101f); }
+    .arb-mode-text { display: flex; flex-direction: column; gap: 0.1rem; }
+    .arb-mode-label { font-weight: 600; color: var(--arb-text-1); }
+    .arb-mode-hint { font-size: 0.75rem; color: var(--arb-text-3); }
+
+    /* Bot-form fields: the label reads inline with its "?" marker (the
+       prediction form's column labels above are for its bare inputs), and
+       checkboxes keep their native control instead of the text-field skin. */
+    .arb-form-grid .arb-field label { display: block; }
+    .arb-field input[type="checkbox"] {
+        appearance: auto;
+        width: 1rem;
+        height: 1rem;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        box-shadow: none;
+    }
+    .arb-form > .arb-section-h:first-child { margin-top: 0; }
+
+    /* Simple mode's "there is more here" row. */
+    .arb-more {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.5rem;
+        margin: 2rem 0 0.5rem;
+        padding: 0.85rem 1rem;
+        border: 1px dashed var(--arb-line-2);
+        border-radius: var(--arb-r);
+    }
+    .arb-more p { margin: 0; flex: 1 1 22rem; color: var(--arb-text-3); font-size: 0.8125rem; line-height: 1.55; }
+
+    /* Browser surfaces: focus, selection, scrollbars. */
+    .arb-shell :is(button, summary, select, input, textarea, [role="switch"]):focus-visible {
+        outline: var(--eq-focus-width, 2px) solid var(--eq-focus-color, #7fd3ff);
+        outline-offset: var(--eq-focus-offset, 2px);
+        box-shadow: 0 0 0 2px var(--eq-focus-halo, #04070c);
+    }
+    .arb-shell ::selection { background: color-mix(in srgb, var(--arb-accent) 38%, transparent); color: var(--arb-text-1); }
+    .arb-shell { scrollbar-color: var(--arb-line-2) transparent; }
+    .arb-shell input::placeholder { color: #7d8b9a; }
+    .arb-shell input[type="checkbox"] { accent-color: var(--arb-accent); }
+
+    @media (pointer: coarse) {
+        .arb-btn, .arb-filter, .arb-acct, .arb-preset, .arb-nav-item, .arb-mode, .arb-field select, .arb-field input { min-height: 44px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .arb-shell *, .arb-shell *::before, .arb-shell *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
     }
 "#;
 
@@ -1286,7 +1351,22 @@ impl ArbTab {
         }
     }
 
-    fn subtitle(self, lang: Language) -> &'static str {
+    /// Simple mode trades the operator's description of a view for a plain
+    /// one; advanced views keep theirs (simple mode never shows them).
+    fn subtitle(self, lang: Language, advanced: bool) -> &'static str {
+        if !advanced {
+            let simple = match self {
+                ArbTab::Overview => Some("arbitrage.overview.subtitle_simple"),
+                ArbTab::Accounts => Some("arbitrage.accounts.subtitle_simple"),
+                ArbTab::Bots => Some("arbitrage.bots.subtitle_simple"),
+                ArbTab::Feed => Some("arbitrage.feed.subtitle_simple"),
+                ArbTab::History => Some("arbitrage.history.subtitle_simple"),
+                _ => None,
+            };
+            if let Some(key) = simple {
+                return t(lang, key);
+            }
+        }
         t(lang, match self {
             ArbTab::Terminal => "arbitrage.terminal.subtitle",
             ArbTab::Overview => "arbitrage.overview.subtitle",
@@ -1307,7 +1387,46 @@ impl ArbTab {
     fn bot_scoped(self) -> bool {
         matches!(self, ArbTab::Overview | ArbTab::Bots | ArbTab::Feed | ArbTab::History)
     }
+
+    /// Market screens, diagnostics and service plumbing: views a first bot
+    /// doesn't need, listed only once advanced mode is on.
+    fn advanced_only(self) -> bool {
+        matches!(
+            self,
+            ArbTab::Terminal | ArbTab::Scanners | ArbTab::Prediction | ArbTab::Latency | ArbTab::Backtest | ArbTab::Sweep
+        )
+    }
 }
+
+/// Simple-mode nav: one list in the order a first bot is built - connect,
+/// create, watch, review - so the sidebar doubles as the checklist.
+const SIMPLE_NAV: &[ArbTab] = &[ArbTab::Overview, ArbTab::Accounts, ArbTab::Bots, ArbTab::Feed, ArbTab::History];
+
+/// Remembers the simple/advanced choice per browser.
+const ADVANCED_KEY: &str = "agon.arb.advanced";
+
+#[cfg(target_arch = "wasm32")]
+fn load_advanced() -> bool {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item(ADVANCED_KEY).ok().flatten())
+        .is_some_and(|v| v == "1")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_advanced() -> bool {
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+fn save_advanced(on: bool) {
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = storage.set_item(ADVANCED_KEY, if on { "1" } else { "0" });
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_advanced(_on: bool) {}
 
 /// Sidebar sections, in operating order: watch what is running, build bots,
 /// read the markets, then the account plumbing underneath.
@@ -1371,6 +1490,9 @@ struct ArbCtx {
     autosave: Signal<bool>,
     /// A message for the editor to show (e.g. preset venues with no account).
     notice: Signal<Option<String>>,
+    /// Advanced mode: every view, setting and diagnostic. Off = the beginner
+    /// path, which hides tuning but never drops a hidden setting's value.
+    advanced: Signal<bool>,
     profiles: Resource<Option<Value>>,
     accounts: Resource<Option<Value>>,
 }
@@ -1380,8 +1502,19 @@ pub fn ArbitragePage(lang: Language) -> Element {
     let seo = dashboard_seo(lang);
     use_effect(move || apply_seo(&seo));
 
-    let tab = use_signal(|| tab_from_url().unwrap_or(ArbTab::Terminal));
+    // A deep link to an advanced view opens advanced mode rather than a
+    // view the nav doesn't list.
+    let url_tab = use_hook(tab_from_url);
+    let mut advanced = use_signal(|| load_advanced() || url_tab.is_some_and(ArbTab::advanced_only));
+    let mut tab = use_signal(|| url_tab.unwrap_or(if *advanced.peek() { ArbTab::Terminal } else { ArbTab::Overview }));
     use_effect(move || tab_to_url(tab()));
+    use_effect(move || {
+        let on = advanced();
+        save_advanced(on);
+        if !on && tab.peek().advanced_only() {
+            tab.set(ArbTab::Overview);
+        }
+    });
     let entitlement = use_resource(|| async move { fetch("/api/arbitrage/api/v1/entitlement").await });
     let profiles = use_resource(|| async move { fetch("/api/arbitrage/api/v1/profiles").await });
     let accounts = use_resource(|| async move { fetch("/api/arbitrage/api/v1/accounts").await });
@@ -1394,6 +1527,7 @@ pub fn ArbitragePage(lang: Language) -> Element {
         pending_fields: Signal::new(None),
         autosave: Signal::new(false),
         notice: Signal::new(None),
+        advanced,
         profiles,
         accounts,
     });
@@ -1434,25 +1568,51 @@ pub fn ArbitragePage(lang: Language) -> Element {
         }
     };
     let current = tab();
+    let is_advanced = advanced();
 
     rsx! {
         style { {PAGE_CSS} }
         div { class: "arb-shell",
             header { class: "arb-hero",
-                p { class: "arb-eyebrow", { t(lang, "arbitrage.hero.eyebrow") } }
-                h1 { class: "arb-h", { t(lang, "arbitrage.hero.title") } }
-                p { class: "arb-sub",
-                    { t(lang, "arbitrage.hero.subtitle") }
+                div { class: "arb-hero-top",
+                    div {
+                        h1 { class: "arb-h", { t(lang, "arbitrage.hero.title") } }
+                        p { class: "arb-sub",
+                            { t(lang, if is_advanced { "arbitrage.hero.subtitle" } else { "arbitrage.hero.subtitle_simple" }) }
+                        }
+                    }
+                    button {
+                        class: "arb-mode",
+                        r#type: "button",
+                        role: "switch",
+                        aria_checked: if is_advanced { "true" } else { "false" },
+                        onclick: move |_| advanced.set(!is_advanced),
+                        span { class: "arb-mode-track", span { class: "arb-mode-thumb" } }
+                        span { class: "arb-mode-text",
+                            span { class: "arb-mode-label", { t(lang, "arbitrage.mode.advanced") } }
+                            span { class: "arb-mode-hint",
+                                { t(lang, if is_advanced { "arbitrage.mode.advanced_on" } else { "arbitrage.mode.advanced_off" }) }
+                            }
+                        }
+                    }
                 }
                 { render_plan(lang, &entitlement) }
             }
 
             div { class: "arb-layout",
                 nav { class: "arb-nav",
-                    for (group, tabs) in NAV_GROUPS.iter() {
+                    if is_advanced {
+                        for (group, tabs) in NAV_GROUPS.iter() {
+                            div { class: "arb-nav-group",
+                                p { class: "arb-nav-h", { t(lang, group) } }
+                                for this in tabs.iter().copied() {
+                                    ArbNavItem { tab, this, label: this.label(lang).to_string(), badge: badge(this) }
+                                }
+                            }
+                        }
+                    } else {
                         div { class: "arb-nav-group",
-                            p { class: "arb-nav-h", { t(lang, group) } }
-                            for this in tabs.iter().copied() {
+                            for this in SIMPLE_NAV.iter().copied() {
                                 ArbNavItem { tab, this, label: this.label(lang).to_string(), badge: badge(this) }
                             }
                         }
@@ -1462,7 +1622,7 @@ pub fn ArbitragePage(lang: Language) -> Element {
                 main { class: "arb-main",
                     div { class: "arb-page-head",
                         h2 { { current.title(lang) } }
-                        p { { current.subtitle(lang) } }
+                        p { { current.subtitle(lang, is_advanced) } }
                     }
                     if current.bot_scoped() {
                         workspace::FocusBar { lang }
@@ -1506,6 +1666,34 @@ fn ArbNavItem(mut tab: Signal<ArbTab>, this: ArbTab, label: String, badge: Optio
     }
 }
 
+/// Whether the page is in advanced mode. Outside the arbitrage page (a panel
+/// embedded elsewhere) there is no simple mode, so everything shows.
+fn use_advanced() -> bool {
+    try_use_context::<ArbCtx>().map(|c| (c.advanced)()).unwrap_or(true)
+}
+
+/// Simple mode's pointer to what it left out: one line naming the hidden
+/// detail and a button that turns advanced mode on. Renders nothing in
+/// advanced mode.
+#[component]
+fn AdvancedHint(lang: Language, text: String) -> Element {
+    let Some(mut ctx) = try_use_context::<ArbCtx>() else { return rsx!() };
+    if (ctx.advanced)() {
+        return rsx!();
+    }
+    rsx! {
+        div { class: "arb-more",
+            p { "{text}" }
+            button {
+                class: "arb-btn ghost",
+                r#type: "button",
+                onclick: move |_| ctx.advanced.set(true),
+                { t(lang, "arbitrage.mode.show_advanced") }
+            }
+        }
+    }
+}
+
 #[component]
 fn OverviewTab(lang: Language) -> Element {
     rsx! {
@@ -1514,6 +1702,7 @@ fn OverviewTab(lang: Language) -> Element {
 
         // Realized PnL breakdown + projected return + per-pair/-exchange performance.
         PnlBreakdownPanel { lang }
+        AdvancedHint { lang, text: t(lang, "arbitrage.mode.hint_overview").to_string() }
 
         details { class: "arb-preset-row", style: "margin-top: 2rem;",
             summary { { t(lang, "arbitrage.overview.strategies") } }
@@ -1652,6 +1841,7 @@ fn PredictionBotsPanel(lang: Language) -> Element {
                                             span { { t(lang, "arbitrage.prediction.form.maxnotional") } " " b { "$" { str_field(&cfg, "max_notional_usd") } } }
                                             span { { t(lang, "arbitrage.prediction.form.minliq") } " " b { "$" { str_field(&cfg, "min_liquidity_usd") } } }
                                         }
+                                        prediction_extra::PredictionPaperPerformance { bot_id: id.clone() }
                                         div { class: "arb-botbar-actions",
                                             button {
                                                 class: if active { "arb-btn ghost" } else { "arb-btn" },
@@ -1780,6 +1970,10 @@ fn PredictionTab(lang: Language) -> Element {
 
     rsx! {
         div { class: "arb-note", style: "margin-top: 0;", { t(lang, "arbitrage.prediction.paper") } }
+
+        // Creates/resumes both safe paper bots so their measurements can be
+        // compared without configuring each form first.
+        prediction_extra::QuickPaperTests { lang }
 
         // Does the recorded scanner data show a real, fillable edge - and the
         // non-custodial wallet a live bot would trade.
@@ -1964,6 +2158,8 @@ fn AddArbitrageAccount(lang: Language, on_added: EventHandler<()>) -> Element {
     let mut passphrase = use_signal(String::new);
     let mut saving = use_signal(|| false);
     let mut msg = use_signal(|| None::<(bool, String)>);
+    // The on-chain route (wallet + executor approval) is advanced-only.
+    let advanced = use_advanced();
 
     let venue_slug = venue();
     let is_onchain = venue_slug == ONCHAIN_VENUE;
@@ -2033,7 +2229,9 @@ fn AddArbitrageAccount(lang: Language, on_added: EventHandler<()>) -> Element {
                     for (slug, name, _) in ARB_CEX_VENUES.iter().copied() {
                         option { value: "{slug}", "{name}" }
                     }
-                    option { value: "{ONCHAIN_VENUE}", { t(lang, "arbitrage.accounts.add.onchain_opt") } }
+                    if advanced || is_onchain {
+                        option { value: "{ONCHAIN_VENUE}", { t(lang, "arbitrage.accounts.add.onchain_opt") } }
+                    }
                 }
             }
 
@@ -3527,6 +3725,10 @@ fn BotForm(
         }
     };
     let notice = ctx.and_then(|c| c.notice.read().clone());
+    // Simple mode shows the choices a first bot needs (strategy, name, mode,
+    // pairs, venues, style, the two loss limits). Everything else stays
+    // mounted-out but keeps its value, so a save never resets hidden tuning.
+    let advanced = ctx.map(|c| (c.advanced)()).unwrap_or(true);
 
     rsx! {
         div { class: "arb-form",
@@ -3579,6 +3781,7 @@ fn BotForm(
                     move |fields: Value| f(fields)
                 },
             }
+            if advanced {
             {
                 let retune = presets::grid_retune();
                 let retune_fields = retune.get("fields").cloned().unwrap_or(Value::Null);
@@ -3607,8 +3810,10 @@ fn BotForm(
                     }
                 }
             }
+            }
 
             // Presets — one click fills the tuning fields with a tested profile.
+            if advanced {
             label { { t(lang, "arb_botform.presets") } }
             div { class: "arb-presets",
                 for preset in BOT_PRESETS.iter() {
@@ -3647,6 +3852,7 @@ fn BotForm(
             }
             p { class: "arb-sub", style: "margin: 0.35rem 0 0; font-size: 0.78rem;",
                 { t(lang, "arb_botform.presets.hint") }
+            }
             }
 
             // Basics
@@ -3693,6 +3899,7 @@ fn BotForm(
             p { class: "arb-sub", style: "margin: 0 0 0.4rem; font-size: 0.78rem;",
                 { t(lang, "arb_botform.hint.pairs") }
             }
+            if advanced {
             details { class: "arb-defaults",
                 summary { { t(lang, "arb_botform.defaults.summary") } }
                 div { class: "arb-form-grid",
@@ -3726,6 +3933,7 @@ fn BotForm(
                     }
                 }
             }
+            }
             for (idx, p) in pairs().into_iter().enumerate() {
                 div { class: "arb-cfg-card",
                     div { class: "arb-cfg-head",
@@ -3745,6 +3953,7 @@ fn BotForm(
                             }
                         }
                     }
+                    if advanced {
                     div { class: "arb-cfg-grid",
                         div { class: "arb-field",
                             { label_help(lang, "arb_botform.label.min_edge") }
@@ -3774,6 +3983,7 @@ fn BotForm(
                             { label_help(lang, "arb_botform.label.trade_size") }
                             input { value: "{p.trade_size}", oninput: move |e| { let mut v = pairs(); v[idx].trade_size = e.value(); pairs.set(v); } }
                         }
+                    }
                     }
                 }
             }
@@ -3854,6 +4064,7 @@ fn BotForm(
                     { t(lang, "arb_botform.hint.no_exchanges") }
                 }
             }
+            if advanced {
             for (idx, ex) in exchanges().into_iter().enumerate() {
                 div { class: "arb-cfg-card",
                     div { class: "arb-cfg-head",
@@ -3935,6 +4146,7 @@ fn BotForm(
                         }
                     }
                 }
+            }
             }
 
             // Execution
@@ -4028,6 +4240,7 @@ fn BotForm(
             if is_carry {
                 div { class: "arb-note", { t(lang, "arb_botform.carry.note") } }
             }
+            if advanced {
             div { class: "arb-form-grid",
                 div { class: "arb-field",
                     { label_help(lang, "arb_botform.label.max_concurrent") }
@@ -4063,6 +4276,7 @@ fn BotForm(
                     }
                 }
             }
+            }
 
             // Pre-trade risk limits (metadata.risk). Not shown for carry, which
             // runs its own delta-neutral risk gate.
@@ -4078,6 +4292,7 @@ fn BotForm(
                         { label_help(lang, "arb_botform.limits.daily_loss") }
                         input { inputmode: "decimal", placeholder: "0", value: "{risk_daily_loss}", oninput: move |e| risk_daily_loss.set(e.value()) }
                     }
+                    if advanced {
                     div { class: "arb-field",
                         { label_help(lang, "arb_botform.limits.drawdown") }
                         input { inputmode: "decimal", placeholder: "0", value: "{risk_drawdown}", oninput: move |e| risk_drawdown.set(e.value()) }
@@ -4106,6 +4321,7 @@ fn BotForm(
                         { label_help(lang, "arb_botform.limits.route_cooldown") }
                         input { inputmode: "numeric", placeholder: "0", value: "{risk_route_cooldown}", oninput: move |e| risk_route_cooldown.set(e.value()) }
                     }
+                    }
                     div { class: "arb-field",
                         label {
                             input { r#type: "checkbox", checked: risk_kill(), oninput: move |e| risk_kill.set(e.checked()) }
@@ -4118,7 +4334,7 @@ fn BotForm(
 
             // Risk & holds — the original dashboard's hold/half-fill controls.
             // Not shown for carry, which runs its own delta-neutral risk gate.
-            if !is_carry {
+            if !is_carry && advanced {
                 h4 { class: "arb-section-h", { t(lang, "arb_botform.section.risk") } }
                 presets::PresetRow {
                     lang,
@@ -4359,6 +4575,7 @@ fn BotForm(
             }
 
             // Scoring
+            if advanced {
             h4 { class: "arb-section-h", { t(lang, "arb_botform.section.scoring") } }
             div { class: "arb-form-grid",
                 div { class: "arb-field",
@@ -4378,6 +4595,8 @@ fn BotForm(
                     input { r#type: "number", min: "0", step: "1", value: "{sc_warmup}", oninput: move |e| sc_warmup.set(e.value()) }
                 }
             }
+            }
+            AdvancedHint { lang, text: t(lang, "arbitrage.mode.hint_botform").to_string() }
 
             div { class: "arb-field",
                 label {
@@ -4440,6 +4659,7 @@ fn LiveFeedTab(lang: Language) -> Element {
         async move { fetch(&workspace::scoped(workspace::STATE_PATH, &profile)).await }
     });
     let profile = workspace::find_profile(&ctx, &(ctx.selected)());
+    let advanced = (ctx.advanced)();
 
     rsx! {
         {
@@ -4452,7 +4672,8 @@ fn LiveFeedTab(lang: Language) -> Element {
                 Some(Some(v)) => rsx! {
                     workspace::FeedBotHero { lang, state: v.clone() }
                     risk::RiskPanel { lang, state: v.clone() }
-                    { render_live_feed(lang, v, profile.as_ref()) }
+                    { render_live_feed(lang, v, profile.as_ref(), advanced) }
+                    AdvancedHint { lang, text: t(lang, "arbitrage.mode.hint_feed").to_string() }
                 },
             }
         }
@@ -4497,8 +4718,10 @@ fn held_positions_grid(lang: Language, held: &[Value]) -> Element {
     }
 }
 
-/// Render a resolved `/state` snapshot into the full live-feed layout.
-fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>) -> Element {
+/// Render a resolved `/state` snapshot into the live-feed layout. Simple mode
+/// keeps what a beginner reads - money on each venue and the trades made -
+/// and leaves counters, analytics and the raw market stream to advanced.
+fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>, advanced: bool) -> Element {
     let mode = str_field(v, "mode");
     let status = str_field(v, "status");
     let updated = fmt_time(&str_field(v, "updated_at"));
@@ -4513,6 +4736,7 @@ fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>) -> Eleme
     let running = status.eq_ignore_ascii_case("running") || status.eq_ignore_ascii_case("active");
 
     rsx! {
+        if advanced {
         // Status strip + lifetime counters.
         div { class: "arb-plan",
             span { class: if live_mode { "tier" } else { "tier" }, { mode } }
@@ -4548,6 +4772,7 @@ fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>) -> Eleme
         // price and how fresh the quote is.
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.quotes.title") } }
         { render_quotes_table(lang, &quotes) }
+        }
 
         // Free balances per venue.
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.balances.title") } }
@@ -4584,6 +4809,7 @@ fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>) -> Eleme
 
         // Opportunities streaming by — rendered as cards (reference style): a
         // big net-edge number and a buy→sell route, instead of a dense table.
+        if advanced {
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.opps.title") } }
         if opportunities.is_empty() {
             div { class: "arb-empty", { t(lang, "arbitrage.feed.opps.empty") } }
@@ -4627,32 +4853,48 @@ fn render_live_feed(lang: Language, v: &Value, profile: Option<&Value>) -> Eleme
             }
         }
 
-        // Recent executions.
+        }
+
+        // Recent executions. Status reads as the same badge History uses, and
+        // the captured edge as a percentage of the trade, not raw bps.
         h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.exec.title") } }
         if executions.is_empty() {
             div { class: "arb-empty", { t(lang, "arbitrage.feed.exec.empty") } }
         } else {
+            div { class: "arb-table-wrap",
             table { class: "arb-table",
                 thead { tr {
                     th { { t(lang, "arbitrage.feed.col.symbol") } }
                     th { { t(lang, "arbitrage.trades.col.buyvenue") } }
                     th { { t(lang, "arbitrage.trades.col.sellvenue") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.trades.col.edgebps") } }
+                    th { class: "arb-num", { t(lang, "arbitrage.trades.col.realedge") } }
                     th { { t(lang, "arbitrage.trades.col.status") } }
                     th { { t(lang, "arbitrage.feed.col.recorded") } }
                 } }
                 tbody {
                     for e in executions {
-                        tr {
-                            td { { str_field(&e, "symbol") } }
-                            td { { str_field(&e, "buy_exchange") } }
-                            td { { str_field(&e, "sell_exchange") } }
-                            td { class: "arb-num", { str_field(&e, "realized_edge_bps") } }
-                            td { { str_field(&e, "status") } }
-                            td { { fmt_time(&str_field(&e, "recorded_at")) } }
+                        {
+                            let status = str_field(&e, "status");
+                            let edge = num_opt(&e, "realized_edge_bps");
+                            let tone = match edge {
+                                Some(v) if v > 0.0 => "arb-num pos",
+                                Some(v) if v < 0.0 => "arb-num neg",
+                                _ => "arb-num",
+                            };
+                            rsx! {
+                                tr {
+                                    td { { str_field(&e, "symbol") } }
+                                    td { { str_field(&e, "buy_exchange") } }
+                                    td { { str_field(&e, "sell_exchange") } }
+                                    td { class: "{tone}", { format_bps_as_percent(edge) } }
+                                    td { span { class: status_badge_class(&status), { status_badge_label(lang, &status, from_hold(&e)) } } }
+                                    td { class: "arb-num", { fmt_time(&str_field(&e, "recorded_at")) } }
+                                }
+                            }
                         }
                     }
                 }
+            }
             }
         }
 
@@ -5885,6 +6127,10 @@ fn HistoryTab(lang: Language) -> Element {
     let near_misses = array_at(&snapshot, "near_misses");
     let logs = array_at(&snapshot, "logs");
     let opportunities = array_at(&snapshot, "opportunities");
+    // Simple mode keeps the outcome columns and the plain-language line;
+    // quantity and the edge decomposition are a click away in the modal.
+    let advanced = (ctx.advanced)();
+    let cols = if advanced { "8" } else { "5" };
 
     rsx! {
         h3 { class: "arb-section-h", style: "margin-top: 0;", { t(lang, "arbitrage.trades.title") } }
@@ -5910,14 +6156,17 @@ fn HistoryTab(lang: Language) -> Element {
             }
         } else {
             // Same columns + per-trade narrative row as the source History tab.
+            div { class: "arb-table-wrap",
             table { class: "arb-table arb-history",
                 thead { tr {
                     th { { t(lang, "arbitrage.trades.col.when") } }
                     th { { t(lang, "arbitrage.trades.col.symbol") } }
                     th { { t(lang, "arbitrage.trades.col.route") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.trades.col.qty") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.trades.col.expedge") } }
-                    th { class: "arb-num", { t(lang, "arbitrage.trades.col.realedge") } }
+                    if advanced {
+                        th { class: "arb-num", { t(lang, "arbitrage.trades.col.qty") } }
+                        th { class: "arb-num", { t(lang, "arbitrage.trades.col.expedge") } }
+                        th { class: "arb-num", { t(lang, "arbitrage.trades.col.realedge") } }
+                    }
                     th { class: "arb-num", { t(lang, "arbitrage.trades.col.pnl") } }
                     th { { t(lang, "arbitrage.trades.col.status") } }
                 } }
@@ -5953,9 +6202,11 @@ fn HistoryTab(lang: Language) -> Element {
                                     td { { fmt_datetime(&str_field(&row, "recorded_at")) } }
                                     td { { str_field(&row, "symbol") } }
                                     td { { str_field(&row, "buy_exchange") } " → " { str_field(&row, "sell_exchange") } }
-                                    td { class: "arb-num", { format_quantity(num_opt(&row, "quantity")) } }
-                                    td { class: "arb-num", { format_bps_as_percent(num_opt(&row, "expected_edge_bps")) } }
-                                    td { class: "{real_tone}", { format_bps_as_percent(num_opt(&row, "realized_edge_bps")) } }
+                                    if advanced {
+                                        td { class: "arb-num", { format_quantity(num_opt(&row, "quantity")) } }
+                                        td { class: "arb-num", { format_bps_as_percent(num_opt(&row, "expected_edge_bps")) } }
+                                        td { class: "{real_tone}", { format_bps_as_percent(num_opt(&row, "realized_edge_bps")) } }
+                                    }
                                     td { class: "arb-num {pnl_tone}", "{pnl_text}" }
                                     td {
                                         span {
@@ -5965,7 +6216,7 @@ fn HistoryTab(lang: Language) -> Element {
                                     }
                                 }
                                 tr { class: "arb-history-note",
-                                    td { colspan: "8",
+                                    td { colspan: cols,
                                         span { class: "what", { t(lang, "arbitrage.trades.what") } }
                                         " "
                                         span { class: "phrase", { describe_trade_phrase(lang, &row) } }
@@ -5977,6 +6228,7 @@ fn HistoryTab(lang: Language) -> Element {
                         }
                     }
                 }
+            }
             }
             p { class: "arb-mtm-legend", { t(lang, "arbitrage.trades.mtm_legend") } }
 
@@ -6061,9 +6313,12 @@ fn HistoryTab(lang: Language) -> Element {
         }
 
         // Why the bot didn't trade, what it said, and what it saw.
-        workspace::NearMissPanel { lang, rows: near_misses }
-        workspace::ActivityLog { lang, logs, bot_name: bot_name.clone() }
-        { workspace::detected_opportunities(lang, &opportunities, &bot_name) }
+        if advanced {
+            workspace::NearMissPanel { lang, rows: near_misses }
+            workspace::ActivityLog { lang, logs, bot_name: bot_name.clone() }
+            { workspace::detected_opportunities(lang, &opportunities, &bot_name) }
+        }
+        AdvancedHint { lang, text: t(lang, "arbitrage.mode.hint_history").to_string() }
 
         // Per-trade calculation breakdown — opens when a row is clicked.
         if let Some(row) = selected() {
@@ -6427,8 +6682,12 @@ fn PnlBreakdownPanel(lang: Language, #[props(default = false)] feed_variant: boo
             ) }
         }
     };
+    // Simple mode: the one realized figure. The by-cause split, the
+    // extrapolated return and the performance tables are analysis.
+    let advanced = ctx.map(|c| (c.advanced)()).unwrap_or(true);
     let breakdown_section =
-        render_breakdown_section(lang, &breakdown, &estimate, scope_label, capital);
+        render_breakdown_section(lang, &breakdown, &estimate, scope_label, capital, advanced);
+    let perf_sections = if advanced { perf_sections } else { rsx!() };
 
     rsx! {
         // Shared scope toggle - labelled, since it windows every section below.
@@ -6449,7 +6708,9 @@ fn PnlBreakdownPanel(lang: Language, #[props(default = false)] feed_variant: boo
             // Live Feed layout mirrors the source dashboard's account summary:
             // Performance → Risk & limits → PnL breakdown.
             { perf_sections }
-            crate::components::risk_management_panel::RiskManagementPanel { lang }
+            if advanced {
+                crate::components::risk_management_panel::RiskManagementPanel { lang }
+            }
             { breakdown_section }
         } else {
             // Overview layout: PnL breakdown first, then the performance tables.
@@ -6524,6 +6785,7 @@ fn render_breakdown_section(
     estimate: &Option<ReturnEstimate>,
     scope_label: &str,
     capital: Option<f64>,
+    full: bool,
 ) -> Element {
     rsx! {
         h2 { class: "arb-section-h", { t(lang, "arbitrage.pnl.title") } }
@@ -6534,6 +6796,7 @@ fn render_breakdown_section(
         div { class: "arb-stat-grid",
             { stat_card(lang, t(lang, "arbitrage.pnl.realized.label"), b.realized, Some(b.realized_count), t(lang, "arbitrage.pnl.realized.hint")) }
         }
+        if full {
         div { class: "arb-stat-grid",
             { stat_card(lang, t(lang, "arbitrage.pnl.arbitrage.label"), b.arb_usd, Some(b.arb_count), t(lang, "arbitrage.pnl.arbitrage.hint")) }
             { stat_card(lang, t(lang, "arbitrage.pnl.holding.label"), b.hold_usd, Some(b.hold_count), t(lang, "arbitrage.pnl.holding.hint")) }
@@ -6542,6 +6805,7 @@ fn render_breakdown_section(
         }
 
         { render_projection(lang, estimate, scope_label, capital) }
+        }
     }
 }
 
@@ -6955,11 +7219,11 @@ fn total_capital_usd(state: &Value) -> Option<f64> {
 /// optional count, and a one-line hint.
 fn stat_card(lang: Language, label: &str, usd: f64, count: Option<u32>, hint: &str) -> Element {
     let tone = if usd > 0.0 {
-        "sv pos"
+        "sv fig pos"
     } else if usd < 0.0 {
-        "sv neg"
+        "sv fig neg"
     } else {
-        "sv flat"
+        "sv fig flat"
     };
     let sign = if usd >= 0.0 { "+" } else { "−" };
     let value = format!("{sign}${:.2}", usd.abs());

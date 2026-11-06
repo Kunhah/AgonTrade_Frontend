@@ -11,6 +11,7 @@ use agontrade_frontend::{
     app::{AppWithHistory, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
+    pages::arbitrage_landing::{arbitrage_terminal_faqs, arbitrage_terminal_seo},
     pages::seo_landing::{
         asset_faqs, comparison_faqs, cross_faqs, cross_pairs, find_asset, find_competitor,
         find_venue, venue_faqs, Asset, Competitor, Venue, ASSETS, COMPARISONS, VENUES,
@@ -19,7 +20,7 @@ use agontrade_frontend::{
         affiliate_seo, analytics_seo, backtest_seo, beginner_guide_seo, blog_seo,
         bot_json_guide_seo, broker_api_guide_seo, business_request_seo, business_seo,
         compare_hub_seo, comparison_seo,
-        console_seo, copy_trading_seo, dashboard_seo, download_seo, freebies_seo, home_seo,
+        console_seo, copy_trading_seo, dashboard_seo, portfolio_seo, download_seo, freebies_seo, home_seo,
         chart_reader_tool_seo, journal_tool_seo, portfolio_tool_seo, risk_card_tool_seo, tools_seo,
         login_seo, news_seo, pricing_seo, privacy_seo, profile_seo, register_seo,
         reset_password_seo, robots_for_path, support_seo, terms_seo, trade_asset_seo, trade_hub_seo,
@@ -261,6 +262,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     render_dashboard(default_lang, "dashboard", &out_dir)?;
     render_analytics(default_lang, "analytics", &out_dir)?;
+    render_portfolio(default_lang, "portfolio", &out_dir)?;
     render_arbitrage(default_lang, "arbitrage", &out_dir)?;
     render_login(default_lang, "login", &out_dir)?;
     render_reset_password(default_lang, "reset-password", &out_dir)?;
@@ -277,35 +279,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The free online tools. Prerendered like every other public page so a
     // crawler — and a visitor whose WASM has not booted yet — sees the tool's
     // copy rather than an empty shell.
-    render_public_page(
+    render_tool_page(
         default_lang,
         "tools",
         "tools",
         tools_seo(default_lang),
         &out_dir,
     )?;
-    render_public_page(
+    render_tool_page(
         default_lang,
         "tools/position-size",
         "tools/position-size",
         risk_card_tool_seo(default_lang),
         &out_dir,
     )?;
-    render_public_page(
+    render_tool_page(
         default_lang,
         "tools/trade-journal",
         "tools/trade-journal",
         journal_tool_seo(default_lang),
         &out_dir,
     )?;
-    render_public_page(
+    render_tool_page(
         default_lang,
         "tools/portfolio-backtest",
         "tools/portfolio-backtest",
         portfolio_tool_seo(default_lang),
         &out_dir,
     )?;
-    render_public_page(
+    render_tool_page(
         default_lang,
         "tools/chart-reader",
         "tools/chart-reader",
@@ -408,6 +410,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         render_dashboard(*lang, &format!("{}/dashboard", lang_path), &out_dir)?;
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
+        render_portfolio(*lang, &format!("{}/portfolio", lang_path), &out_dir)?;
         render_arbitrage(*lang, &format!("{}/arbitrage", lang_path), &out_dir)?;
         render_vault(*lang, &format!("{}/vault-9f3c7b", lang_path), &out_dir)?;
         render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
@@ -422,35 +425,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             freebies_seo(*lang),
             &out_dir,
         )?;
-        render_public_page(
+        render_tool_page(
             *lang,
             "tools",
             &format!("{}/tools", lang_path),
             tools_seo(*lang),
             &out_dir,
         )?;
-        render_public_page(
+        render_tool_page(
             *lang,
             "tools/position-size",
             &format!("{}/tools/position-size", lang_path),
             risk_card_tool_seo(*lang),
             &out_dir,
         )?;
-        render_public_page(
+        render_tool_page(
             *lang,
             "tools/trade-journal",
             &format!("{}/tools/trade-journal", lang_path),
             journal_tool_seo(*lang),
             &out_dir,
         )?;
-        render_public_page(
+        render_tool_page(
             *lang,
             "tools/portfolio-backtest",
             &format!("{}/tools/portfolio-backtest", lang_path),
             portfolio_tool_seo(*lang),
             &out_dir,
         )?;
-        render_public_page(
+        render_tool_page(
             *lang,
             "tools/chart-reader",
             &format!("{}/tools/chart-reader", lang_path),
@@ -523,8 +526,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_copy_trading(*lang, &format!("{}/copy-trading", lang_path), &out_dir)?;
         render_download(*lang, &format!("{}/download", lang_path), &out_dir)?;
         render_trade_landing_pages(*lang, &out_dir)?;
+        {
+            let seo = arbitrage_terminal_seo(*lang);
+            let schema = arbitrage_terminal_schema(*lang, &seo);
+            render_landing(
+                *lang,
+                format!("/{}/arbitrage-terminal", lang_path),
+                &format!("{}/arbitrage-terminal", lang_path),
+                seo,
+                schema,
+                &out_dir,
+            )?;
+        }
     }
 
+    // Hand-maintained 301 map read by the backend's SPA status layer.
+    fs::write(out_dir.join("redirects.json"), include_str!("../../redirects.json"))?;
     write_sitemap(&out_dir, &blog_posts)?;
     write_robots(&out_dir)?;
     write_ai_discovery_files(&out_dir, &blog_posts)?;
@@ -574,6 +591,84 @@ fn render_landing(
         relative_path,
         &render_document(lang, &seo, &body, Some(schema)),
     )
+}
+
+/// The free tools hub and each tool page. They used to go through
+/// `render_public_page`, which emits only the site-wide Organization graph, so
+/// structured data said nothing about the page being a free tool. Now each is a
+/// `WebPage` about a free `WebApplication`, under the Tools breadcrumb, and a
+/// tool that renders a Q&A section (`ToolFaq`) also gets the same pairs as
+/// `FAQPage`.
+fn render_tool_page(
+    lang: Language,
+    slug: &str,
+    relative_path: &str,
+    seo: SeoContent,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let slug = slug.trim_matches('/');
+    let schema = tool_schema(lang, &seo, slug);
+    render_landing(lang, format!("/{}/{}", lang.as_path(), slug), relative_path, seo, schema, out_dir)
+}
+
+fn tool_schema(lang: Language, seo: &SeoContent, slug: &str) -> String {
+    use agontrade_frontend::pages::tools::{self as tools, tools_text};
+    let base = site_url();
+    let app = |key: &'static str, tool_slug: &str| {
+        json!({
+            "@type": "WebApplication",
+            "name": tools_text(lang, tools::leak_key(key, "name")),
+            "description": tools_text(lang, tools::leak_key(key, "blurb")),
+            "url": absolute_url(&base, &format!("/{}/tools/{}/", lang.as_path(), tool_slug)),
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Any (web browser)",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        })
+    };
+    let hub = ("Tools".to_string(), format!("/{}/tools/", lang.as_path()));
+    let (key, faqs): (Option<&'static str>, Vec<(&'static str, &'static str)>) = match slug {
+        "tools/position-size" => (Some("risk"), Vec::new()),
+        "tools/trade-journal" => (Some("journal"), Vec::new()),
+        "tools/portfolio-backtest" => (Some("portfolio"), tools::portfolio_backtest::faqs(lang)),
+        "tools/chart-reader" => (Some("reader"), tools::chart_reader::faqs(lang)),
+        _ => (None, Vec::new()),
+    };
+    let faqs = faqs
+        .into_iter()
+        .map(|(question, answer)| faq_entry(question.to_string(), answer.to_string()))
+        .collect();
+    match key {
+        Some(key) => {
+            let tool_slug = slug.trim_start_matches("tools/");
+            landing_page_schema(
+                lang,
+                seo,
+                vec![app(key, tool_slug)],
+                &[
+                    hub,
+                    (
+                        tools_text(lang, tools::leak_key(key, "name")).to_string(),
+                        format!("/{}/{}/", lang.as_path(), slug),
+                    ),
+                ],
+                faqs,
+            )
+        }
+        // The hub: one page about all four.
+        None => landing_page_schema(
+            lang,
+            seo,
+            vec![
+                app("risk", "position-size"),
+                app("journal", "trade-journal"),
+                app("portfolio", "portfolio-backtest"),
+                app("reader", "chart-reader"),
+            ],
+            &[hub],
+            faqs,
+        ),
+    }
 }
 
 /// The trade family (hub, per-asset, per-venue, asset×venue). Localized, so it
@@ -771,6 +866,25 @@ fn render_dashboard(
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = dashboard_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
+/// Prerendered so a direct load or refresh of /portfolio gets the full document
+/// (stylesheets, meta) instead of the bare root shell; the data loads client-side.
+fn render_portfolio(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/portfolio", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = portfolio_seo(lang);
     let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
@@ -1556,6 +1670,7 @@ fn write_sitemap(
         "tools/trade-journal",
         "tools/portfolio-backtest",
         "tools/chart-reader",
+        "arbitrage-terminal",
         "affiliate",
         // "business", "business/request": planned product, `noindex` until launch
         // (see `unlaunched_segments` in `seo.rs`).
@@ -1567,7 +1682,7 @@ fn write_sitemap(
         "terms",
         "broker-api-guide",
         "bot-json-guide",
-        "beginner-guide",
+        // "beginner-guide" is noindex (robots_for_path): AgonTrade is not built for beginners.
         "backtest",
         "trading-presets",
         // "copy-trading": not live yet, `noindex` until launch (see `seo.rs`).
@@ -1799,18 +1914,39 @@ fn write_llms_files(
 
     let base = site_url();
     let mut index = String::from(
-        "# AgonTrade\n\n> Evidence-led quantitative crypto research and trading automation software. Research is educational, not financial advice; backtests are hypothetical and do not guarantee future performance.\n\n## Primary resources\n\n",
+        "# AgonTrade\n\n> AgonTrade is software for building, testing and automating crypto trading strategies, with evidence-led quantitative research. It does not promise profits or returns. Research is educational, not financial advice; backtests are hypothetical and do not guarantee future performance.\n\nAgonTrade is available in English, Portuguese and Spanish and is built for Latin America first. Trading runs through the user's own exchange API keys; funds stay in the user's exchange account. Contact: contato@agontrade.io\n\n## Products\n\n",
     );
+    for (label, path, description) in [
+        (
+            "Arbitrage Terminal",
+            "/en-us/arbitrage-terminal/",
+            "Funding rates and price spreads across crypto exchanges, net of taker fees on both legs and order-book depth at the best price; P2P USDT routes in BRL and ARS across Binance, Bybit, OKX, Bitget, KuCoin, HTX and MEXC.",
+        ),
+        (
+            "Bots Terminal and validation pipeline",
+            "/en-us/",
+            "Strategies go through backtest, Monte Carlo, walk-forward and paper trading before live trading; every bot result is shown next to buy-and-hold on the same pair and period.",
+        ),
+        (
+            "Free trading tools",
+            "/en-us/tools/",
+            "Position sizer, trade journal analyzer, buy-and-hold portfolio backtest and chart reader, with a permanent daily free quota.",
+        ),
+    ] {
+        let _ = writeln!(
+            &mut index,
+            "- [{}]({}): {}",
+            label,
+            absolute_url(&base, path),
+            description
+        );
+    }
+    index.push_str("\n## Primary resources\n\n");
     for (label, path, description) in [
         (
             "Research library",
             "/en-us/blog/",
             "Original research notes, methodology, negative results, and risk analysis.",
-        ),
-        (
-            "Beginner guide",
-            "/en-us/beginner-guide/",
-            "Introduction to automated and quantitative crypto trading.",
         ),
         (
             "Backtesting",
@@ -2037,6 +2173,26 @@ fn landing_page_schema(
 
 fn trade_trail(lang: Language) -> (String, String) {
     ("Trade".to_string(), format!("/{}/trade/", lang.as_path()))
+}
+
+fn arbitrage_terminal_schema(lang: Language, seo: &SeoContent) -> String {
+    let faqs = arbitrage_terminal_faqs(lang)
+        .into_iter()
+        .map(|(question, answer)| faq_entry(question, answer))
+        .collect();
+    landing_page_schema(
+        lang,
+        seo,
+        vec![
+            json!({ "@type": "Thing", "name": "Crypto funding rate arbitrage" }),
+            json!({ "@type": "Thing", "name": "P2P USDT arbitrage" }),
+        ],
+        &[(
+            "Arbitrage Terminal".to_string(),
+            format!("/{}/arbitrage-terminal/", lang.as_path()),
+        )],
+        faqs,
+    )
 }
 
 fn trade_hub_schema(lang: Language, seo: &SeoContent) -> String {

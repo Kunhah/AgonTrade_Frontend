@@ -11,7 +11,7 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
         Language::EnUs => match key {
             "eyebrow" => "Beginner guide",
             "h1" => "Find your strategy in 1 minute",
-            "subtitle" => "Answer 4 questions and we'll match you to a validated, risk-managed strategy — and show you exactly how to run it.",
+            "subtitle" => "Answer 4 questions to see which built-in risk profile fits your risk tolerance and capital, and how to run it. None of them is a promise of returns.",
             "callout.title" => "How these strategies work",
             "callout.body" => "These are built-in strategies you run on your own exchange account with a trade-only key (withdrawals disabled). They're risk-managed — built to lose less in bad markets — not get-rich schemes: we don't promise returns, and none beats simply holding through a sustained bull market. You can stop anytime; funds stay in your exchange.",
             "q1.title" => "1 of 4 — How would a 20% temporary loss feel?",
@@ -65,7 +65,7 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
         Language::PtBr => match key {
             "eyebrow" => "Guia para iniciantes",
             "h1" => "Encontre sua estratégia em 1 minuto",
-            "subtitle" => "Responda 4 perguntas e indicamos uma estratégia validada e com risco gerenciado — e mostramos exatamente como usá-la.",
+            "subtitle" => "Responda 4 perguntas para ver qual perfil de risco integrado combina com sua tolerância a risco e seu capital, e como usá-lo. Nenhum deles é promessa de retorno.",
             "callout.title" => "Como essas estratégias funcionam",
             "callout.body" => "São estratégias integradas que você roda na sua própria conta da corretora com uma chave só de trade (saques desativados). Têm risco gerenciado — feitas para perder menos em mercados ruins — não são esquemas de enriquecer: não prometemos retornos, e nenhuma supera simplesmente segurar o ativo num bull market sustentado. Você pode parar a qualquer momento; os fundos ficam na sua corretora.",
             "q1.title" => "1 de 4 — Como você se sentiria com uma perda temporária de 20%?",
@@ -119,7 +119,7 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
         Language::Es => match key {
             "eyebrow" => "Guía para principiantes",
             "h1" => "Encuentra tu estrategia en 1 minuto",
-            "subtitle" => "Responde 4 preguntas y te emparejamos con una estrategia validada y con riesgo gestionado — y te mostramos exactamente cómo usarla.",
+            "subtitle" => "Responde 4 preguntas para ver qué perfil de riesgo integrado encaja con tu tolerancia al riesgo y tu capital, y cómo usarlo. Ninguno es una promesa de rendimiento.",
             "callout.title" => "Cómo funcionan estas estrategias",
             "callout.body" => "Son estrategias integradas que ejecutas en tu propia cuenta del exchange con una clave solo de trading (retiros desactivados). Tienen riesgo gestionado — hechas para perder menos en mercados malos — no son esquemas para hacerse rico: no prometemos retornos, y ninguna supera simplemente mantener el activo en un bull market sostenido. Puedes detenerte cuando quieras; los fondos permanecen en tu exchange.",
             "q1.title" => "1 de 4 — ¿Cómo te sentirías con una pérdida temporal del 20%?",

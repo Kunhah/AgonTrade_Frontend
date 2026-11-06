@@ -563,6 +563,56 @@ pub async fn wallet_verify_handler(
     }
 }
 
+/// A fresh wallet signature for an already-authenticated user's sensitive
+/// action. This is separate from wallet login, so a login signature can never
+/// be replayed to authorize an irreversible operation.
+#[derive(serde::Deserialize)]
+pub struct WalletActionChallengeRequest {
+    pub address: String,
+    pub action: String,
+}
+
+pub async fn wallet_action_challenge_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(req): Json<WalletActionChallengeRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    let challenge = auth_service
+        .wallet_action_challenge(identity.user_id, &req.address, &req.action)
+        .await
+        .map_err(map_auth_error_public)?;
+    Ok(Json(serde_json::json!(challenge)))
+}
+
+#[derive(serde::Deserialize)]
+pub struct WalletActionVerifyRequest {
+    pub address: String,
+    pub action: String,
+    pub signature: String,
+}
+
+pub async fn wallet_action_verify_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(req): Json<WalletActionVerifyRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    let proof = auth_service
+        .verify_wallet_action(identity.user_id, &req.address, &req.action, &req.signature)
+        .await
+        .map_err(map_auth_error_public)?;
+    Ok(Json(serde_json::json!({ "proof": proof })))
+}
+
 /// Sign-in methods on the profile page.
 pub async fn identities_list_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
@@ -855,8 +905,26 @@ pub async fn current_user_totp_verify_handler(
 pub async fn current_user_totp_disable_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
+    proof: Option<Json<WalletProofRequest>>,
 ) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
     let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    if auth_service
+        .has_wallet_identity(identity.user_id)
+        .await
+        .map_err(map_auth_error_public)?
+    {
+        let proof = proof
+            .ok_or((StatusCode::UNAUTHORIZED, "A fresh wallet confirmation is required.".to_string()))?
+            .wallet_proof;
+        auth_service
+            .consume_wallet_action_proof(identity.user_id, "totp_disable", proof)
+            .await
+            .map_err(map_auth_error_public)?;
+    }
     match tokio::time::timeout(AUTH_HANDLER_TIMEOUT, auth_service.disable_totp(&token)).await {
         Ok(Ok(resp)) => Ok(Json(resp)),
         Ok(Err(err)) => Err(map_auth_error_public(err)),
@@ -865,6 +933,11 @@ pub async fn current_user_totp_disable_handler(
             "totp disable timed out".to_string(),
         )),
     }
+}
+
+#[derive(serde::Deserialize)]
+pub struct WalletProofRequest {
+    pub wallet_proof: Uuid,
 }
 
 fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {

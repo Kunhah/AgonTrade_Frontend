@@ -28,6 +28,17 @@ pub struct SignedChallenge {
 }
 
 #[derive(Deserialize)]
+struct ActionChallengeResponse {
+    address: String,
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct ActionProofResponse {
+    proof: String,
+}
+
+#[derive(Deserialize)]
 struct ChallengeResponse {
     address: String,
     message: String,
@@ -118,6 +129,39 @@ pub async fn link_to_current_account() -> Result<String, String> {
         .and_then(|v| v.as_str())
         .unwrap_or_default()
         .to_string())
+}
+
+/// Ask the linked wallet to explicitly approve one sensitive account action.
+/// The server returns a short-lived, one-use proof that is scoped to `action`.
+#[cfg(target_arch = "wasm32")]
+pub async fn authorize_sensitive_action(action: &str) -> Result<String, String> {
+    use crate::utils::{evm_wallet, http::rest_json};
+
+    if !evm_wallet::is_available().await.unwrap_or(false) {
+        return Err("no_wallet".to_string());
+    }
+    let connected = evm_wallet::connect().await?;
+    let body = serde_json::json!({ "address": connected.address, "action": action }).to_string();
+    let challenge: ActionChallengeResponse = rest_json(
+        "POST",
+        "/api/users/me/re-auth/wallet/challenge",
+        Some(body),
+    )
+    .await?;
+    let signature = evm_wallet::personal_sign(&challenge.message).await?.signature;
+    let body = serde_json::json!({
+        "address": challenge.address,
+        "action": action,
+        "signature": signature,
+    })
+    .to_string();
+    let proof: ActionProofResponse = rest_json(
+        "POST",
+        "/api/users/me/re-auth/wallet/verify",
+        Some(body),
+    )
+    .await?;
+    Ok(proof.proof)
 }
 
 /// `0x1234…abcd`

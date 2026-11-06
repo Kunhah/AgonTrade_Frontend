@@ -122,9 +122,6 @@ pub fn WalletSignInButton(props: WalletSignInButtonProps) -> Element {
                     { t(language, "wallet_auth.button") }
                 }
             }
-            p { style: "margin: 0; color: var(--text-muted); font-size: 0.8rem; text-align: center;",
-                { t(language, "wallet_auth.hint") }
-            }
             if pending_totp.read().is_some() {
                 div { class: "form-group", style: "margin: 0;",
                     label { class: "form-label", r#for: "wallet-totp", { t(language, "auth.verify.totp_label") } }

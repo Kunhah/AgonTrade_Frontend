@@ -8,7 +8,7 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware,
     response::{IntoResponse, Response},
-    routing::{any, delete, get, post, put},
+    routing::{any, delete, get, patch, post, put},
     Extension, Router,
 };
 use ethers::middleware::SignerMiddleware;
@@ -102,6 +102,8 @@ mod paddle_payment;
 mod passwords;
 mod public_terminal;
 mod renewal_notices;
+mod signup_discovery;
+mod spa_status;
 mod payouts;
 mod paypal_payouts;
 mod reseller;
@@ -925,6 +927,14 @@ async fn run() {
     let frontend_dir = tower::ServiceBuilder::new()
         .layer(html_cache)
         .service(frontend_dir);
+    // Real 404s (and redirects.json / language-alias 301s) for the SPA
+    // fallback instead of a 200 shell for every unknown path. See spa_status.rs.
+    let frontend_dir = tower::ServiceBuilder::new()
+        .layer(axum::middleware::from_fn_with_state(
+            spa_status::SpaStatus::new(&web_dist_dir),
+            spa_status::spa_status,
+        ))
+        .service(frontend_dir);
     // Assets currently use stable filenames; disable storage caching to avoid stale JS/WASM
     // mismatches after deploys (common cause of "header only" hydration failures).
     // Frontend bundle URLs are cache-busted via ?v=BOOTSTRAP_VERSION (see static/bootstrap.js),
@@ -1485,6 +1495,14 @@ async fn run() {
             "/api/users/me/identities/wallet",
             post(identity_routes::identity_wallet_link_handler),
         )
+        .route(
+            "/api/users/me/re-auth/wallet/challenge",
+            post(identity_routes::wallet_action_challenge_handler),
+        )
+        .route(
+            "/api/users/me/re-auth/wallet/verify",
+            post(identity_routes::wallet_action_verify_handler),
+        )
         .route("/api/users/me/export", get(current_user_export_handler))
         .route("/api/users/me/consent", post(current_user_consent_handler))
         // Durable live-trading risk acknowledgement. Proxies to the bot service,
@@ -1555,6 +1573,22 @@ async fn run() {
         )
         .route("/api/bots/{id}/decisions", get(proxy_bot_decisions))
         .route("/api/bots/indicators", get(list_indicators))
+        // Bot data surfaces the dashboard reads directly (strategy live state,
+        // metrics, ML, the market/sentiment catalogue). One allowlisted
+        // passthrough instead of a hand-written proxy per endpoint; without
+        // these routes the calls fell through to index.html.
+        .route("/api/bots/ml/features", get(proxy_bot_data))
+        .route("/api/bots/{id}/metrics", get(proxy_bot_data))
+        .route("/api/bots/{id}/analytics", get(proxy_bot_data))
+        .route("/api/bots/{id}/orders", get(proxy_bot_data))
+        .route("/api/bots/{id}/grid", get(proxy_bot_data))
+        .route("/api/bots/{id}/donchian", get(proxy_bot_data))
+        .route("/api/bots/{id}/market-making", get(proxy_bot_data))
+        .route("/api/bots/{id}/ml/status", get(proxy_bot_data))
+        .route("/api/bots/{id}/ml/train", post(proxy_bot_data))
+        .route("/api/bots/{id}/ml/predict", post(proxy_bot_data))
+        .route("/api/bots/{id}/ml/backtest", post(proxy_bot_data))
+        .route("/api/market/{*rest}", get(proxy_bot_data).post(proxy_bot_data))
         // Market intelligence is calculated by the bot service from the
         // deployment-recorded OI/liquidation dataset. Keep browser access
         // same-origin and forward the user's session token.
@@ -1673,6 +1707,31 @@ async fn run() {
         .route(
             "/api/portfolio/onchain/investments",
             get(proxy_portfolio_list_onchain).post(proxy_portfolio_add_onchain),
+        )
+        .route(
+            "/api/portfolio/opportunities",
+            get(proxy_portfolio_opportunities),
+        )
+        .route(
+            "/api/portfolio/opportunities/simulate",
+            post(proxy_portfolio_simulate),
+        )
+        .route(
+            "/api/portfolio/holdings/{holding_id}",
+            patch(proxy_portfolio_patch_holding).delete(proxy_portfolio_delete_holding),
+        )
+        // Rebalance plans
+        .route(
+            "/api/rebalance",
+            get(proxy_rebalance_list).post(proxy_rebalance_create),
+        )
+        .route(
+            "/api/rebalance/{plan_id}",
+            put(proxy_rebalance_update).delete(proxy_rebalance_delete),
+        )
+        .route(
+            "/api/rebalance/{plan_id}/execute",
+            post(proxy_rebalance_execute),
         )
         // Credentials
         .route("/api/credentials", get(proxy_list_credentials))
@@ -4254,12 +4313,30 @@ async fn current_user_delete_handler(
     Extension(api_client): Extension<Arc<ApiClient>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
+    proof: Option<Json<SensitiveActionProofRequest>>,
 ) -> Result<Response, (StatusCode, String)> {
     let token = extract_auth_token(&headers).map_err(|code| (code, "Unauthorized".to_string()))?;
     let identity = auth_service
         .get_user_identity(&token)
         .await
         .map_err(map_auth_error_public)?;
+
+    // Wallet-linked accounts have no account password to re-enter. Require an
+    // equally fresh proof of wallet control, while preserving the existing
+    // email/password-only account flow.
+    if auth_service
+        .has_wallet_identity(identity.user_id)
+        .await
+        .map_err(map_auth_error_public)?
+    {
+        let proof = proof
+            .ok_or((StatusCode::UNAUTHORIZED, "A fresh wallet confirmation is required.".to_string()))?
+            .wallet_proof;
+        auth_service
+            .consume_wallet_action_proof(identity.user_id, "account_deletion", proof)
+            .await
+            .map_err(map_auth_error_public)?;
+    }
 
     // Erasure is irreversible and in the must-log-or-refuse set: record the
     // request BEFORE acting so a failed audit write aborts the deletion. The
@@ -4303,6 +4380,11 @@ async fn current_user_delete_handler(
             .await
             .into_response(),
     )
+}
+
+#[derive(Debug, Deserialize)]
+struct SensitiveActionProofRequest {
+    wallet_proof: Uuid,
 }
 
 #[derive(Debug, Deserialize)]
@@ -5001,6 +5083,76 @@ async fn proxy_setup_scanner_scan(
     {
         Ok(value) => Json(value).into_response(),
         Err(e) => passthrough_upstream_error("proxy_setup_scanner_scan", &e),
+    }
+}
+
+/// Which method + path pairs [`proxy_bot_data`] may forward. The routes
+/// already pin most shapes; this re-checks the `/api/market/{*rest}` wildcard
+/// so a crafted path can never reach anything but a market read (or one of
+/// the two POST tools) on the bot service.
+fn bot_data_path_allowed(method: &Method, path: &str) -> bool {
+    if path.contains("..") || path.contains("//") {
+        return false;
+    }
+    let Some(rest) = path.strip_prefix("/api/") else {
+        return false;
+    };
+    let segments: Vec<&str> = rest.split('/').collect();
+    if segments.iter().any(|s| {
+        s.is_empty() || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    }) {
+        return false;
+    }
+    let get = method == Method::GET;
+    let post = method == Method::POST;
+    match segments.as_slice() {
+        ["bots", "ml", "features"] => get,
+        ["bots", id, tail @ ..] if Uuid::parse_str(id).is_ok() => match tail {
+            ["metrics"] | ["analytics"] | ["orders"] | ["grid"] | ["donchian"]
+            | ["market-making"] | ["ml", "status"] => get,
+            ["ml", "train"] | ["ml", "predict"] | ["ml", "backtest"] => post,
+            _ => false,
+        },
+        ["market", "news", "tone"] => post,
+        ["market", "tools", "position-size"] => post,
+        ["market", ..] if segments.len() >= 2 && segments.len() <= 4 => get,
+        _ => false,
+    }
+}
+
+/// Same-origin passthrough for the bot's data endpoints: forwards the
+/// caller's session token (when present — the market catalogue also serves
+/// anonymous visitors) and relays the upstream status, body and content type.
+async fn proxy_bot_data(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    method: Method,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let path = uri.path();
+    if !bot_data_path_allowed(&method, path) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let target = match uri.query() {
+        Some(query) => format!("{path}?{query}"),
+        None => path.to_string(),
+    };
+    let token = extract_auth_token(&headers).ok();
+    match api_client
+        .forward_raw(method.as_str(), token.as_deref(), &target, body.to_vec())
+        .await
+    {
+        Ok((status, bytes, content_type)) => {
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+            let content_type = if content_type.is_empty() {
+                "application/json".to_string()
+            } else {
+                content_type
+            };
+            (status, [(header::CONTENT_TYPE, content_type)], bytes).into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_bot_data", &e),
     }
 }
 
@@ -6093,6 +6245,124 @@ async fn proxy_portfolio_add_onchain(
     let token = extract_auth_token(&headers)?;
     api_client
         .post_json(&token, "/api/portfolio/onchain/investments", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_portfolio_opportunities(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/portfolio/opportunities")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_portfolio_simulate(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, "/api/portfolio/opportunities/simulate", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+async fn proxy_portfolio_patch_holding(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(holding_id): Path<uuid::Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .patch_json(&token, &format!("/api/portfolio/holdings/{holding_id}"), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_portfolio_delete_holding(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(holding_id): Path<uuid::Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(&token, &format!("/api/portfolio/holdings/{holding_id}"))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Rebalance plans
+async fn proxy_rebalance_list(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/rebalance")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_rebalance_create(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, "/api/rebalance", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+async fn proxy_rebalance_update(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(plan_id): Path<uuid::Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .put_json(&token, &format!("/api/rebalance/{plan_id}"), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+async fn proxy_rebalance_delete(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(plan_id): Path<uuid::Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(&token, &format!("/api/rebalance/{plan_id}"))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_rebalance_execute(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(plan_id): Path<uuid::Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, &format!("/api/rebalance/{plan_id}/execute"), &serde_json::json!({}))
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -8617,4 +8887,62 @@ fn resolve_client_ip(headers: &HeaderMap, addr: SocketAddr) -> IpAddr {
         }
     }
     peer_ip
+}
+
+#[cfg(test)]
+mod bot_data_proxy_tests {
+    use super::{bot_data_path_allowed, Method};
+
+    const BOT: &str = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+
+    #[test]
+    fn market_reads_and_the_two_post_tools_pass() {
+        assert!(bot_data_path_allowed(&Method::GET, "/api/market/sentiment"));
+        assert!(bot_data_path_allowed(&Method::GET, "/api/market/capabilities"));
+        assert!(bot_data_path_allowed(&Method::GET, "/api/market/heatmap/funding-zscore"));
+        assert!(bot_data_path_allowed(&Method::POST, "/api/market/news/tone"));
+        assert!(bot_data_path_allowed(&Method::POST, "/api/market/tools/position-size"));
+        assert!(!bot_data_path_allowed(&Method::POST, "/api/market/sentiment"));
+        assert!(!bot_data_path_allowed(&Method::DELETE, "/api/market/sentiment"));
+    }
+
+    #[test]
+    fn bot_state_routes_need_a_uuid_and_the_right_method() {
+        for tail in ["metrics", "grid", "donchian", "market-making", "ml/status", "orders"] {
+            assert!(bot_data_path_allowed(&Method::GET, &format!("/api/bots/{BOT}/{tail}")), "{tail}");
+        }
+        assert!(bot_data_path_allowed(&Method::POST, &format!("/api/bots/{BOT}/ml/train")));
+        assert!(!bot_data_path_allowed(&Method::GET, &format!("/api/bots/{BOT}/ml/train")));
+        assert!(!bot_data_path_allowed(&Method::POST, &format!("/api/bots/{BOT}/grid")));
+        assert!(!bot_data_path_allowed(&Method::GET, "/api/bots/not-a-uuid/grid"));
+        assert!(bot_data_path_allowed(&Method::GET, "/api/bots/ml/features"));
+    }
+
+    #[test]
+    fn new_routes_coexist_with_the_existing_bot_routes() {
+        use axum::routing::{get, post, put};
+        async fn h() {}
+        // axum panics on construction if two routes conflict.
+        let _ = axum::Router::<()>::new()
+            .route("/api/bots/{id}", get(h).put(h))
+            .route("/api/bots/{id}/start", post(h))
+            .route("/api/bots/{id}/performance", get(h))
+            .route("/api/bots/indicators", get(h))
+            .route("/api/market-intelligence/overview", get(h))
+            .route("/api/marketplace/strategies/{id}", put(h))
+            .route("/api/bots/ml/features", get(h))
+            .route("/api/bots/{id}/metrics", get(h))
+            .route("/api/bots/{id}/ml/status", get(h))
+            .route("/api/bots/{id}/ml/train", post(h))
+            .route("/api/market/{*rest}", get(h).post(h));
+    }
+
+    #[test]
+    fn traversal_and_odd_paths_are_refused() {
+        assert!(!bot_data_path_allowed(&Method::GET, "/api/market/../internal/market/reports/daily"));
+        assert!(!bot_data_path_allowed(&Method::GET, "/api/market//sentiment"));
+        assert!(!bot_data_path_allowed(&Method::GET, "/api/market/a%2Fb"));
+        assert!(!bot_data_path_allowed(&Method::GET, "/api/market/a/b/c/d"));
+        assert!(!bot_data_path_allowed(&Method::GET, "/api/internal/market/reports/daily"));
+    }
 }

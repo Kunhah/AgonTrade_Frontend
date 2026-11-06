@@ -55,6 +55,9 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut selected_billing = use_signal(initial_selected_billing);
     let mut selected_payment_method = use_signal(initial_selected_payment_method);
     let mut accept_legal = use_signal(|| false);
+    // Optional self-reported discovery ("How did you hear about us?").
+    let mut discovery_source = use_signal(String::new);
+    let mut discovery_detail = use_signal(String::new);
     let mut accept_disclaimer = use_signal(|| false);
     let mut captcha_token = use_signal(|| Option::<String>::None);
     let affiliate = use_signal(affiliate_from_query);
@@ -259,6 +262,8 @@ pub fn RegisterPage(lang: Language) -> Element {
                 let confirm_password_val = confirm_password.read().clone();
                 let affiliate_val = affiliate.read().clone();
                 let selected_tier_val = selected_tier.read().clone();
+                let discovery_source_val = Some(discovery_source.read().clone()).filter(|v| !v.is_empty());
+                let discovery_detail_val = Some(discovery_detail.read().trim().to_string()).filter(|v| !v.is_empty());
                 let selected_billing_val = selected_billing.read().clone();
                 let selected_payment_method_val = selected_payment_method.read().clone();
                 let via_provider = intent.read().is_some();
@@ -418,6 +423,8 @@ pub fn RegisterPage(lang: Language) -> Element {
                         language.as_path(),
                         captcha_value.clone(),
                         plan_query.clone(),
+                        discovery_source_val.clone(),
+                        discovery_detail_val.clone(),
                     )
                     .await
                     {
@@ -785,6 +792,37 @@ pub fn RegisterPage(lang: Language) -> Element {
                                             // }
                                         // }
                                     // }
+                                    div { class: "form-group",
+                                        label { class: "form-label", r#for: "register-discovery", { t(language, "register.discovery.label") } }
+                                        select {
+                                            id: "register-discovery",
+                                            class: "form-input",
+                                            value: "{discovery_source.read()}",
+                                            onchange: move |evt| discovery_source.set(evt.value()),
+                                            option { value: "", { t(language, "register.discovery.skip") } }
+                                            option { value: "chatgpt", { t(language, "register.discovery.chatgpt") } }
+                                            option { value: "other_ai", { t(language, "register.discovery.other_ai") } }
+                                            option { value: "google", { t(language, "register.discovery.google") } }
+                                            option { value: "youtube", { t(language, "register.discovery.youtube") } }
+                                            option { value: "x_twitter", { t(language, "register.discovery.x_twitter") } }
+                                            option { value: "community", { t(language, "register.discovery.community") } }
+                                            option { value: "friend", { t(language, "register.discovery.friend") } }
+                                            option { value: "other", { t(language, "register.discovery.other") } }
+                                        }
+                                        if matches!(discovery_source.read().as_str(), "other_ai" | "community" | "other") {
+                                            input {
+                                                class: "form-input",
+                                                style: "margin-top: 0.5rem;",
+                                                r#type: "text",
+                                                maxlength: "120",
+                                                aria_label: t(language, "register.discovery.detail_placeholder"),
+                                                placeholder: t(language, "register.discovery.detail_placeholder"),
+                                                value: "{discovery_detail.read()}",
+                                                oninput: move |evt| discovery_detail.set(evt.value()),
+                                            }
+                                        }
+                                        small { style: "color: var(--text-muted); display: block; margin-top: 0.35rem;", { t(language, "register.discovery.hint") } }
+                                    }
                                     div { class: "form-group",
                                         label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
                                             input {
@@ -1284,6 +1322,8 @@ async fn perform_register_with_affiliate(
     consent_language: &str,
     captcha_token: Option<String>,
     signup_plan: Option<String>,
+    discovery_source: Option<String>,
+    discovery_detail: Option<String>,
 ) -> Result<(String, bool), String> {
     send_frontend_log(
         "register",
@@ -1309,6 +1349,8 @@ async fn perform_register_with_affiliate(
         "consent_language": consent_language,
         "cf_turnstile_token": captcha_token,
         "signup_plan": signup_plan,
+        "discovery_source": discovery_source,
+        "discovery_detail": discovery_detail,
     });
     let response = match grpc_text("POST", "/api/auth/register", Some(body.to_string())).await {
         Ok(value) => value,
@@ -1359,6 +1401,8 @@ fn perform_register_with_affiliate(
     _consent_language: &str,
     _captcha_token: Option<String>,
     _signup_plan: Option<String>,
+    _discovery_source: Option<String>,
+    _discovery_detail: Option<String>,
 ) -> Result<(String, bool), String> {
     Err(t(language, "register.error.web_only").to_string())
 }
