@@ -3,9 +3,9 @@
 #
 #   apply_brand.sh <brand> <dir>...
 #
-# `agontrade` is the source of truth and a no-op. Any other brand rewrites the
-# display name in every text file under the given dirs and, for a dir named
-# `images`, overlays the logos from brands/<brand>/images/.
+# `agontrade` is the source of truth and a no-op. The public `agon` site
+# rewrites its display name in every text file under the given dirs and, for a
+# dir named `images`, overlays the logos from brands/<brand>/images/.
 #
 # Only the whole word `AgonTrade` is replaced. Identifiers that merely contain
 # it (AgonTradeLogoV3, AgonTrade_Bot, AgonTradeWebSocketClient) and the
@@ -24,12 +24,12 @@ shift
 # file names or format: Agon ships PNG/ICO, so every reference to an AgonTrade
 # SVG is pointed at a `brand-*` file overlaid from brands/agon/images/. Keep the
 # `brand-` prefix on overlay rasters: the Dockerfile's raster prune spares it.
-# "Agon Trade" already says trade, so "AgonTrade Trading" collapses to it
-# rather than reading "Agon Trade Trading".
 case "$brand" in
   agontrade) exit 0 ;;
   agon)
-    name="Agon Trade"
+    # The company and product name are simply "Agon". `agontrade` remains
+    # unchanged in domains, cookies, crate names, and other identifiers below.
+    name="Agon"
     logos='
       s{image/svg\+xml(\\?" href=\\?")/images/favicon\.svg}{image/x-icon$1/images/brand-favicon.ico}g;
       s{/images/favicon\.svg}{/images/brand-favicon.ico}g;
@@ -37,7 +37,6 @@ case "$brand" in
       s{/images/AgonTradeLogoV3\(logo\)\.svg}{/images/brand-touch-icon.png}g;
       s{/images/AgonTradeLogoV2\((?:nobg|logonobg)\)\.svg}{/images/brand-icon-512.png}g;
       s{/images/AgonTradeLogoV2(?:\(logo\))?\.svg}{/images/brand-touch-icon.png}g;
-      s/\bAgonTrade Trading\b/Agon Trade/g;
     '
     ;;
   *) echo "apply_brand: unknown brand '$brand'" >&2; exit 2 ;;
