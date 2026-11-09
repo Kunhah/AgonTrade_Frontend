@@ -1923,7 +1923,7 @@ fn write_llms_files(
 
     let base = site_url();
     let mut index = String::from(
-        "# AgonTrade\n\n> AgonTrade is software for building, testing and automating crypto trading strategies, with evidence-led quantitative research. It does not promise profits or returns. Research is educational, not financial advice; backtests are hypothetical and do not guarantee future performance.\n\nAgonTrade is available in English, Portuguese and Spanish and is built for Latin America first. Trading runs through the user's own exchange API keys; funds stay in the user's exchange account. Contact: contato@agontrade.io\n\n## Products\n\n",
+        "# AgonTrade\n\n> AgonTrade is crypto trading software for Latin America: automated trading bots on centralized and decentralized exchanges that must pass a testing pipeline before using real money, and an arbitrage terminal for funding rates and price spreads net of fees. It is not built for beginners. It does not promise profits or returns. Research is educational, not financial advice; backtests are hypothetical and do not guarantee future performance.\n\nAgonTrade is available in English, Portuguese and Spanish and is built for Latin America first. Trading runs through the user's own exchange API keys; funds stay in the user's exchange account. Contact: contato@agontrade.io\n\n## Products\n\n",
     );
     for (label, path, description) in [
         (
@@ -1932,7 +1932,7 @@ fn write_llms_files(
             "Funding rates and price spreads across crypto exchanges, net of taker fees on both legs and order-book depth at the best price; P2P USDT routes in BRL and ARS across Binance, Bybit, OKX, Bitget, KuCoin, HTX and MEXC.",
         ),
         (
-            "Bots Terminal and validation pipeline",
+            "Bots Terminal and testing pipeline",
             "/en-us/",
             "Strategies go through backtest, Monte Carlo, walk-forward and paper trading before live trading; every bot result is shown next to buy-and-hold on the same pair and period.",
         ),
