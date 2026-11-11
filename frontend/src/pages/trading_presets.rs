@@ -489,6 +489,11 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
                 }
             }
 
+            // The curated presets are the primary choice. Public copy sources
+            // are optional and currently have no validated seeds.
+            BuiltInStrategiesSection { lang: language }
+
+            if !leaders.read().is_empty() {
             div { style: "display: flex; gap: 0.5rem; margin: 1rem 0; flex-wrap: wrap;",
                 TabButton { label: trading_presets_text(language, "tab.top").to_string(), active: active_tab == LeaderTab::Top, on_click: move |_| tab.set(LeaderTab::Top) }
                 TabButton { label: trading_presets_text(language, "tab.conservative").to_string(), active: active_tab == LeaderTab::Conservative, on_click: move |_| tab.set(LeaderTab::Conservative) }
@@ -518,6 +523,7 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
                     }
                 }
             }
+            }
 
             {
                 let target = follow_target.read().clone();
@@ -533,11 +539,6 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
                 } else {
                     rsx! { }
                 }
-            }
-
-            // ── Built-in validated strategy presets (shared component) ──────
-            div { style: "margin-top: 2.75rem;",
-                BuiltInStrategiesSection { lang: language }
             }
 
             section { style: "margin-top: 2.5rem; padding: 1.25rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.45);",

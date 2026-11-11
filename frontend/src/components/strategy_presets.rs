@@ -45,9 +45,10 @@ pub fn BuiltInStrategiesSection(
                     p { style: "color: var(--text-muted); padding: 1rem 0; font-size: 0.9rem;",
                         { t(lang, "strategy_preset.loading") } }
                 },
-                Some((list, _, _)) if list.is_empty() => rsx! {
+                Some((list, rejected, _)) if list.is_empty() => rsx! {
                     p { style: "color: var(--text-muted); padding: 1rem 0; font-size: 0.9rem;",
                         { t(lang, "strategy_preset.load_error") } }
+                    RejectedResearchSection { rejected: rejected.clone() }
                 },
                 Some((list, rejected, notes)) => {
                     // Localize the backend (English) copy to the active language for
@@ -223,26 +224,9 @@ fn StrategyPresetCard(
                     }
                 }
             }
-            // In-regime vs wrong-regime behaviour, side by side.
-            if !tpl.in_regime.is_empty() || !tpl.out_of_regime.is_empty() {
-                div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;",
-                    if !tpl.in_regime.is_empty() {
-                        div { style: "padding: 0.5rem 0.6rem; border-radius: 9px; background: rgba(34,197,94,0.06); border: 1px solid rgba(34,197,94,0.22);",
-                            span { style: "display:block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em; color: #4ade80; margin-bottom: 0.15rem;", { t(lang, "strategy_preset.in_regime") } }
-                            p { style: "margin: 0; font-size: 0.8rem; color: var(--text-secondary); line-height: 1.45;", "{tpl.in_regime}" }
-                        }
-                    }
-                    if !tpl.out_of_regime.is_empty() {
-                        div { style: "padding: 0.5rem 0.6rem; border-radius: 9px; background: rgba(148,163,184,0.06); border: 1px solid rgba(148,163,184,0.22);",
-                            span { style: "display:block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.15rem;", { t(lang, "strategy_preset.out_of_regime") } }
-                            p { style: "margin: 0; font-size: 0.8rem; color: var(--text-muted); line-height: 1.45;", "{tpl.out_of_regime}" }
-                        }
-                    }
-                }
-            }
             div {
                 span { style: "display:block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.15rem;", { t(lang, "strategy_preset.how_it_profits") } }
-                p { style: "margin: 0; font-size: 0.9rem; color: var(--text-secondary); line-height: 1.55;", "{tpl.summary}" }
+                p { style: "margin: 0; font-size: 0.9rem; color: var(--text-secondary); line-height: 1.55;", "{tpl.in_regime}" }
             }
             div {
                 span { style: "display:block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.15rem;", { t(lang, "strategy_preset.when_it_lags") } }
@@ -260,7 +244,14 @@ fn StrategyPresetCard(
                     }
                 }
             }
-            span { style: "font-size: 0.72rem; color: var(--text-muted);", { format!("{} {}", t(lang, "strategy_preset.validation_label"), tpl.validation) } }
+            p { style: "margin: 0; font-size: 0.78rem; color: var(--text-muted);", { t(lang, "strategy_preset.benchmark_note") } }
+            if tpl.id == "drawdown_shield" {
+                p { style: "margin: 0; font-size: 0.78rem; color: #eab308;", { t(lang, "strategy_preset.paper_first") } }
+            }
+            details { style: "font-size: 0.72rem; color: var(--text-muted);",
+                summary { style: "cursor: pointer;", { t(lang, "strategy_preset.evidence_details") } }
+                p { style: "margin: 0.3rem 0;", "{tpl.validation}" }
+            }
             if let Some(line) = revalidated_line {
                 span { style: "font-size: 0.72rem; color: #7dd3fc;", "{line}" }
             }

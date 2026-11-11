@@ -6412,6 +6412,11 @@ fn fmt_num(v: f64) -> String {
 pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDto) {
     let c = &tpl.config;
     form.strategy_template_id = tpl.id.clone();
+    // The public defensive tool has historical risk evidence but no verified
+    // live record or validated AI timing. Start its trial in paper mode.
+    if tpl.id == "drawdown_shield" {
+        form.simulation_mode = true;
+    }
     // Standing rule: our validated discovery is on the 1h timeframe.
     form.timeframe = "1h".to_string();
 

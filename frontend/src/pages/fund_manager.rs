@@ -156,7 +156,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
     // wallet, only the capital the manager allocated to the fund.
     let mut invite_allocation = use_signal(String::new);
     // Deploy form
-    let mut deploy_strategy = use_signal(|| "vol_gated_mean_reversion".to_string());
+    let mut deploy_strategy = use_signal(String::new);
     let mut deploy_symbol = use_signal(|| "ADAUSDT".to_string());
     // Curated strategy catalog (single source of truth = /api/strategy-library);
     // we offer only the fund-deployable (walk-forward-validated) templates.
@@ -761,6 +761,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
                                     class: "fund-field",
                                     value: "{deploy_strategy}",
                                     onchange: move |e| deploy_strategy.set(e.value()),
+                                    option { value: "", disabled: true, "Choose a validated strategy" }
                                     for tpl in list.iter().cloned() {
                                         option { key: "{tpl.id}", value: "{tpl.id}", "{tpl.name}  ·  {tpl.category}" }
                                     }
@@ -774,13 +775,12 @@ pub fn FundManagerPage(lang: Language) -> Element {
                             }
                         }
                         _ => rsx! {
-                            // Fallback if the catalog can't load: the two stable fund kinds.
+                            // Fail closed when the validated catalog cannot load.
                             select {
                                 class: "fund-field",
                                 value: "{deploy_strategy}",
-                                onchange: move |e| deploy_strategy.set(e.value()),
-                                option { value: "vol_gated_mean_reversion", { t(lang, "fund_manager.opt_vol_gated") } }
-                                option { value: "regime_defensive", { t(lang, "fund_manager.opt_regime_defensive") } }
+                                disabled: true,
+                                option { value: "", "Validated strategies unavailable" }
                             }
                         }
                     }
@@ -799,7 +799,12 @@ pub fn FundManagerPage(lang: Language) -> Element {
                         }
                         { t(lang, "fund_manager.paper_mode_label") }
                     }
-                    button { class: "fund-btn", onclick: deploy, { t(lang, "fund_manager.deploy_btn") } }
+                    button {
+                        class: "fund-btn",
+                        disabled: strategy_library.read().as_ref().map_or(true, |list| list.is_empty()) || deploy_strategy.read().is_empty(),
+                        onclick: deploy,
+                        { t(lang, "fund_manager.deploy_btn") }
+                    }
                     p { class: "fund-note",
                         { t(lang, "fund_manager.deploy_note") }
                     }

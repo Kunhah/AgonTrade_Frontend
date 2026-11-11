@@ -156,8 +156,7 @@ fn pt_br(id: &str) -> Option<Copy> {
             metrics: &[
                 ("Testado em", "35 alts · walk-forward de 5 janelas · custos ≥25bps"),
                 ("Lucrativo", "28 / 35 alts em ≥4 de 5 janelas não vistas"),
-                ("Melhor em", "mercados laterais e em queda"),
-                ("Compensação", "fica para trás num bull forte"),
+                ("vs. comprar e segurar", "defensiva nas quedas; fica atrás numa alta forte"),
             ],
         },
         "vol_gated_mean_reversion_wide" => Copy {
@@ -239,15 +238,14 @@ fn pt_br(id: &str) -> Option<Copy> {
                       VENDE PARA CAIXA — recomprando apenas quando o preço retoma a \
                       tendência. Não faz mais nada; apenas acompanha a tendência e se afasta \
                       nas quedas. O que tenta fazer: tirar as quedas mais profundas de \
-                      simplesmente segurar cripto. Nos testes, reduziu o pior drawdown \
-                      típico de ~67% para ~39% e diminuiu a queda em 94% de 35 moedas, \
-                      líquido de taxas.",
+                      simplesmente segurar cripto. Na repetição mais recente, reduziu o \
+                      drawdown total em 14 de 18 ativos, líquido de taxas.",
             caveat: "É uma ferramenta de drawdown, não um motor de retorno: NÃO melhora o \
                      retorno ajustado ao risco (Sharpe) em média — dias em caixa e whipsaws \
                      em torno da tendência custam caro — e fica para trás num bull limpo. \
                      Use para reduzir a queda em crashes, não para superar os retornos de \
                      segurar.",
-            validation: "Validado em walk-forward (35 ativos): corta o drawdown máximo em ~95% das moedas, mediana de ~40-58% do drawdown do buy&hold. O gate de tendência bidirecional ao vivo + o backtest offline rodam a mesma regra de hold puro (verificado de ponta a ponta).",
+            validation: "Controle de risco apoiado por testes históricos: menor drawdown em 14/18 ativos e 74/90 janelas, com 15bps por ordem. A alegação anterior de ~95% não foi reproduzida. Timing por IA e desempenho real não validados.",
             best_when: "Você quer SEGURAR um ativo no longo prazo mas não aguenta os crashes de \
                         50–80%. Melhor entrando em, ou atravessando, condições \
                         incertas/de baixa onde cortar as quedas mais profundas importa mais \
@@ -259,17 +257,16 @@ fn pt_br(id: &str) -> Option<Copy> {
                          tendência nunca realmente quebra.",
             in_regime: "Segura enquanto o preço está acima de sua tendência de longo prazo, \
                         vende para caixa no momento em que cai abaixo, recompra na retomada — \
-                        cortando o pior drawdown típico de ~67% para ~39%.",
+                        com menor drawdown em 74 de 90 janelas históricas, mas não em todos os ativos.",
             out_of_regime: "Num mercado lateral que fica cruzando a linha de tendência ele \
                             sofre whipsaw: vende após a queda e recompra após a recuperação (a \
                             trava atrasa), então você repetidamente trava o custo da \
                             ida-e-volta.",
             metrics: &[
-                ("Testado em", "35 moedas · 6 janelas walk-forward · líquido de taxas"),
-                ("Drawdown máximo", "~67% → ~39% (mediana)"),
-                ("Reduziu drawdown em", "~95% das moedas"),
-                ("Retorno mantido (bull)", "~46% do buy & hold"),
-                ("Compensação", "maior proteção, abre mão de mais upside"),
+                ("Repetição", "18 ativos · 5 janelas · 15bps por ordem"),
+                ("Menor drawdown", "14/18 ativos; 74/90 janelas"),
+                ("vs. comprar e segurar", "BTC −28,6% vs +49,0% de retorno; menor drawdown"),
+                ("Limite", "premissa de tamanho spot; sem amostra futura nova"),
             ],
         },
         "drawdown_shield_fast" => Copy {
@@ -375,8 +372,7 @@ fn pt_br(id: &str) -> Option<Copy> {
             metrics: &[
                 ("Testado em", "35 alts · walk-forward de várias janelas"),
                 ("Confirmado", "vantagem defensiva, de 3 formas independentes"),
-                ("Em caixa durante", "tendências de baixa + turbulência volátil"),
-                ("Objetivo", "preservar capital ao longo de um ciclo completo"),
+                ("vs. comprar e segurar", "menos exposição às quedas; não supera numa alta forte"),
             ],
         },
         "balanced_growth" => Copy {
@@ -537,8 +533,7 @@ fn es(id: &str) -> Option<Copy> {
             metrics: &[
                 ("Probado en", "35 alts · walk-forward de 5 ventanas · costos ≥25bps"),
                 ("Rentable", "28 / 35 alts en ≥4 de 5 ventanas no vistas"),
-                ("Mejor en", "mercados laterales y a la baja"),
-                ("Contrapartida", "se queda atrás en un bull fuerte"),
+                ("vs. comprar y mantener", "defensiva en caídas; queda atrás en una subida fuerte"),
             ],
         },
         "vol_gated_mean_reversion_wide" => Copy {
@@ -644,8 +639,7 @@ fn es(id: &str) -> Option<Copy> {
             metrics: &[
                 ("Probado en", "35 alts · walk-forward de varias ventanas"),
                 ("Confirmado", "ventaja defensiva, de 3 formas independientes"),
-                ("En efectivo durante", "tendencias bajistas + turbulencia volátil"),
-                ("Objetivo", "preservar capital a lo largo de un ciclo completo"),
+                ("vs. comprar y mantener", "menos exposición a caídas; no supera una subida fuerte"),
             ],
         },
         "drawdown_shield" => Copy {
@@ -657,15 +651,14 @@ fn es(id: &str) -> Option<Copy> {
                       tendencia VENDE A EFECTIVO — recomprando solo cuando el precio recupera \
                       la tendencia. No hace nada más; solo sigue la tendencia y se aparta en \
                       las caídas. Qué intenta hacer: quitar las caídas más profundas de \
-                      simplemente mantener cripto. En las pruebas redujo el peor drawdown \
-                      típico de ~67% a ~39% y disminuyó la caída en 94% de 35 monedas, neto \
-                      de comisiones.",
+                      simplemente mantener cripto. En la repetición más reciente redujo el \
+                      drawdown total en 14 de 18 activos, neto de comisiones.",
             caveat: "Es una herramienta de drawdown, no un motor de retorno: NO mejora el \
                      retorno ajustado al riesgo (Sharpe) en promedio — los días en efectivo y \
                      los whipsaws alrededor de la tendencia cuestan — y se queda atrás en un \
                      bull limpio. Úsalo para reducir la caída en crashes, no para superar los \
                      retornos de mantener.",
-            validation: "Validado en walk-forward (35 activos): corta el drawdown máximo en ~95% de las monedas, mediana de ~40-58% del drawdown del buy&hold. El gate de tendencia bidireccional en vivo + el backtest offline ejecutan la misma regla de hold puro (verificado de extremo a extremo).",
+            validation: "Control de riesgo respaldado por pruebas históricas: menor drawdown en 14/18 activos y 74/90 ventanas, con 15bps por orden. La afirmación anterior de ~95% no se reprodujo. Timing por IA y rendimiento real no validados.",
             best_when: "Quieres MANTENER un activo a largo plazo pero no soportas los crashes del \
                         50–80%. Mejor de cara a, o a través de, condiciones inciertas/bajistas \
                         donde recortar las caídas más profundas importa más que exprimir el último \
@@ -677,17 +670,16 @@ fn es(id: &str) -> Option<Copy> {
                          nunca se rompe de verdad.",
             in_regime: "Mantiene mientras el precio está por encima de su tendencia de largo \
                         plazo, vende a efectivo en el momento en que cae por debajo, recompra al \
-                        recuperar — cortando el peor drawdown típico de ~67% a ~39%.",
+                        recuperar — con menor drawdown en 74 de 90 ventanas históricas, pero no en todos los activos.",
             out_of_regime: "En un mercado lateral que cruza la línea de tendencia una y otra vez \
                             hace whipsaw: vende después de la caída y recompra después de la \
                             recuperación (el gate va con retraso), así que repetidamente asumes el \
                             costo de la ida y vuelta.",
             metrics: &[
-                ("Probado en", "35 monedas · 6 ventanas walk-forward · neto de comisiones"),
-                ("Drawdown máximo", "~67% → ~39% (mediana)"),
-                ("Redujo drawdown en", "~95% de las monedas"),
-                ("Retorno mantenido (bull)", "~46% del buy & hold"),
-                ("Contrapartida", "mayor protección, renuncia a más upside"),
+                ("Repetición", "18 activos · 5 ventanas · 15bps por orden"),
+                ("Menor drawdown", "14/18 activos; 74/90 ventanas"),
+                ("vs. comprar y mantener", "BTC −28,6% vs +49,0% de retorno; menor drawdown"),
+                ("Límite", "supuesto de tamaño spot; sin muestra futura nueva"),
             ],
         },
         "drawdown_shield_fast" => Copy {
@@ -887,10 +879,10 @@ fn es(id: &str) -> Option<Copy> {
 
 // ── Library-level framing notes (translated bodies; en source = backend) ──────
 
-const NOTE_SITUATIONAL_PT: &str = "Estes presets são FERRAMENTAS situacionais, não máquinas de dinheiro sempre-ligadas. Cada um só se paga no regime de mercado específico para o qual foi construído — e no regime errado ele sangra taxas, fica para trás de um simples buy-and-hold ou fica inutilmente em caixa. Nenhum deles funciona o tempo todo, e nenhum supera de forma confiável apenas segurar através de um bull limpo. Decidir QUANDO ligar cada um é seu trabalho, não do bot: ele precisa da sua leitura de em que regime o mercado realmente está. A forma mais rápida de perder dinheiro com uma boa estratégia é deixá-la rodando através do regime para o qual ela nunca foi feita.";
+const NOTE_SITUATIONAL_PT: &str = "O Drawdown Shield é uma ferramenta de risco situacional: pode reduzir perdas nas quedas e ficar bem atrás em uma alta. O assistente de IA pode explicar quando faz sentido, mas nenhuma política de troca automática passou por validação walk-forward. Defina seu objetivo de risco e teste em modo simulado antes de operar ao vivo.";
 
-const NOTE_REGIME_PT: &str = "Sobre o filtro automático de regime: ele é um classificador ATRASADO, não uma bola de cristal. Ele só confirma um regime depois que esse regime já está em curso há várias barras — e ele deliberadamente segura (histerese) para evitar ficar oscilando — então muito frequentemente ele muda TARDE DEMAIS: entrando depois que um movimento já se desenrolou em grande parte, e se afastando só depois que uma reversão já te custou. Trate-o como uma proteção grosseira que te mantém fora das piores condições em média, NÃO como um sinal de timing. Seu próprio julgamento sobre o regime atual muitas vezes vai superá-lo, então use estes presets de forma deliberada em vez de confiar que o filtro vai acertar o timing da troca por você.";
+const NOTE_REGIME_PT: &str = "O classificador de regime pode atrasar e mudar tarde demais. Resultados de uma estratégia dentro de um regime não provam que a IA consiga reconhecê-lo a tempo após custos de troca. A seleção automática ainda é uma hipótese de pesquisa.";
 
-const NOTE_SITUATIONAL_ES: &str = "Estos presets son HERRAMIENTAS situacionales, no máquinas de dinero siempre encendidas. Cada uno se gana su lugar solo en el régimen de mercado específico para el que fue construido — y en el régimen equivocado sangra comisiones, se queda atrás de un simple buy-and-hold, o se queda inútilmente en efectivo. Ninguno funciona todo el tiempo, y ninguno supera de forma confiable el simple mantener a través de un bull limpio. Decidir CUÁNDO encender cada uno es tu tarea, no la del bot: necesita tu lectura de en qué régimen está realmente el mercado. La forma más rápida de perder dinero con una buena estrategia es dejarla corriendo a través del régimen para el que nunca fue pensada.";
+const NOTE_SITUATIONAL_ES: &str = "Drawdown Shield es una herramienta de riesgo situacional: puede reducir pérdidas en caídas y quedar muy atrás en una subida. El asistente de IA puede explicar cuándo encaja, pero ninguna política de cambio automático superó la validación walk-forward. Define tu objetivo de riesgo y pruébalo en simulación antes de operar en vivo.";
 
-const NOTE_REGIME_ES: &str = "Sobre el filtro de régimen automático: es un clasificador que va CON RETRASO, no una bola de cristal. Solo confirma un régimen después de que ese régimen ya lleva varias barras en marcha — y deliberadamente mantiene (histéresis) para evitar oscilar de un lado a otro — así que muy a menudo cambia DEMASIADO TARDE: entrando después de que un movimiento ya se agotó en gran parte, y apartándose solo después de que una reversión ya te costó. Trátalo como una barrera de protección tosca que te mantiene fuera de las peores condiciones en promedio, NO como una señal de timing. Tu propio criterio sobre el régimen actual a menudo le ganará, así que usa estos presets de forma deliberada en lugar de confiar en que el filtro acierte el timing del cambio por ti.";
+const NOTE_REGIME_ES: &str = "El clasificador de régimen puede retrasarse y cambiar demasiado tarde. Los resultados de una estrategia dentro de un régimen no prueban que la IA pueda detectarlo a tiempo tras los costos de cambio. La selección automática sigue siendo una hipótesis de investigación.";
