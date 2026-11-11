@@ -1464,6 +1464,13 @@ pub struct Competitor {
     /// What we do that they do not.
     pub difference: &'static str,
     pub rows: &'static [Row],
+    /// When this page's claims about the competitor were last checked, shown
+    /// on the page. Each entry carries its own date: one vendor changing (3Commas
+    /// shut v1 down in September 2026) must not make the other pages look stale,
+    /// or this one look fresher than it is.
+    pub reviewed: &'static str,
+    /// The page the claims were checked against, linked from the note.
+    pub source: &'static str,
 }
 
 pub struct Row {
@@ -1478,7 +1485,9 @@ const OUR_WALKFORWARD: &str = "Rolling multi-fold walk-forward on data the optim
 const OUR_VERDICT: &str = "Yes — reports an explicit APPROVED / REJECTED / NEEDS MORE DATA verdict";
 const OUR_MC: &str = "Yes, free tier included";
 const OUR_DSR: &str = "Yes — Deflated Sharpe corrects for how many configurations were searched";
-const OUR_VENUES: &str = "12 exchange adapters covering spot and USDT-M perpetuals";
+// No count: the owner has not confirmed the number of exchanges (AEO audit
+// AG-012, AG-023). Put a number back only once it is derived from the adapters.
+const OUR_VENUES: &str = "Spot and USDT-M perpetual connections through your own trade-only API keys";
 const OUR_CUSTODY: &str = "Funds stay on your exchange; encrypted trade-only API keys";
 // PRICING-DISABLED: list prices are hidden while the team decides pricing; was "Free tier, then $14.70/mo".
 const OUR_ENTRY: &str = "Free account with a permanent daily quota; paid plans not yet published";
@@ -1503,26 +1512,28 @@ const COMPETITORS: &[Competitor] = &[
             Row { axis: "Custody", ours: OUR_CUSTODY, theirs: "API keys; funds stay on your exchange" },
             Row { axis: "Entry price", ours: OUR_ENTRY, theirs: "Tiered subscription; top tier around $107.50/mo at time of review" },
         ],
+        reviewed: COMPARISON_REVIEWED,
+        source: "https://www.cryptohopper.com/",
     },
     Competitor {
         slug: "3commas",
         name: "3Commas",
         url: "https://3commas.io/",
-        model: "Cloud SaaS, subscription tiers",
-        strength: "3Commas has the most refined manual-plus-automated hybrid in the category. SmartTrade — placing an order with a stop-loss and multiple take-profit targets attached, across exchanges, from one terminal — is genuinely good, and its DCA bot presets are the reference implementation everyone else copies.",
-        pick_them_if: "you mostly trade manually and want a better terminal with automation attached, rather than a research platform that happens to execute.",
-        difference: "3Commas is built around the trade. We are built around the question of whether the strategy behind the trade survives contact with data it has not seen. If you already know what you want to run, their terminal is more comfortable. If you want to find out whether it works first, that is the part we built.",
+        model: "Cloud SaaS. Version 1 was shut down on 11 September 2026; its successor, v2, was built with WunderTrading",
+        strength: "3Commas was one of the best-known bot platforms, and its successor keeps that lineage: 3Commas says v2 \"keeps the tools you know\" and adds Hyperliquid integration and multi-API trading. If you ran bots on 3Commas before the switch-off, v2 is the closest continuation of what you had. 3Commas has also launched QuantPilot, which it describes as an AI product to \"generate, edit, and run trading strategies using AI, research markets, and build automations\".",
+        pick_them_if: "you ran bots on 3Commas v1 and want the nearest continuation of those tools. Note that v1 strategies did not move across automatically and have to be rebuilt in v2.",
+        difference: "If you are rebuilding your bots anyway, it is a natural point to test them first. Every strategy on Agon Trade goes through backtest, Monte Carlo, walk-forward and paper trading, and must pass walk-forward validation before it can trade real money. A strategy that worked on 3Commas v1 is not evidence that it will work now; that is the question we built the platform to answer.",
         rows: &[
-            Row { axis: "Rolling walk-forward validation", ours: OUR_WALKFORWARD, theirs: "Backtesting; rolling out-of-sample validation not documented" },
-            Row { axis: "Explicit rejection verdict", ours: OUR_VERDICT, theirs: "Not documented" },
-            Row { axis: "Monte Carlo simulation", ours: OUR_MC, theirs: "Not documented" },
-            Row { axis: "Manual trading terminal", ours: "Automation-first; no comparable manual terminal", theirs: "SmartTrade — the strongest in the category" },
-            Row { axis: "DCA / grid presets", ours: "Grid ships; our testing rates it weak, not a validated edge", theirs: "Extensive, well-documented presets" },
-            Row { axis: "Futures / perpetuals", ours: "Included, paper-first by default", theirs: "Requires a paid plan — around $50/mo at time of review" },
-            Row { axis: "Exchange connections", ours: OUR_VENUES, theirs: "Broad exchange list" },
-            Row { axis: "Custody", ours: OUR_CUSTODY, theirs: "API keys; funds stay on your exchange" },
-            Row { axis: "Entry price", ours: OUR_ENTRY, theirs: "Free tier without live futures; paid tiers above it" },
+            Row { axis: "Status", ours: "Live", theirs: "v1 deactivated on 11 September 2026; v2 built in partnership with WunderTrading" },
+            Row { axis: "Moving existing bots", ours: "Recreate the strategy, validate it, then paper-trade it", theirs: "v1 strategies did not transfer to v2 automatically; they are rebuilt by hand" },
+            Row { axis: "Rolling walk-forward validation", ours: OUR_WALKFORWARD, theirs: "Not mentioned in 3Commas' v2 article" },
+            Row { axis: "Monte Carlo simulation", ours: OUR_MC, theirs: "Not mentioned in 3Commas' v2 article" },
+            Row { axis: "Explicit rejection verdict", ours: OUR_VERDICT, theirs: "Not mentioned in 3Commas' v2 article" },
+            Row { axis: "Exchange connections", ours: OUR_VENUES, theirs: "v2 adds Hyperliquid integration and multi-API trading" },
+            Row { axis: "Custody", ours: OUR_CUSTODY, theirs: "Funds stay on your own connected exchange" },
         ],
+        reviewed: "November 2026",
+        source: "https://help.3commas.io/en/articles/16245835-3commas-v2-everything-you-need-to-know",
     },
     Competitor {
         slug: "bitsgap",
@@ -1542,6 +1553,8 @@ const COMPETITORS: &[Competitor] = &[
             Row { axis: "Custody", ours: OUR_CUSTODY, theirs: "API keys; funds stay on your exchange" },
             Row { axis: "Entry price", ours: OUR_ENTRY, theirs: "Tiered subscription; check current pricing" },
         ],
+        reviewed: COMPARISON_REVIEWED,
+        source: "https://bitsgap.com/",
     },
     Competitor {
         slug: "coinrule",
@@ -1561,6 +1574,8 @@ const COMPETITORS: &[Competitor] = &[
             Row { axis: "Custody", ours: OUR_CUSTODY, theirs: "API keys; funds stay on your exchange" },
             Row { axis: "Entry price", ours: OUR_ENTRY, theirs: "Free plan with limited rules; paid tiers above it" },
         ],
+        reviewed: COMPARISON_REVIEWED,
+        source: "https://coinrule.com/",
     },
     Competitor {
         slug: "pionex",
@@ -1580,13 +1595,15 @@ const COMPETITORS: &[Competitor] = &[
             Row { axis: "Monte Carlo simulation", ours: OUR_MC, theirs: "Not documented" },
             Row { axis: "Entry price", ours: OUR_ENTRY, theirs: "No separate software subscription; you pay trading fees" },
         ],
+        reviewed: COMPARISON_REVIEWED,
+        source: "https://www.pionex.com/",
     },
     Competitor {
         slug: "wundertrading",
         name: "WunderTrading",
         url: "https://wundertrading.com/",
         model: "Cloud SaaS, TradingView-driven",
-        strength: "WunderTrading is the shortest path from a TradingView Pine script to a live order. If your signal already exists as a TradingView alert, its webhook integration turns that into automated execution with very little in between, and its copy-trading marketplace is well developed.",
+        strength: "WunderTrading is the shortest path from a TradingView Pine script to a live order. If your signal already exists as a TradingView alert, its webhook integration turns that into automated execution with very little in between, and its copy-trading marketplace is well developed. Since September 2026 it also runs the platform behind 3Commas v2, which 3Commas built \"in partnership with WunderTrading\".",
         pick_them_if: "your strategy already lives in TradingView and you want execution attached to it rather than a second place to develop strategies.",
         difference: "We accept TradingView webhooks too, but we would rather you ran the signal through walk-forward validation first. A Pine script that looks good on the visible chart is precisely the case our verdict engine exists to catch — the alert firing is not evidence that the rule generalizes.",
         rows: &[
@@ -1599,6 +1616,8 @@ const COMPETITORS: &[Competitor] = &[
             Row { axis: "Custody", ours: OUR_CUSTODY, theirs: "API keys; funds stay on your exchange" },
             Row { axis: "Entry price", ours: OUR_ENTRY, theirs: "Tiered subscription; check current pricing" },
         ],
+        reviewed: COMPARISON_REVIEWED,
+        source: "https://wundertrading.com/",
     },
 ];
 
@@ -1690,8 +1709,8 @@ pub fn ComparisonSeoPage(lang: Language, competitor: String) -> Element {
         }
 
         p { class: "eq-seo-note",
-            "Comparison reviewed {COMPARISON_REVIEWED} against {name}'s public documentation and pricing pages ("
-            a { href: "{data.url}", rel: "nofollow noopener", target: "_blank", style: "color: var(--accent-brand-light);", "{data.url}" }
+            "Comparison reviewed {data.reviewed} against {name}'s public documentation ("
+            a { href: "{data.source}", rel: "nofollow noopener", target: "_blank", style: "color: var(--accent-brand-light);", "{data.source}" }
             "). \"Not documented\" means we could not find the capability described in their public material at that time — not that it is impossible on their platform. Features, pricing and exchange support change; confirm current details with each vendor. This is an independent comparison by AgonTrade, not an endorsement by or affiliation with {name}. "
             { sl(lang, "disclaimer") }
         }
@@ -1758,7 +1777,7 @@ pub fn CompareHubPage(lang: Language) -> Element {
         }
 
         p { class: "eq-seo-note",
-            "Comparisons reviewed {COMPARISON_REVIEWED} against each vendor's public documentation and pricing. Features and pricing change; confirm current details with each vendor. These are independent comparisons by AgonTrade, with no endorsement by or affiliation with the platforms named. "
+            "Each comparison shows when it was last reviewed against that vendor's public documentation. Features and pricing change; confirm current details with each vendor. These are independent comparisons by AgonTrade, with no endorsement by or affiliation with the platforms named. "
             { sl(lang, "disclaimer") }
         }
     };
