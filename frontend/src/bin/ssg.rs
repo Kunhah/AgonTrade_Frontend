@@ -2052,6 +2052,13 @@ fn html_to_markdown(html: &str) -> String {
         .join("\n\n")
 }
 
+/// The earlier spelling of the brand, so engines connect it to the same entity
+/// (AEO audit AG-004/AG-028; the owner chose "Agon", 2026-11-11). Only the
+/// spaced form: the single-word spelling is rewritten by
+/// `scripts/apply_brand.sh`, and `publish_images.sh` refuses to publish an Agon
+/// build whose home page still contains it, which is the right gate to keep.
+const BRAND_ALTERNATE_NAMES: [&str; 1] = ["Agon Trade"];
+
 fn organization_schema(lang: Language) -> String {
     let base = site_url();
     let schema = json!({
@@ -2061,6 +2068,7 @@ fn organization_schema(lang: Language) -> String {
                 "@type": "Organization",
                 "@id": absolute_url(&base, "/#organization"),
                 "name": SITE_NAME,
+                "alternateName": BRAND_ALTERNATE_NAMES,
                 "url": absolute_url(&base, "/"),
                 "logo": {
                     "@type": "ImageObject",
@@ -2408,6 +2416,7 @@ fn blog_post_schema(lang: Language, post: &agontrade_frontend::pages::blog::Blog
                 "@type": "Organization",
                 "@id": organization_id,
                 "name": SITE_NAME,
+                "alternateName": BRAND_ALTERNATE_NAMES,
                 "url": absolute_url(&base, "/"),
                 "logo": { "@type": "ImageObject", "url": absolute_url(&base, "/images/AgonTradeLogoV2(nobg).svg") }
             },
