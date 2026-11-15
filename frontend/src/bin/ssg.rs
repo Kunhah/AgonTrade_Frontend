@@ -2409,7 +2409,7 @@ fn blog_post_schema(lang: Language, post: &agontrade_frontend::pages::blog::Blog
     } else if is_iso_date(&post.date) {
         article["dateModified"] = json!(post.date);
     }
-    let schema = json!({
+    let mut schema = json!({
         "@context": "https://schema.org",
         "@graph": [
             {
@@ -2450,7 +2450,65 @@ fn blog_post_schema(lang: Language, post: &agontrade_frontend::pages::blog::Blog
             }
         ]
     });
+    // The article's own "Frequently asked questions" section, published as
+    // FAQPage so the structured data matches what the reader sees (AEO
+    // structure pass; HubSpot: FAQPage schema is the one to start with).
+    let faqs = blog_post_faqs(&post.content);
+    if !faqs.is_empty() {
+        if let Some(graph) = schema["@graph"].as_array_mut() {
+            graph.push(json!({
+                "@type": "FAQPage",
+                "@id": format!("{url}#faq"),
+                "mainEntity": faqs
+                    .into_iter()
+                    .map(|(question, answer)| faq_entry(question, answer))
+                    .collect::<Vec<_>>(),
+            }));
+        }
+    }
     serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
+/// `<h3>question</h3><p>answer</p>` pairs under the post's "Frequently asked
+/// questions" `<h2>`, up to the next `<h2>` or the end of the post.
+fn blog_post_faqs(content: &str) -> Vec<(String, String)> {
+    fn text(html: &str) -> String {
+        let mut out = String::new();
+        let mut in_tag = false;
+        for c in html.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ if !in_tag => out.push(c),
+                _ => {}
+            }
+        }
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+    let Some(start) = content.find(">Frequently asked questions</h2>") else {
+        return Vec::new();
+    };
+    let section = &content[start..];
+    let end = section[1..].find("<h2").map(|i| i + 1).unwrap_or(section.len());
+    let mut rest = &section[..end];
+    let mut faqs = Vec::new();
+    while let Some(q_start) = rest.find("<h3>") {
+        let after_q = &rest[q_start + 4..];
+        let Some(q_end) = after_q.find("</h3>") else { break };
+        let question = text(&after_q[..q_end]);
+        let after = after_q[q_end + 5..].trim_start();
+        if !after.starts_with("<p") {
+            rest = after;
+            continue;
+        }
+        let Some(p_end) = after.find("</p>") else { break };
+        let answer = text(&after[..p_end]);
+        if !question.is_empty() && !answer.is_empty() {
+            faqs.push((question, answer));
+        }
+        rest = &after[p_end + 4..];
+    }
+    faqs
 }
 
 /// `2026-08-07` to `Thu, 07 Aug 2026 00:00:00 GMT`.
@@ -2524,6 +2582,18 @@ fn escape_attr(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn blog_post_faqs_reads_the_faq_section_only() {
+        let html = "<p>Intro.</p><h2>Key takeaways</h2><ul><li>A</li></ul>\
+<h2>Frequently asked questions</h2>\n<h3>What is X?</h3>\n<p>X is <strong>Y</strong>. It matters.</p>\
+<h3>No answer</h3><ul><li>skip</li></ul><h3>Why?</h3><p>Because.</p><p><em>Research, not investment advice.</em></p>";
+        let faqs = super::blog_post_faqs(html);
+        assert_eq!(faqs.len(), 2);
+        assert_eq!(faqs[0], ("What is X?".to_string(), "X is Y. It matters.".to_string()));
+        assert_eq!(faqs[1].0, "Why?");
+        assert!(super::blog_post_faqs("<p>No FAQ here.</p>").is_empty());
+    }
+
     use super::rfc822_date;
 
     #[test]
