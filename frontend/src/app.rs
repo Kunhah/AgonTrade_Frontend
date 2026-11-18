@@ -1645,7 +1645,7 @@ fn AppShell() -> Element {
                                 li { class: "nav-item",
                                     a {
                                         class: "nav-link",
-                                        href: format!("/{}/#features", lang_path),
+                                        href: format!("/{}/#ai", lang_path),
                                         onclick: move |evt| {
                                             // On the home page this is an in-place scroll. On every
                                             // other route, keep the real href intact so the browser
@@ -1654,10 +1654,10 @@ fn AppShell() -> Element {
                                             // making this button appear to do nothing outside home.
                                             if on_home {
                                                 evt.prevent_default();
-                                                scroll_to_anchor("features");
+                                                scroll_to_anchor("ai");
                                             }
                                         },
-                                        { t(language, "home.nav.features") }
+                                        { t(language, "home.nav.ai") }
                                     }
                                 }
                                 // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the

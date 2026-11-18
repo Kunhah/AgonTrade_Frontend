@@ -57,6 +57,10 @@ pub(crate) struct RiskLimitsResp {
     max_daily_loss: Option<Value>,
     #[serde(default)]
     max_notional_per_order: Option<Value>,
+    #[serde(default)]
+    max_slippage_bps: Option<Value>,
+    #[serde(default)]
+    kill_switch: Option<bool>,
     // Circuit breakers
     #[serde(default)]
     daily_dd_reduce_pct: Option<Value>,
@@ -111,6 +115,8 @@ pub(crate) struct RiskForm {
     pub(crate) gap_risk_multiplier: String,
     pub(crate) max_daily_loss: String,
     pub(crate) max_notional_per_order: String,
+    pub(crate) max_slippage_bps: String,
+    pub(crate) kill_switch: bool,
     // Breakers
     pub(crate) daily_dd_reduce_pct: String,
     pub(crate) daily_dd_halt_pct: String,
@@ -187,6 +193,8 @@ pub(crate) fn form_from_resp(r: &RiskLimitsResp) -> RiskForm {
         gap_risk_multiplier: dec_to_str(&r.gap_risk_multiplier),
         max_daily_loss: dec_to_str(&r.max_daily_loss),
         max_notional_per_order: dec_to_str(&r.max_notional_per_order),
+        max_slippage_bps: dec_to_str(&r.max_slippage_bps),
+        kill_switch: r.kill_switch.unwrap_or(false),
         daily_dd_reduce_pct: frac_to_pct(&r.daily_dd_reduce_pct),
         daily_dd_halt_pct: frac_to_pct(&r.daily_dd_halt_pct),
         weekly_dd_reduce_pct: frac_to_pct(&r.weekly_dd_reduce_pct),
@@ -232,6 +240,17 @@ pub(crate) fn put_dec(map: &mut Map<String, Value>, key: &str, raw: &str) -> Res
     Ok(())
 }
 
+fn put_positive_dec(map: &mut Map<String, Value>, key: &str, raw: &str) -> Result<(), String> {
+    if raw.trim().is_empty() {
+        return Ok(());
+    }
+    put_dec(map, key, raw)?;
+    if map.get(key).and_then(Value::as_f64).unwrap_or_default() <= 0.0 {
+        return Err(format!("{key} must be greater than zero"));
+    }
+    Ok(())
+}
+
 /// Same as `put_dec` but the input is a *percent* and is stored as a fraction.
 pub(crate) fn put_pct(map: &mut Map<String, Value>, key: &str, raw: &str) -> Result<(), String> {
     let t = raw.trim();
@@ -274,6 +293,7 @@ pub(crate) fn build_body(scope_type: &str, scope_id: &str, f: &RiskForm) -> Resu
     let mut map = Map::new();
     map.insert("scope_type".into(), Value::String(scope_type.to_string()));
     map.insert("scope_id".into(), Value::String(scope_id.to_string()));
+    map.insert("kill_switch".into(), Value::Bool(f.kill_switch));
 
     // Portfolio
     put_pct(&mut map, "max_total_exposure_pct", &f.max_total_exposure_pct)?;
@@ -291,6 +311,7 @@ pub(crate) fn build_body(scope_type: &str, scope_id: &str, f: &RiskForm) -> Resu
     put_dec(&mut map, "gap_risk_multiplier", &f.gap_risk_multiplier)?;
     put_dec(&mut map, "max_daily_loss", &f.max_daily_loss)?;
     put_dec(&mut map, "max_notional_per_order", &f.max_notional_per_order)?;
+    put_positive_dec(&mut map, "max_slippage_bps", &f.max_slippage_bps)?;
     // Breakers
     put_pct(&mut map, "daily_dd_reduce_pct", &f.daily_dd_reduce_pct)?;
     put_pct(&mut map, "daily_dd_halt_pct", &f.daily_dd_halt_pct)?;
@@ -306,6 +327,28 @@ pub(crate) fn build_body(scope_type: &str, scope_id: &str, f: &RiskForm) -> Resu
     put_pct(&mut map, "max_daily_drawdown_pct", &f.max_daily_drawdown_pct)?;
 
     Ok(Value::Object(map))
+}
+
+/// The risk API replaces its whole limits row on POST. Retain settings outside
+/// this form while still letting an empty visible input clear its own limit.
+fn merge_with_existing(mut existing: Value, update: Value) -> Result<Value, String> {
+    let old = existing.as_object_mut().ok_or("Risk limits response was not an object")?;
+    for key in [
+        "max_total_exposure_pct", "max_single_position_pct", "max_concurrent_positions",
+        "max_daily_trades", "max_portfolio_leverage", "max_leverage", "require_stop_loss",
+        "min_position_usd", "gap_risk_multiplier", "max_daily_loss",
+        "max_notional_per_order", "max_slippage_bps", "daily_dd_reduce_pct",
+        "daily_dd_halt_pct", "weekly_dd_reduce_pct", "weekly_dd_halt_pct",
+        "peak_dd_halt_pct", "dd_reduce_size_mult", "breaker_action",
+        "max_consecutive_losses", "max_daily_drawdown_pct", "kill_switch",
+    ] {
+        old.remove(key);
+    }
+    let fields = update.as_object().ok_or("Risk limits update was not an object")?;
+    for (key, value) in fields {
+        old.insert(key.clone(), value.clone());
+    }
+    Ok(existing)
 }
 
 /// Mutate one field of the shared risk form in place.
@@ -385,6 +428,17 @@ pub(crate) fn RiskFieldsSections(form: Signal<RiskForm>, lang: Language) -> Elem
                 { t(language, "risk_mgmt.preset.aggressive") }
             }
         }
+        label { style: "display: flex; gap: 0.5rem; align-items: center; margin: 0.7rem 0 0; color: rgba(148,163,184,0.85); font-size: 0.85rem;",
+            input {
+                r#type: "checkbox",
+                checked: f.kill_switch,
+                oninput: move |evt: FormEvent| {
+                    let checked = evt.value() == "true";
+                    set_field(form, move |form| form.kill_switch = checked);
+                },
+            }
+            span { { t(language, "risk_mgmt.field.kill_switch") } }
+        }
 
         // ---- The three that matter most ----
         div { class: "dex-form-grid", style: "margin-top: 0.85rem;",
@@ -437,6 +491,10 @@ pub(crate) fn RiskFieldsSections(form: Signal<RiskForm>, lang: Language) -> Elem
             {num_field(language, form, "risk_mgmt.field.gap_risk_multiplier", &f.gap_risk_multiplier, "3", |form, v| form.gap_risk_multiplier = v)}
             {num_field(language, form, "risk_mgmt.field.max_daily_loss", &f.max_daily_loss, "—", |form, v| form.max_daily_loss = v)}
             {num_field(language, form, "risk_mgmt.field.max_notional_per_order", &f.max_notional_per_order, "—", |form, v| form.max_notional_per_order = v)}
+            {num_field(language, form, "risk_mgmt.field.max_slippage_bps", &f.max_slippage_bps, "—", |form, v| form.max_slippage_bps = v)}
+        }
+        p { style: "color: rgba(148,163,184,0.6); font-size: 0.72rem; margin: 0.2rem 0 0.5rem;",
+            { t(language, "risk_mgmt.slippage_help") }
         }
 
         // ---- Circuit breakers ----
@@ -583,7 +641,14 @@ pub fn RiskManagementPanel(lang: Language) -> Element {
         status.set(Some(t(language, "risk_mgmt.saving").to_string()));
         spawn(async move {
             let mut load = load;
-            match rest_text("POST", "/api/risk/limits", Some(body.to_string())).await {
+            let url = format!("/api/risk/limits?scope_type={st}&scope_id={sid}");
+            let result = async {
+                let existing = rest_json::<Value>("GET", &url, None).await?;
+                let merged = merge_with_existing(existing, body)?;
+                rest_text("POST", "/api/risk/limits", Some(merged.to_string())).await
+            }
+            .await;
+            match result {
                 Ok(_) => {
                     status.set(Some(t(language, "risk_mgmt.saved").to_string()));
                     load(sel);
@@ -736,6 +801,7 @@ mod tests {
             require_stop_loss: true,
             min_position_usd: "100".into(),
             gap_risk_multiplier: "3".into(),
+            max_slippage_bps: "25".into(),
             daily_dd_reduce_pct: "2".into(),
             daily_dd_halt_pct: "3".into(),
             dd_reduce_size_mult: "0.5".into(),
@@ -763,6 +829,8 @@ mod tests {
         assert_eq!(body["dd_reduce_size_mult"], 0.5);
         assert_eq!(body["gap_risk_multiplier"], 3.0);
         assert_eq!(body["min_position_usd"], 100.0);
+        assert_eq!(body["max_slippage_bps"], 25.0);
+        assert_eq!(body["kill_switch"], false);
         assert_eq!(body["max_concurrent_positions"], 5);
         assert_eq!(body["max_daily_trades"], 20);
         assert_eq!(body["require_stop_loss"], true);
@@ -775,8 +843,10 @@ mod tests {
         assert!(body.get("max_total_exposure_pct").is_none());
         assert!(body.get("max_leverage").is_none());
         assert!(body.get("breaker_action").is_none());
+        assert!(body.get("max_slippage_bps").is_none());
         // Checkbox is always present.
         assert_eq!(body["require_stop_loss"], false);
+        assert_eq!(body["kill_switch"], false);
     }
 
     #[test]
@@ -788,6 +858,10 @@ mod tests {
         let mut f = RiskForm::default();
         f.max_concurrent_positions = "abc".into();
         assert!(build_body("user", "u", &f).unwrap_err().contains("integer"));
+
+        let mut f = RiskForm::default();
+        f.max_slippage_bps = "0".into();
+        assert!(build_body("bot", "b", &f).unwrap_err().contains("greater than zero"));
     }
 
     #[test]
@@ -796,5 +870,34 @@ mod tests {
         assert_eq!(frac_to_pct(&Some(Value::from(0.8))), "80");
         assert_eq!(frac_to_pct(&Some(Value::String("0.075".into()))), "7.5");
         assert_eq!(frac_to_pct(&None), "");
+    }
+
+    #[test]
+    fn loading_and_saving_preserves_an_active_kill_switch() {
+        let existing = RiskLimitsResp {
+            kill_switch: Some(true),
+            max_slippage_bps: Some(Value::from(25)),
+            ..Default::default()
+        };
+        let form = form_from_resp(&existing);
+        assert!(form.kill_switch);
+        assert_eq!(form.max_slippage_bps, "25");
+        let body = build_body("bot", "bot-1", &form).unwrap();
+        assert_eq!(body["kill_switch"], true);
+        assert_eq!(body["max_slippage_bps"], 25.0);
+    }
+
+    #[test]
+    fn panel_save_preserves_limits_it_does_not_edit() {
+        let existing = json!({
+            "max_aggregate_notional": "5000",
+            "hard_halted": true,
+            "max_slippage_bps": "25",
+        });
+        let body = build_body("bot", "bot-1", &RiskForm::default()).unwrap();
+        let merged = merge_with_existing(existing, body).unwrap();
+        assert_eq!(merged["max_aggregate_notional"], "5000");
+        assert_eq!(merged["hard_halted"], true);
+        assert!(merged.get("max_slippage_bps").is_none());
     }
 }

@@ -5948,6 +5948,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                 } else if operation_key == "risk_mgmt" {
                     crate::components::risk_management_panel::RiskManagementPanel { lang: language }
+                    crate::components::agon_risk_desk_panel::AgonRiskDeskPanel { lang: language }
                 } else if operation_key == "risk" && is_enterprise_user {
                     div { class: "dex-indicator-panel",
                         div { class: "dex-section-title", { t(language, "dashboard.risk_controls") } }

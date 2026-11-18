@@ -2,60 +2,35 @@
 use dioxus::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
-use crate::grpc;
-#[cfg(target_arch = "wasm32")]
 use js_sys::Math;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::{spawn_local, JsFuture};
+use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::navigation::{
     decoded_query_param, encode_query_value, navigate_to_checkout_url, navigate_to_internal_path,
 };
-#[cfg(target_arch = "wasm32")]
-use serde_json::Value;
 use serde::Deserialize;
 
 use crate::{
     components::billing_cycle_selector::{BillingCycle, BillingCycleSelector},
-    components::landing_visuals::{RiskCurve, SecurityCrest, Stage, StageViz},
-    components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph},
-    components::research_console::ResearchConsole,
     components::icon::Icon,
-    components::validation_engine::ValidationEngine,
+    components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph},
     i18n::{t, Language},
     seo::{apply_seo, home_seo},
 };
 
-const SUPPORTED_LIVE_DEMO_SYMBOLS: &[&str] = &[
-    "BTCUSDT",
-    "ETHUSDT",
-    "SOLUSDT",
-    "ADAUSDT",
-    "DOGEUSDT",
-    "XRPUSDT",
-];
-/// Pool the landing chart draws its pair from, at random, on every load and
-/// every rotation. All liquid Binance spot pairs, so a one-second chart of any
-/// of them has real movement in it rather than a row of flat dashes.
-const HOME_DEFAULT_BOT_SYMBOLS: &[&str] = &[
-    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "ADAUSDT", "XRPUSDT",
-    "DOGEUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT", "DOTUSDT", "TRXUSDT",
-];
-const HOME_MARKET_PULSE_COUNT: usize = 18;
-
-/// The "idea to execution" cards: `(visual, name, meta, body, three bullets)`.
+/// The five pipeline gates: `(name, meta, body, three checks)`.
 ///
 /// Ordered, and the order is the argument — this is the same sequence the
 /// lifecycle gate in the backend enforces, so the section is a description of
 /// the product rather than a marketing narrative laid over it.
 #[allow(clippy::type_complexity)]
-const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
+const PIPELINE_STAGES: [(&str, &str, &str, [&str; 3]); 5] = [
     (
-        Stage::Backtest,
         "home.pipeline.backtest.name",
         "home.pipeline.backtest.meta",
         "home.pipeline.backtest.body",
@@ -66,7 +41,6 @@ const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
         ],
     ),
     (
-        Stage::MonteCarlo,
         "home.pipeline.montecarlo.name",
         "home.pipeline.montecarlo.meta",
         "home.pipeline.montecarlo.body",
@@ -77,7 +51,6 @@ const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
         ],
     ),
     (
-        Stage::WalkForward,
         "home.pipeline.walkforward.name",
         "home.pipeline.walkforward.meta",
         "home.pipeline.walkforward.body",
@@ -88,7 +61,6 @@ const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
         ],
     ),
     (
-        Stage::Paper,
         "home.pipeline.paper.name",
         "home.pipeline.paper.meta",
         "home.pipeline.paper.body",
@@ -99,7 +71,6 @@ const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
         ],
     ),
     (
-        Stage::Live,
         "home.pipeline.live.name",
         "home.pipeline.live.meta",
         "home.pipeline.live.body",
@@ -111,24 +82,11 @@ const PIPELINE_STAGES: [(Stage, &str, &str, &str, [&str; 3]); 5] = [
     ),
 ];
 
-/// Left-hand column of the architecture map — the research tooling that feeds
-/// the engine: `(icon, label key, detail key)`.
-/// Right-hand column — what the engine actually drives.
-/// Exchange monograms in the key-custody panel. Deliberately letterforms
-/// rather than brand marks: we are not licensed to reproduce exchange logos,
-/// and a wall of third-party logos reads as endorsement we do not have.
-/// One per backend `*_connect` module: the exchanges a user can actually
-/// connect trade-only keys for.
-const SAFETY_VENUES: [(&str, &str); 9] = [
-    ("B", "Binance"),
-    ("BY", "Bybit"),
-    ("O", "OKX"),
-    ("BG", "Bitget"),
-    ("KC", "KuCoin"),
-    ("M", "MEXC"),
-    ("C", "Coinbase"),
-    ("K", "Kraken"),
-    ("BF", "BloFin"),
+/// The exchanges a user can connect trade-only keys for: one per backend
+/// `*_connect` module. Plain names, not logos: we are not licensed to
+/// reproduce exchange marks, and a logo wall reads as endorsement.
+const SAFETY_VENUES: [&str; 9] = [
+    "Binance", "Bybit", "OKX", "Bitget", "KuCoin", "MEXC", "Coinbase", "Kraken", "BloFin",
 ];
 
 /// The custody guarantees, as i18n keys.
@@ -494,13 +452,13 @@ pub fn HomePage(lang: Language) -> Element {
         apply_seo(&seo_content);
     });
 
+    // The live paper-bot chart in the Bots section: one pair, drawn once
+    // per visit, on the public exchange feed.
     let live_symbol = use_signal(|| "btcusdt".to_string());
     let mut live_pair_display = use_signal(|| "BTC/USDT".to_string());
-    let mut change_label = use_signal(|| "Waiting for backend bot data".to_string());
-    let market_movers = use_signal(Vec::<MarketMover>::new);
+    let mut change_label = use_signal(String::new);
     let landing_bot = use_signal(|| Option::<LandingBotContext>::None);
     let mut bot_snapshot = use_signal(BotRealtimeSnapshot::default);
-    let mut chart_stats = use_signal(crate::components::live_candle_graph::CandleStats::default);
     let mut pricing_region = use_signal(|| {
         if matches!(language, Language::PtBr) {
             DisplayPricingRegion::BrazilBrl
@@ -508,9 +466,6 @@ pub fn HomePage(lang: Language) -> Element {
             DisplayPricingRegion::GlobalUsd
         }
     });
-    #[cfg(target_arch = "wasm32")]
-    let market_movers_loaded = use_signal(|| false);
-
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
@@ -552,77 +507,21 @@ pub fn HomePage(lang: Language) -> Element {
                 });
             }
         });
-
-        use_effect({
-            to_owned![market_movers, market_movers_loaded, live_symbol, live_pair_display, change_label, landing_bot];
-            move || {
-                if *market_movers_loaded.read() {
-                    return;
-                }
-                market_movers_loaded.set(true);
-                spawn_local(async move {
-                    if let Some(movers) = fetch_market_movers().await {
-                        let active_symbol = live_pair_display.read().clone();
-                        if let Some(primary) = movers.iter().find(|mover| mover.symbol.eq_ignore_ascii_case(&active_symbol)) {
-                            if let Some(bot) = landing_bot.read().clone() {
-                                change_label.set(format!("{:+.2}% 24h • {}", primary.change_pct, bot.mode_label));
-                            } else {
-                                change_label.set(format!("{:+.2}% 24h", primary.change_pct));
-                            }
-                        } else if landing_bot.read().is_none() {
-                            if let Some(primary) = movers.iter().find(|mover| {
-                                SUPPORTED_LIVE_DEMO_SYMBOLS.contains(&normalize_binance_symbol(&mover.symbol).as_str())
-                            }) {
-                                live_symbol.set(normalize_binance_symbol(&primary.symbol).to_ascii_lowercase());
-                                live_pair_display.set(primary.symbol.clone());
-                                change_label.set(format!("{:+.2}% 24h", primary.change_pct));
-                            }
-                        }
-                        market_movers.set(movers);
-                    }
-                });
-            }
-        });
     }
 
     let hero_chart_source = landing_bot.read().clone().map(|bot| {
+        let interval = if bot.binance_interval.is_empty() { "1m".to_string() } else { bot.binance_interval.clone() };
         if bot.use_binance_stream {
-            DataSource::Binance {
-                symbol: normalize_binance_symbol(&bot.symbol),
-                interval: if bot.binance_interval.is_empty() {
-                    "1m".to_string()
-                } else {
-                    bot.binance_interval.clone()
-                },
-            }
+            DataSource::Binance { symbol: normalize_binance_symbol(&bot.symbol), interval }
         } else {
             DataSource::TradingBot {
                 bot_id: bot.id.clone(),
                 ws_url: bot.ws_url.clone(),
                 symbol: Some(normalize_binance_symbol(&bot.symbol)),
-                interval: Some(if bot.binance_interval.is_empty() {
-                    "1m".to_string()
-                } else {
-                    bot.binance_interval.clone()
-                }),
+                interval: Some(interval),
             }
         }
     });
-    let bot_snapshot_value = bot_snapshot.read().clone();
-    let chart_stats_value = chart_stats.read().clone();
-    let price_detail = format_optional_price(
-        bot_snapshot_value.price.or(chart_stats_value.last_price),
-    );
-    let range_detail = match (chart_stats_value.lowest, chart_stats_value.highest) {
-        (Some(lo), Some(hi)) => format!("{} – {}", format_optional_price(Some(lo)), format_optional_price(Some(hi))),
-        _ => "—".to_string(),
-    };
-    let volume_detail = chart_stats_value
-        .last_volume
-        .map(|v| format!("{v:.2}"))
-        .unwrap_or_else(|| "—".to_string());
-    let last_trade_detail =
-        format_last_trade(bot_snapshot_value.trade_type.clone(), bot_snapshot_value.trade_quantity, bot_snapshot_value.trade_price);
 
     // Default to the "yearly, paid per month" cycle so the lower per-month price leads.
     // The pay-once "yearly upfront" option is hidden on the landing page (shown only when a
@@ -1103,61 +1002,6 @@ pub fn HomePage(lang: Language) -> Element {
         }
     }
 
-    let platform_selling_points = vec![
-        // Validation leads the grid on purpose: it is the one capability the
-        // competing bot platforms do not have, and it is what the hero promises.
-        ProductCapability {
-            icon: "flask",
-            title: t(language, "home.cap.validation.title"),
-            body: t(language, "home.cap.validation.body"),
-            points: vec![
-                t(language, "home.cap.validation.p1"),
-                t(language, "home.cap.validation.p2"),
-                t(language, "home.cap.validation.p3"),
-            ],
-        },
-        ProductCapability {
-            icon: "repeat",
-            title: t(language, "home.cap.exchange.title"),
-            body: t(language, "home.cap.exchange.body"),
-            points: vec![
-                t(language, "home.cap.exchange.p1"),
-                t(language, "home.cap.exchange.p2"),
-                t(language, "home.cap.exchange.p3"),
-            ],
-        },
-        ProductCapability {
-            icon: "coins",
-            title: t(language, "home.cap.pairs.title"),
-            body: t(language, "home.cap.pairs.body"),
-            points: vec![
-                t(language, "home.cap.pairs.p1"),
-                t(language, "home.cap.pairs.p2"),
-                t(language, "home.cap.pairs.p3"),
-            ],
-        },
-        ProductCapability {
-            icon: "bot",
-            title: t(language, "home.cap.strategy.title"),
-            body: t(language, "home.cap.strategy.body"),
-            points: vec![
-                t(language, "home.cap.strategy.p1"),
-                t(language, "home.cap.strategy.p2"),
-                t(language, "home.cap.strategy.p3"),
-            ],
-        },
-        ProductCapability {
-            icon: "shield-check",
-            title: t(language, "home.cap.controls.title"),
-            body: t(language, "home.cap.controls.body"),
-            points: vec![
-                t(language, "home.cap.controls.p1"),
-                t(language, "home.cap.controls.p2"),
-                t(language, "home.cap.controls.p3"),
-            ],
-        },
-    ];
-
     let current_billing = *billing_period.read();
     let current_payment = selected_payment.read().clone();
     let chosen_plan = selected_plan.read().clone();
@@ -1209,37 +1053,22 @@ pub fn HomePage(lang: Language) -> Element {
         });
     }
 
-    // Hero support data. The venue strip and the status float read the same
-    // delayed snapshot as the terminal panel below; until it lands they fall
-    // back to the exchanges the custody section already names.
-    let mut active_cap = use_signal(|| 0usize);
-    let (venue_names, venue_status): (Vec<String>, Option<String>) = match &*preview.read() {
-        crate::components::terminal::preview::PreviewState::Ready(p) if !p.venues.is_empty() => {
-            let mut v = p.venues.clone();
-            v.sort_by(|a, b| (b.perps_listed + b.spots_listed).cmp(&(a.perps_listed + a.spots_listed)));
-            let status = t(language, "home.arbp.venues")
+    // The hero float reads the same delayed snapshot as the terminal panel.
+    let venue_status: Option<String> = match &*preview.read() {
+        crate::components::terminal::preview::PreviewState::Ready(p) if !p.venues.is_empty() => Some(
+            t(language, "home.arbp.venues")
                 .replace("{n}", &p.venue_count.to_string())
-                .replace("{ok}", &p.venues_ok.to_string());
-            (v.into_iter().take(8).map(|x| prettify_broker_label(&x.venue)).collect(), Some(status))
-        }
-        _ => (SAFETY_VENUES.iter().take(8).map(|(_, n)| n.to_string()).collect(), None),
+                .replace("{ok}", &p.venues_ok.to_string()),
+        ),
+        _ => None,
     };
     let hero_title = match venue_count {
         Some(n) => t(language, "home.arbp.title").replace("{n}", &n.to_string()),
         None => t(language, "home.arbp.title_fallback").to_string(),
     };
-    let cap_count = platform_selling_points.len();
-    let current_cap = (*active_cap.read()).min(cap_count.saturating_sub(1));
-    let pair_cloud: Vec<String> = {
-        let movers = market_movers.read();
-        if movers.len() >= 6 {
-            movers.iter().take(15).map(|m| m.symbol.clone()).collect()
-        } else {
-            HOME_DEFAULT_BOT_SYMBOLS
-                .iter()
-                .map(|s| format!("{}/USDT", s.trim_end_matches("USDT")))
-                .collect()
-        }
+    let hero_sub = match venue_count {
+        Some(n) => t(language, "home.v2.hero.sub").replace("{n}", &n.to_string()),
+        None => t(language, "home.v3.hero.sub_fallback").to_string(),
     };
 
     rsx! {
@@ -1250,28 +1079,20 @@ pub fn HomePage(lang: Language) -> Element {
         div {
             class: "ag-home",
 
-            // HERO: the offer, the action, and the object.
-            //
-            // The headline is the arbitrage screen's own claim, with the live
-            // venue count. The 3D object (static/eq-hero3d.js) is the Agon coin
-            // inside a ribbon that carries packets between venues; the floats
-            // over it are facts, not slogans.
+            // HERO: the pain, the fix, one action, and the object. The float is
+            // the only live fact over the object: the feed status.
             section { class: "ag-hero", "data-eq-hero3d-host": "1",
                 div { class: "ag-hero__field", aria_hidden: "true" }
-                div { class: "ag-hero__rails", aria_hidden: "true",
-                    span { class: "ag-hero__node ag-hero__node--a" }
-                    span { class: "ag-hero__node ag-hero__node--b" }
-                }
                 div { class: "ag-wrap ag-hero__grid",
                     div { class: "ag-hero__copy",
                         h1 { class: "ag-hero__title", "{hero_title}" }
-                        p { class: "ag-hero__sub", { t(language, "home.v2.hero.sub") } }
+                        p { class: "ag-hero__sub", "{hero_sub}" }
                         div { class: "ag-hero__actions",
                             a { class: "ag-btn ag-btn--primary", href: "{terminal_href}",
                                 { t(language, "home.arbp.cta") }
                                 Icon { name: "arrow-right", size: 16 }
                             }
-                            a { class: "ag-btn ag-btn--ghost", href: "#terminal", { t(language, "home.v2.hero.cta2") } }
+                            a { class: "ag-btn ag-btn--ghost", href: "/{lang_path}/arbitrage-terminal/", { t(language, "home.v2.hero.cta2") } }
                         }
                         p { class: "ag-hero__note", { t(language, "home.cta.free_note") } }
                     }
@@ -1288,117 +1109,98 @@ pub fn HomePage(lang: Language) -> Element {
                                 }
                             }
                         }
-                        div { class: "ag-float ag-float--b",
-                            span { class: "ag-float__icon", Icon { name: "lock", size: 15 } }
-                            span { { t(language, "home.v2.float.keys") } }
-                        }
-                        div { class: "ag-float ag-float--c",
-                            span { class: "ag-float__icon", Icon { name: "percent", size: 15 } }
-                            span { { t(language, "home.v2.float.net") } }
-                        }
                     }
                 }
-                div { class: "ag-wrap ag-hero__strip",
-                    p { class: "ag-hero__strip-label", { t(language, "home.v2.strip.label") } }
-                    ul { class: "ag-hero__venues",
-                        for name in venue_names.iter() {
-                            li { "{name}" }
+            }
+
+            // THE AI AGENT (in development): it reads the web, news and posts on
+            // X and makes the call, then faces the same tests as any bot. The tag
+            // stays until it ships; nothing here describes a live result.
+            section { class: "ag-ai", id: "ai",
+                div { class: "ag-wrap",
+                    div { class: "ag-head ag-head--split ag-ai__head",
+                        div {
+                            p { class: "ag-ai__tag", span { class: "ag-led" } { t(language, "home.ai.tag") } }
+                            h2 { class: "ag-h2", { t(language, "home.ai.title") } }
+                        }
+                        p { class: "ag-lede", { t(language, "home.ai.sub") } }
+                    }
+                    ol { class: "ag-ai__steps",
+                        for (num, title, body) in [
+                            ("01", "home.ai.s1.title", "home.ai.s1.body"),
+                            ("02", "home.ai.s2.title", "home.ai.s2.body"),
+                            ("03", "home.ai.s3.title", "home.ai.s3.body"),
+                        ] {
+                            li { class: "ag-ai__step", key: "{num}",
+                                span { class: "ag-ai__num", aria_hidden: "true", "{num}" }
+                                h3 { class: "ag-h3", { t(language, title) } }
+                                p { { t(language, body) } }
+                            }
                         }
                     }
                 }
             }
 
-            // THE PRODUCT SHOT: the real Arbitrage Terminal, delayed.
-            //
-            // Served by `/api/public/terminal-preview`; nothing in this panel is
-            // illustrative. It sits in a window frame that settles flat as it
-            // scrolls into view (CSS scroll timeline, flat where unsupported).
-            section { class: "ag-shot", id: "terminal",
-                div { class: "ag-wrap",
-                    div { class: "ag-shot__frame",
-                        div { class: "ag-shot__bar",
-                            span { class: "ag-shot__name",
-                                img { src: "/images/AgonTradeLogoV3(nobg).svg", alt: "", width: "16", height: "16" }
-                                { t(language, "home.v2.shot.name") }
+            // THE BOTS TERMINAL: the pitch beside a paper bot running on live
+            // exchange prices. No P&L and no trade count: a number without the
+            // same period's buy-and-hold beside it is not shown.
+            section { class: "ag-section ag-desk", id: "bots",
+                div { class: "ag-wrap ag-desk__grid",
+                    div { class: "ag-desk__copy",
+                        h2 { class: "ag-h2", { t(language, "home.live_hero.title") } }
+                        p { class: "ag-lede", { t(language, "home.live_hero.subtitle") } }
+                        div { class: "ag-desk__actions",
+                            a { class: "ag-btn ag-btn--primary", href: "{register_href}",
+                                { t(language, "home.cta.start") }
+                                Icon { name: "arrow-right", size: 16 }
                             }
-                            span { class: "ag-shot__tabs", aria_hidden: "true",
-                                span { class: "is-on", { t(language, "home.arbp.funding") } }
-                                span { { t(language, "home.arbp.best") } }
-                            }
-                            span { class: "ag-shot__mode",
+                            a { class: "ag-btn ag-btn--ghost", href: "#pipeline", { t(language, "home.cta.learn") } }
+                        }
+                    }
+                    div { class: "ag-term",
+                        div { class: "ag-term__bar",
+                            span { class: "ag-term__name", "{live_pair_display.read()}" }
+                            span { class: "ag-term__mode",
                                 span { class: "ag-led" }
-                                { t(language, "home.v2.shot.mode") }
+                                { t(language, "home.v3.live.mode") }
                             }
                         }
-                        div { class: "ag-shot__body",
-                            crate::components::terminal::preview::ArbPreview { lang: language, state: preview, cta_href: terminal_href.clone() }
-                        }
-                    }
-                    ul { class: "ag-facts",
-                        for (icon, key) in [
-                            ("percent", "home.arbp.fact.net"),
-                            ("key", "home.arbp.fact.keys"),
-                            ("repeat", "home.arbp.fact.p2p"),
-                            ("unlock", "home.arbp.fact.free"),
-                        ] {
-                            li { class: "ag-facts__item",
-                                span { class: "ag-facts__icon", Icon { name: icon, size: 18 } }
-                                p { { t(language, key) } }
+                        div { class: "ag-term__chart hero-signal-chart",
+                            if let Some(source) = hero_chart_source.clone() {
+                                LiveCandleGraph {
+                                    source,
+                                    height: 340,
+                                    on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
+                                        if let Some(symbol) = snapshot.symbol.clone() {
+                                            live_pair_display.set(format_market_symbol(&symbol));
+                                        }
+                                        if let Some(change) = snapshot.change_24h {
+                                            change_label.set(format!("{change:+.2}% 24h"));
+                                        }
+                                        let current_snapshot = bot_snapshot.read().clone();
+                                        bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
+                                    },
+                                }
+                            } else {
+                                p { class: "ag-term__wait", { t(language, "home.v3.live.wait") } }
                             }
                         }
-                    }
-                    div { class: "ag-shot__actions",
-                        a { class: "ag-btn ag-btn--primary", href: "{terminal_href}",
-                            { t(language, "home.arbp.cta") }
-                            Icon { name: "arrow-right", size: 16 }
+                        p { class: "ag-term__foot",
+                            span { { t(language, "home.v3.live.foot") } }
+                            span { class: "ag-term__change", "{change_label.read()}" }
                         }
-                        a { class: "ag-btn ag-btn--ghost", href: "/{lang_path}/arbitrage-terminal/", { t(language, "home.arbp.cta_learn") } }
                     }
                 }
             }
 
             // THE LEDGER: what our own research found, failures included.
-            //
-            // Four figures, each drawn as its own sample (400 signals with none
-            // lit, 28 of 35 coins lit), then the full table with the conditions
-            // every figure stops holding under. Numbers come verbatim from the
-            // research record: never round or improve them.
+            // Numbers come verbatim from the research record: never round or
+            // improve them.
             section { class: "ag-section ag-proof", id: "ledger",
                 div { class: "ag-wrap",
                     div { class: "ag-head ag-head--split",
                         h2 { class: "ag-h2", { t(language, "home.ledger.title") } }
                         p { class: "ag-lede", { t(language, "home.ledger.subtitle") } }
-                    }
-                    div { class: "ag-figs",
-                        div { class: "ag-fig",
-                            div { class: "ag-fig__viz ag-fig__viz--rounds", aria_hidden: "true",
-                                for _ in 0..5 { span {} }
-                            }
-                            p { class: "ag-fig__value", { t(language, "home.v2.fig.backtests.value") } }
-                            p { class: "ag-fig__label", { t(language, "home.v2.fig.backtests.label") } }
-                        }
-                        div { class: "ag-fig",
-                            div { class: "ag-fig__viz ag-fig__viz--dots", aria_hidden: "true" }
-                            p { class: "ag-fig__value", { t(language, "home.v2.fig.signals.value") } }
-                            p { class: "ag-fig__label", { t(language, "home.v2.fig.signals.label") } }
-                        }
-                        div { class: "ag-fig",
-                            div { class: "ag-fig__viz ag-fig__viz--bars", aria_hidden: "true",
-                                span { class: "ag-fig__bar ag-fig__bar--before", style: "--w: 74%;", b { "74%" } }
-                                span { class: "ag-fig__bar ag-fig__bar--after", style: "--w: 46%;", b { "46%" } }
-                            }
-                            p { class: "ag-fig__value", { t(language, "home.v2.fig.shield.value") } }
-                            p { class: "ag-fig__label", { t(language, "home.v2.fig.shield.label") } }
-                        }
-                        div { class: "ag-fig",
-                            div { class: "ag-fig__viz ag-fig__viz--coins", aria_hidden: "true",
-                                for i in 0..35 {
-                                    span { class: if i < 28 { "is-on" } else { "" } }
-                                }
-                            }
-                            p { class: "ag-fig__value", { t(language, "home.v2.fig.revert.value") } }
-                            p { class: "ag-fig__label", { t(language, "home.v2.fig.revert.label") } }
-                        }
                     }
                     div { class: "ag-ledger",
                         table { class: "ag-ledger__t",
@@ -1428,230 +1230,22 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // WHAT'S INSIDE: what ships today, one capability at a time.
-            //
-            // Every body stays in the document (crawlers and find-in-page read
-            // it); only the open item shows. The panel on the right changes with
-            // the open item.
-            section { class: "ag-section ag-inside", id: "features",
-                div { class: "ag-wrap",
-                    div { class: "ag-head ag-head--split",
-                        h2 { class: "ag-h2", { t(language, "home.cap.section_title") } }
-                        p { class: "ag-lede", { t(language, "home.cap.section_subtitle") } }
-                    }
-                    div { class: "ag-inside__grid",
-                        ul { class: "ag-acc",
-                            for (i, capability) in platform_selling_points.into_iter().enumerate() {
-                                li { class: if current_cap == i { "ag-acc__item is-open" } else { "ag-acc__item" },
-                                    h3 { class: "ag-acc__h",
-                                        button {
-                                            r#type: "button",
-                                            class: "ag-acc__head",
-                                            id: "ag-acc-{i}",
-                                            aria_expanded: if current_cap == i { "true" } else { "false" },
-                                            "aria-controls": "ag-acc-panel-{i}",
-                                            onclick: move |_| active_cap.set(i),
-                                            span { class: "ag-acc__icon", Icon { name: capability.icon, size: 18 } }
-                                            span { class: "ag-acc__title", "{capability.title}" }
-                                            span { class: "ag-acc__toggle", Icon { name: "plus", size: 16 } }
-                                        }
-                                    }
-                                    div { class: "ag-acc__panel", id: "ag-acc-panel-{i}", role: "region", "aria-labelledby": "ag-acc-{i}",
-                                        div { class: "ag-acc__inner",
-                                            p { class: "ag-acc__body", "{capability.body}" }
-                                            ul { class: "ag-acc__points",
-                                                for point in capability.points.iter() {
-                                                    li { Icon { name: "check", size: 14 } "{point}" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        div { class: "ag-inside__stage",
-                            div { class: "ag-inside__screen",
-                                match current_cap {
-                                    0 => rsx! {
-                                        div { class: "ag-inside__engine", ValidationEngine { lang: language, compact: true } }
-                                        p { class: "ag-note ag-note--flush", Icon { name: "info", size: 14 } { t(language, "home.engine.caption") } }
-                                    },
-                                    1 => rsx! {
-                                        div { class: "ag-venuegrid",
-                                            for (monogram, name) in SAFETY_VENUES {
-                                                div { class: "ag-venuegrid__cell",
-                                                    span { class: "ag-venuegrid__mark", "{monogram}" }
-                                                    span { class: "ag-venuegrid__name", "{name}" }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    2 => rsx! {
-                                        ul { class: "ag-paircloud",
-                                            for (j, pair) in pair_cloud.iter().enumerate() {
-                                                li { class: if j % 4 == 0 { "is-hot" } else { "" }, "{pair}" }
-                                            }
-                                        }
-                                    },
-                                    3 => rsx! {
-                                        ol { class: "ag-stagegrid",
-                                            for (stage, name_key, _, _, _) in PIPELINE_STAGES.into_iter() {
-                                                li {
-                                                    div { class: "ag-stagegrid__viz", StageViz { stage } }
-                                                    span { { t(language, name_key) } }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    _ => rsx! {
-                                        div { class: "ag-controls",
-                                            for (icon, key) in RISK_CONTROLS {
-                                                div { class: "ag-controls__cell",
-                                                    span { class: "ag-controls__icon", Icon { name: icon, size: 18 } }
-                                                    span { { t(language, key) } }
-                                                }
-                                            }
-                                        }
-                                    },
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // THE LIVE DESK: a paper bot on live exchange prices.
-            //
-            // This used to open the page. It keeps the honesty fixes: no
-            // indicator "strength" cards, no P&L without buy-and-hold beside
-            // it, and the validation diagram as the fallback when no bot is
-            // streaming, so the slot is never an empty spinner.
-            section { class: "ag-section ag-desk", id: "bots",
-                div { class: "ag-wrap ag-desk__grid",
-                    div { class: "ag-desk__copy",
-                        h2 { class: "ag-h2", { t(language, "home.live_hero.title") } }
-                        p { class: "ag-lede", { t(language, "home.live_hero.subtitle") } }
-                        div { class: "ag-desk__actions",
-                            a { class: "ag-btn ag-btn--primary", href: "{register_href}", { t(language, "home.cta.start") } }
-                            a { class: "ag-btn ag-btn--ghost", href: "#pipeline", { t(language, "home.cta.learn") } }
-                        }
-                    }
-                    div { class: "ag-term",
-                        div { class: "ag-term__bar",
-                            span { class: "ag-term__name", { t(language, "home.hero.terminal") } }
-                            span { class: "ag-term__mode",
-                                span { class: "ag-led" }
-                                { t(language, "home.hero.terminal_mode") }
-                            }
-                        }
-                        div { class: "ag-term__head",
-                            div {
-                                h3 { class: "ag-term__pair", "{live_pair_display.read()}" }
-                                p { class: "ag-term__meta",
-                                    if let Some(bot) = landing_bot.read().clone() {
-                                        {format!("{} · {} · {}", bot.bot_name, bot.broker_label, bot.mode_label)}
-                                    } else {
-                                        { t(language, "home.hero.waiting_stream") }
-                                    }
-                                }
-                            }
-                            span { class: "ag-term__change",
-                                Icon { name: "wave", size: 14 }
-                                {change_label.read().clone()}
-                            }
-                        }
-                        div { class: "ag-term__stats",
-                            // Price, range and volume: what the chart shows. The
-                            // RSI "buy/sell strength" cards that stood here were an
-                            // indicator signal, the kind our research rejected.
-                            { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.feed")) }
-                            { hero_stat_card(t(language, "home.hero.stat.range"), range_detail, t(language, "home.hero.stat.window")) }
-                            { hero_stat_card(t(language, "home.hero.stat.volume"), volume_detail, t(language, "home.hero.stat.last_candle")) }
-                        }
-                        div { class: "ag-term__chart hero-signal-chart",
-                            // Mount the live chart only once the landing bot has
-                            // resolved into a real data source, so it loads once.
-                            if let Some(source) = hero_chart_source.clone() {
-                                LiveCandleGraph {
-                                    source,
-                                    height: 292,
-                                    on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
-                                        if let Some(symbol) = snapshot.symbol.clone() {
-                                            live_pair_display.set(format_market_symbol(&symbol));
-                                        }
-                                        if let Some(change) = snapshot.change_24h {
-                                            change_label.set(format!("{change:+.2}% 24h"));
-                                        } else if let Some(bot) = landing_bot.read().clone() {
-                                            change_label.set(bot.status_label.clone());
-                                        }
-                                        let current_snapshot = bot_snapshot.read().clone();
-                                        bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
-                                    },
-                                    on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
-                                        chart_stats.set(stats);
-                                    },
-                                }
-                            } else {
-                                div { class: "hero-signal-chart__engine",
-                                    ValidationEngine { lang: language, compact: true }
-                                    span { class: "hero-signal-chart__engine-note",
-                                        { t(language, "home.engine.caption") }
-                                    }
-                                }
-                            }
-                        }
-                        div { class: "ag-term__facts",
-                            if let Some(bot) = landing_bot.read().clone() {
-                                { hero_fact_block(HeroFact {
-                                    title: t(language, "home.hero.fact.bot"),
-                                    detail: bot.bot_name,
-                                }) }
-                                // Trade count only: a P&L figure without the same
-                                // period's buy-and-hold beside it is not shown.
-                                { hero_fact_block(HeroFact {
-                                    title: t(language, "home.hero.fact.trades"),
-                                    detail: bot.total_trades.to_string(),
-                                }) }
-                                { hero_fact_block(HeroFact {
-                                    title: t(language, "home.hero.fact.last_trade"),
-                                    detail: last_trade_detail,
-                                }) }
-                            } else {
-                                { hero_fact_block(HeroFact {
-                                    title: t(language, "home.hero.fact.source"),
-                                    detail: t(language, "home.hero.fact.source_detail").to_string(),
-                                }) }
-                                { hero_fact_block(HeroFact {
-                                    title: t(language, "home.hero.fact.status"),
-                                    detail: t(language, "home.hero.fact.status_detail").to_string(),
-                                }) }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // THE VALIDATION ENGINE: the funnel, the five stages in order, and
-            // the written verdict. The step numbers stay because the order is
-            // the point: nothing reaches live without passing the gates before.
+            // THE TESTING PIPELINE: the five gates in order, then the verdict
+            // in one sentence. The step numbers stay because the order is the
+            // point: nothing reaches live without passing the gates before.
             section { class: "ag-section ag-engine", id: "pipeline",
                 div { class: "ag-wrap",
-                    div { class: "ag-head ag-head--center",
+                    div { class: "ag-head ag-head--split",
                         h2 { class: "ag-h2", { t(language, "home.engine.title") } }
                         p { class: "ag-lede", { t(language, "home.engine.subtitle") } }
                     }
-                    div { class: "ag-engine__stage",
-                        ValidationEngine { lang: language }
-                        p { class: "ag-note ag-note--flush", Icon { name: "info", size: 14 } { t(language, "home.engine.caption") } }
-                    }
                     ol { class: "ag-rail",
-                        for (position, (stage, name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
+                        for (position, (name_key, meta_key, body_key, points)) in PIPELINE_STAGES.into_iter().enumerate() {
                             li { class: "ag-rail__step",
                                 div { class: "ag-rail__mark",
                                     span { class: "ag-rail__num", "{position + 1:02}" }
                                     span { class: "ag-rail__dot" }
                                 }
-                                div { class: "ag-rail__viz", StageViz { stage } }
                                 h3 { class: "ag-rail__title", { t(language, name_key) } }
                                 p { class: "ag-rail__meta", { t(language, meta_key) } }
                                 p { class: "ag-rail__body", { t(language, body_key) } }
@@ -1666,117 +1260,12 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                     }
-                    p { class: "ag-note", Icon { name: "info", size: 14 } { t(language, "home.pipeline.caption") } }
-                    div { class: "ag-verdict",
-                        div { class: "ag-verdict__copy",
-                            h3 { class: "ag-h3", { t(language, "home.engine.verdict.title") } }
-                            p { { t(language, "home.engine.verdict.body") } }
-                        }
-                        div { class: "ag-verdict__chips",
-                            span { class: "ag-chip ag-chip--approved",
-                                span { class: "ag-chip__led" }
-                                { t(language, "home.engine.verdict.approved") }
-                            }
-                            span { class: "ag-chip ag-chip--rejected",
-                                span { class: "ag-chip__led" }
-                                { t(language, "home.engine.verdict.rejected") }
-                            }
-                            span { class: "ag-chip ag-chip--insufficient",
-                                span { class: "ag-chip__led" }
-                                { t(language, "home.engine.verdict.insufficient") }
-                            }
-                        }
-                    }
+                    p { class: "ag-engine__verdict", { t(language, "home.engine.verdict.body") } }
                 }
             }
 
-            // THE RESEARCH DESK: the surface the method is carried out on, at
-            // full container width.
-            section { class: "ag-section ag-research", id: "research",
-                div { class: "ag-wrap",
-                    div { class: "ag-head ag-head--split",
-                        h2 { class: "ag-h2", { t(language, "home.research.title") } }
-                        p { class: "ag-lede", { t(language, "home.research.subtitle") } }
-                    }
-                    ul { class: "ag-checks",
-                        for point_key in [
-                            "home.research.p1",
-                            "home.research.p2",
-                            "home.research.p3",
-                            "home.research.p4",
-                            "home.research.p5",
-                            "home.research.p6",
-                        ] {
-                            li {
-                                span { class: "ag-checks__icon", Icon { name: "check", size: 14 } }
-                                { t(language, point_key) }
-                            }
-                        }
-                    }
-                    div { class: "ag-research__console",
-                        ResearchConsole { lang: language }
-                    }
-                    p { class: "ag-note", Icon { name: "info", size: 14 } { t(language, "home.research.caption") } }
-                }
-            }
-
-            // VENUES: the exchanges the screen reads now, from the same snapshot
-            // as the terminal above, with the fees every net figure subtracts.
-            section { class: "ag-section ag-venues", id: "venues",
-                div { class: "ag-wrap",
-                    div { class: "ag-head ag-head--split",
-                        h2 { class: "ag-h2", { t(language, "home.roster.title") } }
-                        p { class: "ag-lede", { t(language, "home.v2.venues.sub") } }
-                    }
-                    crate::components::terminal::preview::VenueBoard { lang: language, state: preview }
-                }
-            }
-
-            // MARKET PULSE: the same feed the bots trade on.
-            section { class: "ag-section ag-section--tight ag-pulse",
-                div { class: "ag-wrap",
-                    div { class: "ag-head ag-head--split",
-                        h2 { class: "ag-h2", { t(language, "home.marketpulse.title") } }
-                        p { class: "ag-lede", { t(language, "home.marketpulse.subtitle") } }
-                    }
-                    div { class: "ag-pulse__console",
-                        div { class: "ag-pulse__bar",
-                            p { { t(language, "home.marketpulse.caption") } }
-                            span { class: "ag-pulse__live", span { class: "ag-led" } { t(language, "home.marketpulse.live") } }
-                        }
-                        if market_movers.read().is_empty() {
-                            div { class: "ag-pulse__empty",
-                                p { class: "ag-pulse__empty-title", { t(language, "home.marketpulse.connecting") } }
-                                p { { t(language, "home.marketpulse.connecting_detail") } }
-                            }
-                        } else {
-                            div { class: "ag-pulse__grid",
-                                for mover in market_movers.read().iter().take(HOME_MARKET_PULSE_COUNT) {
-                                    {
-                                        let positive = mover.change_pct >= 0.0;
-                                        let sign = if positive { "+" } else { "" };
-                                        let change_text = format!("{sign}{:.2}%", mover.change_pct);
-                                        let cls = if positive { "ag-tick ag-tick--up" } else { "ag-tick ag-tick--down" };
-                                        let direction_icon = if positive { "chevron-up" } else { "chevron-down" };
-                                        rsx! {
-                                            div { class: cls,
-                                                p { class: "ag-tick__sym", "{mover.symbol}" }
-                                                if let Some(price) = mover.price {
-                                                    p { class: "ag-tick__price", {format!("${:.2}", price)} }
-                                                }
-                                                p { class: "ag-tick__chg", Icon { name: direction_icon, size: 12 } "{change_text}" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // CUSTODY AND RISK: who can move your money, and what cuts your
-            // exposure when you are not watching. One section, two panels.
+            // CUSTODY AND RISK: the last objection before the close. Plain
+            // lists, no icon tiles.
             section { class: "ag-section ag-safety", id: "safety",
                 div { class: "ag-wrap",
                     div { class: "ag-head ag-head--split",
@@ -1784,56 +1273,29 @@ pub fn HomePage(lang: Language) -> Element {
                         p { class: "ag-lede", { t(language, "home.safety.subtitle") } }
                     }
                     div { class: "ag-safety__grid",
-                        article { class: "ag-card ag-safety__panel",
-                            div { class: "ag-safety__top",
-                                div {
-                                    h3 { class: "ag-h3", { t(language, "home.safety.keys.title") } }
-                                    p { class: "ag-card__lede", { t(language, "home.safety.keys.body") } }
-                                }
-                                div { class: "ag-safety__crest", SecurityCrest {} }
-                            }
-                            ul { class: "ag-tiles",
+                        div { class: "ag-safety__col",
+                            h3 { class: "ag-h3", { t(language, "home.safety.keys.title") } }
+                            p { class: "ag-card__lede", { t(language, "home.safety.keys.body") } }
+                            ul { class: "ag-list",
                                 for fact_key in SAFETY_FACTS {
-                                    li {
-                                        span { class: "ag-tiles__icon", Icon { name: "shield-check", size: 16 } }
-                                        { t(language, fact_key) }
-                                    }
+                                    li { { t(language, fact_key) } }
                                 }
-                            }
-                            div { class: "ag-safety__venues",
-                                span { class: "ag-safety__venues-label", { t(language, "home.safety.keys.venues") } }
-                                div { class: "ag-safety__marks",
-                                    for (monogram, name) in SAFETY_VENUES {
-                                        span { class: "ag-safety__mark", title: "{name}", "{name}" }
-                                    }
+                                li {
+                                    { t(language, "home.safety.keys.venues") }
+                                    " "
+                                    { SAFETY_VENUES.join(", ") }
+                                    "."
                                 }
                             }
                         }
-                        article { class: "ag-card ag-safety__panel",
+                        div { class: "ag-safety__col",
                             h3 { class: "ag-h3", { t(language, "home.safety.risk.title") } }
                             p { class: "ag-card__lede", { t(language, "home.safety.risk.body") } }
-                            div { class: "ag-phases",
-                                for (modifier, key) in [
-                                    ("ag-phase--loss", "home.safety.risk.phase_uncontrolled"),
-                                    ("ag-phase--trip", "home.safety.risk.phase_breaker"),
-                                    ("ag-phase--safe", "home.safety.risk.phase_preserved"),
-                                ] {
-                                    span { class: "ag-phase {modifier}",
-                                        span { class: "ag-phase__led" }
-                                        { t(language, key) }
-                                    }
+                            ul { class: "ag-list",
+                                for (_, key) in RISK_CONTROLS {
+                                    li { { t(language, key) } }
                                 }
                             }
-                            div { class: "ag-safety__curve", RiskCurve {} }
-                            div { class: "ag-controls ag-controls--compact",
-                                for (icon, key) in RISK_CONTROLS {
-                                    div { class: "ag-controls__cell",
-                                        span { class: "ag-controls__icon", Icon { name: icon, size: 16 } }
-                                        span { { t(language, key) } }
-                                    }
-                                }
-                            }
-                            p { class: "ag-note ag-note--flush", Icon { name: "info", size: 14 } { t(language, "home.safety.risk.caption") } }
                         }
                     }
                 }
@@ -2104,7 +1566,6 @@ pub fn HomePage(lang: Language) -> Element {
                 div { class: "ag-wrap",
                     div { class: "ag-final__panel",
                         div { class: "ag-final__horizon", aria_hidden: "true" }
-                        img { class: "ag-final__mark", src: "/images/AgonTradeLogoV3(nobg).svg", alt: "", width: "44", height: "44" }
                         h2 { class: "ag-final__title", { t(language, "home.cta.title") } }
                         p { class: "ag-final__sub", { t(language, "home.cta.subtitle") } }
                         div { class: "ag-final__actions",
@@ -2117,7 +1578,6 @@ pub fn HomePage(lang: Language) -> Element {
                             // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
                             // a { class: "btn btn-outline-custom btn-lg mb-2", href: format!("/{}/pricing", lang_path), { t(language, "home.cta.view_pricing") } }
                         }
-                        p { class: "ag-final__note", { t(language, "home.cta.free_note") } }
                     }
                     div { class: "ag-contact",
                         div {
@@ -2152,7 +1612,7 @@ pub fn HomePage(lang: Language) -> Element {
                         }
                         div { class: "ag-footer__cols",
                             { footer_col(t(language, "home.footer.product"), vec![
-                                ("#features".to_string(), t(language, "home.nav.features")),
+                                (format!("/{}/tools", lang_path), t(language, "home.nav.features")),
                                 // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
                                 // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
                                 // (format!("/{}/pricing", lang_path), t(language, "home.nav.pricing")),
@@ -2187,33 +1647,9 @@ pub fn HomePage(lang: Language) -> Element {
                     }
                     div { class: "ag-footer__bottom",
                         p { { t(language, "home.footer.copyright") } }
-                        p {
-                            { t(language, "home.footer.made_with_pre") }
-                            Icon { name: "heart", size: 13 }
-                            { t(language, "home.footer.made_with_post") }
-                        }
                     }
-                    p { class: "ag-footer__word", aria_hidden: "true", { t(language, "brand.name") } }
                 }
             }
-        }
-    }
-}
-
-fn hero_fact_block(fact: HeroFact) -> Element {
-    rsx! {
-        div { class: "ag-term__fact",
-            span { class: "ag-term__fact-k", "{fact.title}" }
-            span { class: "ag-term__fact-v", "{fact.detail}" }
-        }
-    }
-}
-
-fn hero_stat_card(title: &'static str, value: String, subtitle: &'static str) -> Element {
-    rsx! {
-        div { class: "ag-term__stat", title: "{subtitle}",
-            span { class: "ag-term__stat-k", "{title}" }
-            span { class: "ag-term__stat-v", "{value}" }
         }
     }
 }
@@ -2477,531 +1913,6 @@ fn footer_col(title: &'static str, links: Vec<(String, &'static str)>) -> Elemen
     }
 }
 
-#[derive(Clone)]
-struct HeroFact {
-    title: &'static str,
-    detail: String,
-}
-
-#[derive(Clone)]
-struct ProductCapability {
-    icon: &'static str,
-    title: &'static str,
-    body: &'static str,
-    points: Vec<&'static str>,
-}
-
-#[derive(Clone)]
-struct MarketMover {
-    symbol: String,
-    change_pct: f64,
-    price: Option<f64>,
-}
-
-#[derive(Clone)]
-struct LandingBotContext {
-    id: String,
-    ws_url: String,
-    bot_name: String,
-    broker_label: String,
-    symbol: String,
-    mode_label: String,
-    total_trades: i32,
-    profit_label: String,
-    auto_started: bool,
-    status_label: String,
-    use_binance_stream: bool,
-    binance_interval: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-struct PublicCopySource {
-    #[serde(default)]
-    bot_id: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    symbol: String,
-    #[serde(default)]
-    broker: String,
-    #[serde(default)]
-    is_active: bool,
-    #[serde(default)]
-    simulation_mode: bool,
-    #[serde(default)]
-    total_trades: i32,
-    #[serde(default)]
-    profit: f64,
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn fetch_market_movers() -> Option<Vec<MarketMover>> {
-    let value: Value = match grpc_json("GET", "/api/public/prices", None).await.ok() {
-        Some(value) => value,
-        None => fetch_binance_market_movers().await?,
-    };
-    let arr = value.as_array()?;
-    if arr.is_empty() {
-        let fallback = fetch_binance_market_movers().await?;
-        if fallback.as_array().map(|items| items.is_empty()).unwrap_or(true) {
-            return None;
-        }
-        return parse_market_movers(&fallback);
-    }
-
-    parse_market_movers(&value)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn parse_market_movers(value: &Value) -> Option<Vec<MarketMover>> {
-    let arr = value.as_array()?;
-    let mut movers: Vec<MarketMover> = arr
-        .iter()
-        .filter_map(|entry| {
-            let raw_symbol = entry
-                .get("symbol")
-                .and_then(|v| v.as_str())
-                .unwrap_or("BTCUSDT");
-            let symbol = format_market_symbol(raw_symbol);
-            let change_pct = extract_change_pct(entry).unwrap_or(0.0);
-            let price = extract_price(entry);
-            Some(MarketMover {
-                symbol,
-                change_pct,
-                price,
-            })
-        })
-        .collect();
-
-    movers.sort_by(|a, b| b.change_pct.abs().total_cmp(&a.change_pct.abs()));
-    Some(movers)
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn fetch_binance_market_movers() -> Option<Value> {
-    let window = web_sys::window()?;
-    let resp_value = JsFuture::from(window.fetch_with_str(
-        "https://api.binance.com/api/v3/ticker/24hr",
-    ))
-    .await
-    .ok()?;
-    let resp: web_sys::Response = resp_value.dyn_into().ok()?;
-    if !resp.ok() {
-        return None;
-    }
-    let json = JsFuture::from(resp.json().ok()?).await.ok()?;
-    json.into_serde().ok()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn extract_change_pct(entry: &Value) -> Option<f64> {
-    // Accept multiple backend field conventions.
-    for key in [
-        "change_24h_pct",
-        "change_24h_percent",
-        "change_percent_24h",
-        "price_change_percent_24h",
-        "price_change_percentage_24h",
-        "percent_change_24h",
-        "priceChangePercent",
-        "change_24h",
-    ] {
-        if let Some(value) = entry.get(key).and_then(parse_json_number) {
-            return Some(value);
-        }
-    }
-    None
-}
-
-#[cfg(target_arch = "wasm32")]
-fn extract_price(entry: &Value) -> Option<f64> {
-    entry
-        .get("price")
-        .and_then(parse_json_number)
-        .or_else(|| entry.get("current_price").and_then(parse_json_number))
-        .or_else(|| entry.get("lastPrice").and_then(parse_json_number))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn parse_json_number(value: &Value) -> Option<f64> {
-    if let Some(v) = value.as_f64() {
-        return Some(v);
-    }
-    value.as_str()?.parse::<f64>().ok()
-}
-
-fn format_market_symbol(raw: &str) -> String {
-    let symbol = raw.to_ascii_uppercase().replace('-', "").replace('_', "").replace('/', "");
-    for quote in ["USDT", "USDC", "USD", "BTC", "ETH"] {
-        if symbol.ends_with(quote) && symbol.len() > quote.len() {
-            let base = &symbol[..symbol.len() - quote.len()];
-            return format!("{}/{}", base, quote);
-        }
-    }
-    symbol
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn ensure_landing_bot_context() -> Option<LandingBotContext> {
-    if let Some(sources) = fetch_public_copy_sources().await {
-        if let Some(source) = random_public_copy_source(&sources) {
-            return Some(build_public_copy_source_context(&source));
-        }
-    }
-
-    let snapshot = grpc::get_dashboard_snapshot().await.ok()?;
-    if let Some(bot) = snapshot
-        .bots
-        .iter()
-        .filter(|bot| bot.is_active && prefers_copy_trading_bot(&bot.name))
-        .max_by_key(|bot| landing_bot_rank(bot))
-    {
-        return Some(build_landing_bot_context(bot, false));
-    }
-
-    if let Some(bot) = snapshot
-        .bots
-        .iter()
-        .filter(|bot| !bot.is_active && prefers_copy_trading_bot(&bot.name))
-        .max_by_key(|bot| landing_bot_rank(bot))
-    {
-        let auto_started = grpc::start_bot(&bot.id).await.is_ok();
-        return Some(build_landing_bot_context(bot, auto_started));
-    }
-
-    if let Some(bot) = snapshot
-        .bots
-        .iter()
-        .filter(|bot| bot.is_active)
-        .max_by_key(|bot| landing_bot_rank(bot))
-    {
-        return Some(build_landing_bot_context(bot, false));
-    }
-
-    let bot = snapshot.bots.iter().max_by_key(|bot| landing_bot_rank(bot))?;
-    let auto_started = grpc::start_bot(&bot.id).await.is_ok();
-    Some(build_landing_bot_context(bot, auto_started))
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn fetch_public_copy_sources() -> Option<Vec<PublicCopySource>> {
-    grpc_json("GET", "/api/public/trading-presets/sources", None)
-        .await
-        .ok()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn random_public_copy_source(sources: &[PublicCopySource]) -> Option<PublicCopySource> {
-    let active_sources: Vec<&PublicCopySource> = sources
-        .iter()
-        .filter(|source| source.is_active && !source.bot_id.trim().is_empty())
-        .collect();
-    if active_sources.is_empty() {
-        return None;
-    }
-    let index = (Math::random() * active_sources.len() as f64).floor() as usize;
-    active_sources.get(index).map(|source| (*source).clone())
-}
-
-fn build_public_copy_source_context(source: &PublicCopySource) -> LandingBotContext {
-    let mode_label = if source.simulation_mode {
-        "Simulation".to_string()
-    } else {
-        "Live".to_string()
-    };
-    let broker_label = prettify_broker_label(&source.broker);
-    LandingBotContext {
-        id: source.bot_id.clone(),
-        ws_url: format!("/ws/public-copy/{}", source.bot_id),
-        bot_name: if source.name.trim().is_empty() {
-            "Public copy source".to_string()
-        } else {
-            source.name.clone()
-        },
-        broker_label: broker_label.clone(),
-        symbol: source.symbol.clone(),
-        mode_label: mode_label.clone(),
-        total_trades: source.total_trades,
-        profit_label: format_profit_label(source.profit),
-        auto_started: false,
-        status_label: format!("Public copy source • {broker_label} • {mode_label}"),
-        use_binance_stream: false,
-        binance_interval: String::new(),
-    }
-}
-
-fn build_binance_fallback_context(symbol: &str) -> LandingBotContext {
-    LandingBotContext {
-        id: format!("binance:{}", symbol.to_ascii_uppercase()),
-        ws_url: String::new(),
-        bot_name: format!("{} Demo Feed", format_market_symbol(symbol)),
-        broker_label: "Binance".to_string(),
-        symbol: symbol.to_string(),
-        mode_label: "Live market".to_string(),
-        total_trades: 0,
-        profit_label: "--".to_string(),
-        auto_started: false,
-        status_label: format!("{} • Binance market feed", format_market_symbol(symbol)),
-        use_binance_stream: true,
-        // One-second candles, so the opening chart visibly moves while
-        // someone is reading the copy next to it.
-        binance_interval: "1s".to_string(),
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn pick_fallback_symbol(avoid_id: Option<&str>) -> &'static str {
-    let current_symbol = avoid_id.and_then(|id| id.strip_prefix("binance:"));
-    let filtered: Vec<&'static str> = HOME_DEFAULT_BOT_SYMBOLS
-        .iter()
-        .copied()
-        .filter(|s| {
-            current_symbol
-                .map(|cur| !cur.eq_ignore_ascii_case(s))
-                .unwrap_or(true)
-        })
-        .collect();
-    let pool: Vec<&'static str> = if filtered.is_empty() {
-        HOME_DEFAULT_BOT_SYMBOLS.iter().copied().collect()
-    } else {
-        filtered
-    };
-    let index = (Math::random() * pool.len() as f64).floor() as usize;
-    pool.get(index.min(pool.len().saturating_sub(1)))
-        .copied()
-        .unwrap_or("BTCUSDT")
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn rotate_landing_bot(
-    landing_bot: &mut Signal<Option<LandingBotContext>>,
-    live_symbol: &mut Signal<String>,
-    live_pair_display: &mut Signal<String>,
-    change_label: &mut Signal<String>,
-    bot_snapshot: &mut Signal<BotRealtimeSnapshot>,
-    avoid_id: Option<String>,
-) {
-    let next = pick_next_landing_bot(avoid_id.as_deref()).await;
-    live_symbol.set(normalize_binance_symbol(&next.symbol).to_ascii_lowercase());
-    live_pair_display.set(format_market_symbol(&next.symbol));
-    change_label.set(next.status_label.clone());
-    bot_snapshot.set(BotRealtimeSnapshot::default());
-    landing_bot.set(Some(next));
-}
-
-// The landing chart is always the public Binance feed for a random pair. A
-// public copy-trading bot used to take precedence here, which pinned the chart
-// to whatever pair that bot trades and to its one-minute candles.
-#[cfg(target_arch = "wasm32")]
-async fn pick_next_landing_bot(avoid_id: Option<&str>) -> LandingBotContext {
-    let symbol = pick_fallback_symbol(avoid_id);
-    build_binance_fallback_context(symbol)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn build_landing_bot_context(
-    bot: &grpc::agontrade_bot::BotSummary,
-    auto_started: bool,
-) -> LandingBotContext {
-    let mode_label = if bot.simulation_mode {
-        "Simulation".to_string()
-    } else {
-        "Live".to_string()
-    };
-    let broker_label = prettify_broker_label(&bot.broker);
-    let status_label = if auto_started && prefers_copy_trading_bot(&bot.name) {
-        format!("Starting default copy bot • {broker_label} • {mode_label}")
-    } else if auto_started {
-        format!("Starting default bot • {broker_label} • {mode_label}")
-    } else if bot.is_active {
-        format!("{broker_label} • {mode_label}")
-    } else {
-        format!("Selected bot • {broker_label} • {mode_label}")
-    };
-
-    LandingBotContext {
-        id: bot.id.clone(),
-        ws_url: format!("/ws/{}", bot.id),
-        bot_name: if bot.name.trim().is_empty() {
-            "Active trading bot".to_string()
-        } else {
-            bot.name.clone()
-        },
-        broker_label,
-        symbol: bot.symbol.clone(),
-        mode_label,
-        total_trades: bot.total_trades,
-        profit_label: format_profit_label(bot.profit),
-        auto_started,
-        status_label,
-        use_binance_stream: false,
-        binance_interval: String::new(),
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn landing_bot_rank(bot: &grpc::agontrade_bot::BotSummary) -> (u8, u8, i32, i64) {
-    (
-        prefers_copy_trading_bot(&bot.name) as u8,
-        (!bot.simulation_mode) as u8,
-        bot.total_trades,
-        bot.created_at,
-    )
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn fetch_landing_bot_indicators(bot_id: &str) -> Option<BotRealtimeSnapshot> {
-    let value: Value = grpc_json("GET", &format!("/api/bots/{bot_id}/technical-indicators"), None)
-        .await
-        .ok()?;
-    let signals = value.get("signals").cloned().unwrap_or(Value::Null);
-    let ichimoku = value.get("ichimoku").cloned().unwrap_or(Value::Null);
-
-    Some(BotRealtimeSnapshot {
-        rsi: value.get("rsi").and_then(parse_json_number),
-        vwap: value.get("vwap").and_then(parse_json_number),
-        macd: value.get("macd").and_then(parse_json_number),
-        signal: value.get("signal").and_then(parse_json_number),
-        ema_short: value
-            .get("ema_short")
-            .or_else(|| value.get("short_ema"))
-            .and_then(parse_json_number),
-        ema_long: value.get("ema_long").and_then(parse_json_number),
-        bollinger_upper: value.get("bollinger_upper").and_then(parse_json_number),
-        bollinger_lower: value.get("bollinger_lower").and_then(parse_json_number),
-        ichimoku: crate::components::live_candle_graph::BotIchimokuSnapshot {
-            tenkan_sen: ichimoku.get("tenkan_sen").and_then(parse_json_number),
-            kijun_sen: ichimoku.get("kijun_sen").and_then(parse_json_number),
-            senkou_span_a: ichimoku.get("senkou_span_a").and_then(parse_json_number),
-            senkou_span_b: ichimoku.get("senkou_span_b").and_then(parse_json_number),
-        },
-        signals: crate::components::live_candle_graph::BotSignalSnapshot {
-            buy_strength: signals
-                .get("buy_strength")
-                .or_else(|| value.get("buy_signals"))
-                .and_then(parse_json_number),
-            sell_strength: signals
-                .get("sell_strength")
-                .or_else(|| value.get("sell_signals"))
-                .and_then(parse_json_number),
-            recommendation: signals
-                .get("recommendation")
-                .or_else(|| value.get("recommendation"))
-                .and_then(|item| item.as_str())
-                .map(|item| item.to_string()),
-        },
-        ..Default::default()
-    })
-}
-
-#[cfg(target_arch = "wasm32")]
-fn prefers_copy_trading_bot(name: &str) -> bool {
-    name.to_ascii_lowercase().contains("copy")
-}
-
-fn merge_bot_snapshots(current: BotRealtimeSnapshot, incoming: BotRealtimeSnapshot) -> BotRealtimeSnapshot {
-    BotRealtimeSnapshot {
-        msg_type: incoming.msg_type.or(current.msg_type),
-        symbol: incoming.symbol.or(current.symbol),
-        price: incoming.price.or(current.price),
-        volume: incoming.volume.or(current.volume),
-        change_24h: incoming.change_24h.or(current.change_24h),
-        rsi: incoming.rsi.or(current.rsi),
-        vwap: incoming.vwap.or(current.vwap),
-        macd: incoming.macd.or(current.macd),
-        signal: incoming.signal.or(current.signal),
-        ema_short: incoming.ema_short.or(current.ema_short),
-        ema_long: incoming.ema_long.or(current.ema_long),
-        bollinger_upper: incoming.bollinger_upper.or(current.bollinger_upper),
-        bollinger_lower: incoming.bollinger_lower.or(current.bollinger_lower),
-        ichimoku: crate::components::live_candle_graph::BotIchimokuSnapshot {
-            tenkan_sen: incoming.ichimoku.tenkan_sen.or(current.ichimoku.tenkan_sen),
-            kijun_sen: incoming.ichimoku.kijun_sen.or(current.ichimoku.kijun_sen),
-            senkou_span_a: incoming.ichimoku.senkou_span_a.or(current.ichimoku.senkou_span_a),
-            senkou_span_b: incoming.ichimoku.senkou_span_b.or(current.ichimoku.senkou_span_b),
-        },
-        signals: crate::components::live_candle_graph::BotSignalSnapshot {
-            buy_strength: incoming.signals.buy_strength.or(current.signals.buy_strength),
-            sell_strength: incoming.signals.sell_strength.or(current.signals.sell_strength),
-            recommendation: incoming.signals.recommendation.or(current.signals.recommendation),
-        },
-        trade_type: incoming.trade_type.or(current.trade_type),
-        trade_quantity: incoming.trade_quantity.or(current.trade_quantity),
-        trade_price: incoming.trade_price.or(current.trade_price),
-    }
-}
-
-fn format_optional_price(value: Option<f64>) -> String {
-    value
-        .map(|value| {
-            if value >= 1000.0 {
-                format!("${value:.2}")
-            } else if value >= 1.0 {
-                format!("${value:.4}")
-            } else {
-                format!("${value:.6}")
-            }
-        })
-        .unwrap_or_else(|| "Waiting".to_string())
-}
-
-fn format_compact_number(value: f64) -> String {
-    let abs = value.abs();
-    if abs >= 1_000_000_000.0 {
-        format!("{:.2}B", value / 1_000_000_000.0)
-    } else if abs >= 1_000_000.0 {
-        format!("{:.2}M", value / 1_000_000.0)
-    } else if abs >= 1_000.0 {
-        format!("{:.2}K", value / 1_000.0)
-    } else {
-        format!("{value:.2}")
-    }
-}
-
-fn format_last_trade(kind: Option<String>, quantity: Option<f64>, price: Option<f64>) -> String {
-    match (kind, quantity, price) {
-        (Some(kind), Some(quantity), Some(price)) => {
-            format!("{} {} @ {}", kind.to_ascii_uppercase(), format_compact_number(quantity), format_optional_price(Some(price)))
-        }
-        _ => "No fills yet".to_string(),
-    }
-}
-
-fn prettify_broker_label(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "binance" | "binance_spot" => "Binance".to_string(),
-        "coinbase" | "coinbase_spot" => "Coinbase".to_string(),
-        "kraken" => "Kraken".to_string(),
-        "bybit" => "Bybit".to_string(),
-        "okx" => "OKX".to_string(),
-        "mexc" => "MEXC".to_string(),
-        "htx" => "HTX".to_string(),
-        "bingx" => "BingX".to_string(),
-        "kucoin" => "KuCoin".to_string(),
-        "bitget" => "Bitget".to_string(),
-        "gate" | "gateio" | "gate_io" => "Gate".to_string(),
-        "dydx" => "dYdX".to_string(),
-        "hyperliquid" => "Hyperliquid".to_string(),
-        "blofin" => "BloFin".to_string(),
-        other if other.is_empty() => "Unknown broker".to_string(),
-        other => other
-            .split('_')
-            .map(|part| {
-                let mut chars = part.chars();
-                match chars.next() {
-                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                    None => String::new(),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" "),
-    }
-}
-
-fn format_profit_label(value: f64) -> String {
-    format!("{value:+.2}")
-}
-
 #[cfg(target_arch = "wasm32")]
 async fn start_checkout(
     tier: &str,
@@ -3136,28 +2047,6 @@ fn reseller_token_from_query() -> Option<String> {
     }
 }
 
-fn normalize_binance_symbol(raw: &str) -> String {
-    let compact = raw
-        .to_ascii_uppercase()
-        .replace('/', "")
-        .replace('-', "")
-        .replace('_', "");
-
-    if compact.ends_with("USDT")
-        || compact.ends_with("USDC")
-        || compact.ends_with("BTC")
-        || compact.ends_with("ETH")
-    {
-        return compact;
-    }
-
-    if compact.ends_with("USD") && compact.len() > 3 {
-        return format!("{}USDT", compact.trim_end_matches("USD"));
-    }
-
-    "BTCUSDT".to_string()
-}
-
 /// `home.ledger.r1.test` and friends; the ledger rows are fixed keys.
 fn ledger_key(row: &str, field: &str) -> &'static str {
     match (row, field) {
@@ -3182,4 +2071,216 @@ fn ledger_key(row: &str, field: &str) -> &'static str {
         ("r5", "sample") => "home.ledger.r5.sample",
         _ => "home.ledger.r5.fails",
     }
+}
+
+// --- Live paper-bot chart (Bots Terminal section) ---------------------------
+
+/// Pool the landing chart draws its pair from, at random, on every load and
+/// every rotation. All liquid Binance spot pairs, so a one-second chart of any
+/// of them has real movement in it rather than a row of flat dashes.
+const HOME_DEFAULT_BOT_SYMBOLS: &[&str] = &[
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "ADAUSDT", "XRPUSDT",
+    "DOGEUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT", "DOTUSDT", "TRXUSDT",
+];
+
+#[derive(Clone)]
+struct LandingBotContext {
+    id: String,
+    ws_url: String,
+    bot_name: String,
+    broker_label: String,
+    symbol: String,
+    mode_label: String,
+    total_trades: i32,
+    profit_label: String,
+    auto_started: bool,
+    status_label: String,
+    use_binance_stream: bool,
+    binance_interval: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_json_number(value: &Value) -> Option<f64> {
+    if let Some(v) = value.as_f64() {
+        return Some(v);
+    }
+    value.as_str()?.parse::<f64>().ok()
+}
+
+fn format_market_symbol(raw: &str) -> String {
+    let symbol = raw.to_ascii_uppercase().replace('-', "").replace('_', "").replace('/', "");
+    for quote in ["USDT", "USDC", "USD", "BTC", "ETH"] {
+        if symbol.ends_with(quote) && symbol.len() > quote.len() {
+            let base = &symbol[..symbol.len() - quote.len()];
+            return format!("{}/{}", base, quote);
+        }
+    }
+    symbol
+}
+
+fn build_binance_fallback_context(symbol: &str) -> LandingBotContext {
+    LandingBotContext {
+        id: format!("binance:{}", symbol.to_ascii_uppercase()),
+        ws_url: String::new(),
+        bot_name: format!("{} Demo Feed", format_market_symbol(symbol)),
+        broker_label: "Binance".to_string(),
+        symbol: symbol.to_string(),
+        mode_label: "Live market".to_string(),
+        total_trades: 0,
+        profit_label: "--".to_string(),
+        auto_started: false,
+        status_label: format!("{} • Binance market feed", format_market_symbol(symbol)),
+        use_binance_stream: true,
+        // One-second candles, so the opening chart visibly moves while
+        // someone is reading the copy next to it.
+        binance_interval: "1s".to_string(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pick_fallback_symbol(avoid_id: Option<&str>) -> &'static str {
+    let current_symbol = avoid_id.and_then(|id| id.strip_prefix("binance:"));
+    let filtered: Vec<&'static str> = HOME_DEFAULT_BOT_SYMBOLS
+        .iter()
+        .copied()
+        .filter(|s| {
+            current_symbol
+                .map(|cur| !cur.eq_ignore_ascii_case(s))
+                .unwrap_or(true)
+        })
+        .collect();
+    let pool: Vec<&'static str> = if filtered.is_empty() {
+        HOME_DEFAULT_BOT_SYMBOLS.iter().copied().collect()
+    } else {
+        filtered
+    };
+    let index = (Math::random() * pool.len() as f64).floor() as usize;
+    pool.get(index.min(pool.len().saturating_sub(1)))
+        .copied()
+        .unwrap_or("BTCUSDT")
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn rotate_landing_bot(
+    landing_bot: &mut Signal<Option<LandingBotContext>>,
+    live_symbol: &mut Signal<String>,
+    live_pair_display: &mut Signal<String>,
+    change_label: &mut Signal<String>,
+    bot_snapshot: &mut Signal<BotRealtimeSnapshot>,
+    avoid_id: Option<String>,
+) {
+    let next = pick_next_landing_bot(avoid_id.as_deref()).await;
+    live_symbol.set(normalize_binance_symbol(&next.symbol).to_ascii_lowercase());
+    live_pair_display.set(format_market_symbol(&next.symbol));
+    change_label.set(next.status_label.clone());
+    bot_snapshot.set(BotRealtimeSnapshot::default());
+    landing_bot.set(Some(next));
+}
+
+// The landing chart is always the public Binance feed for a random pair. A
+// public copy-trading bot used to take precedence here, which pinned the chart
+// to whatever pair that bot trades and to its one-minute candles.
+#[cfg(target_arch = "wasm32")]
+async fn pick_next_landing_bot(avoid_id: Option<&str>) -> LandingBotContext {
+    let symbol = pick_fallback_symbol(avoid_id);
+    build_binance_fallback_context(symbol)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_landing_bot_indicators(bot_id: &str) -> Option<BotRealtimeSnapshot> {
+    let value: Value = grpc_json("GET", &format!("/api/bots/{bot_id}/technical-indicators"), None)
+        .await
+        .ok()?;
+    let signals = value.get("signals").cloned().unwrap_or(Value::Null);
+    let ichimoku = value.get("ichimoku").cloned().unwrap_or(Value::Null);
+
+    Some(BotRealtimeSnapshot {
+        rsi: value.get("rsi").and_then(parse_json_number),
+        vwap: value.get("vwap").and_then(parse_json_number),
+        macd: value.get("macd").and_then(parse_json_number),
+        signal: value.get("signal").and_then(parse_json_number),
+        ema_short: value
+            .get("ema_short")
+            .or_else(|| value.get("short_ema"))
+            .and_then(parse_json_number),
+        ema_long: value.get("ema_long").and_then(parse_json_number),
+        bollinger_upper: value.get("bollinger_upper").and_then(parse_json_number),
+        bollinger_lower: value.get("bollinger_lower").and_then(parse_json_number),
+        ichimoku: crate::components::live_candle_graph::BotIchimokuSnapshot {
+            tenkan_sen: ichimoku.get("tenkan_sen").and_then(parse_json_number),
+            kijun_sen: ichimoku.get("kijun_sen").and_then(parse_json_number),
+            senkou_span_a: ichimoku.get("senkou_span_a").and_then(parse_json_number),
+            senkou_span_b: ichimoku.get("senkou_span_b").and_then(parse_json_number),
+        },
+        signals: crate::components::live_candle_graph::BotSignalSnapshot {
+            buy_strength: signals
+                .get("buy_strength")
+                .or_else(|| value.get("buy_signals"))
+                .and_then(parse_json_number),
+            sell_strength: signals
+                .get("sell_strength")
+                .or_else(|| value.get("sell_signals"))
+                .and_then(parse_json_number),
+            recommendation: signals
+                .get("recommendation")
+                .or_else(|| value.get("recommendation"))
+                .and_then(|item| item.as_str())
+                .map(|item| item.to_string()),
+        },
+        ..Default::default()
+    })
+}
+
+fn merge_bot_snapshots(current: BotRealtimeSnapshot, incoming: BotRealtimeSnapshot) -> BotRealtimeSnapshot {
+    BotRealtimeSnapshot {
+        msg_type: incoming.msg_type.or(current.msg_type),
+        symbol: incoming.symbol.or(current.symbol),
+        price: incoming.price.or(current.price),
+        volume: incoming.volume.or(current.volume),
+        change_24h: incoming.change_24h.or(current.change_24h),
+        rsi: incoming.rsi.or(current.rsi),
+        vwap: incoming.vwap.or(current.vwap),
+        macd: incoming.macd.or(current.macd),
+        signal: incoming.signal.or(current.signal),
+        ema_short: incoming.ema_short.or(current.ema_short),
+        ema_long: incoming.ema_long.or(current.ema_long),
+        bollinger_upper: incoming.bollinger_upper.or(current.bollinger_upper),
+        bollinger_lower: incoming.bollinger_lower.or(current.bollinger_lower),
+        ichimoku: crate::components::live_candle_graph::BotIchimokuSnapshot {
+            tenkan_sen: incoming.ichimoku.tenkan_sen.or(current.ichimoku.tenkan_sen),
+            kijun_sen: incoming.ichimoku.kijun_sen.or(current.ichimoku.kijun_sen),
+            senkou_span_a: incoming.ichimoku.senkou_span_a.or(current.ichimoku.senkou_span_a),
+            senkou_span_b: incoming.ichimoku.senkou_span_b.or(current.ichimoku.senkou_span_b),
+        },
+        signals: crate::components::live_candle_graph::BotSignalSnapshot {
+            buy_strength: incoming.signals.buy_strength.or(current.signals.buy_strength),
+            sell_strength: incoming.signals.sell_strength.or(current.signals.sell_strength),
+            recommendation: incoming.signals.recommendation.or(current.signals.recommendation),
+        },
+        trade_type: incoming.trade_type.or(current.trade_type),
+        trade_quantity: incoming.trade_quantity.or(current.trade_quantity),
+        trade_price: incoming.trade_price.or(current.trade_price),
+    }
+}
+
+fn normalize_binance_symbol(raw: &str) -> String {
+    let compact = raw
+        .to_ascii_uppercase()
+        .replace('/', "")
+        .replace('-', "")
+        .replace('_', "");
+
+    if compact.ends_with("USDT")
+        || compact.ends_with("USDC")
+        || compact.ends_with("BTC")
+        || compact.ends_with("ETH")
+    {
+        return compact;
+    }
+
+    if compact.ends_with("USD") && compact.len() > 3 {
+        return format!("{}USDT", compact.trim_end_matches("USD"));
+    }
+
+    "BTCUSDT".to_string()
 }

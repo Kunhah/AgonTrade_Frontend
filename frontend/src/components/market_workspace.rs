@@ -11,6 +11,7 @@
 //! | Chart reader | `chart_reader_panel::ChartReaderPanel` |
 //! | Sentiment | `sentiment_panel::SentimentPanel` |
 //! | News and tone | `news_tone_panel::NewsTonePanel` |
+//! | AI brief | `ai_news_panel::AiNewsPanel` — only when the server has a model key |
 //! | Sizing | `market_tools::PositionSizingPanel` |
 //! | Glossary | `glossary_panel::GlossaryPanel` |
 //!
@@ -22,6 +23,7 @@ use dioxus::prelude::*;
 
 use crate::i18n::{t, Language};
 
+use crate::components::ai_news_panel::{ai_news_enabled, AiNewsPanel};
 use crate::components::chart_reader_panel::ChartReaderPanel;
 use crate::components::glossary_panel::GlossaryPanel;
 use crate::components::market_intelligence_panel::MarketIntelligencePanel;
@@ -43,6 +45,15 @@ const SUB_TABS: [(&str, &str, &str); 7] = [
 pub fn MarketWorkspace(lang: Language) -> Element {
     let mut active = use_signal(|| "board".to_string());
     let current = active.read().clone();
+    // The AI brief tab exists only when the server has a model key configured
+    // (the same key the AI trader uses); otherwise it is not shown at all.
+    let ai_enabled = ai_news_enabled();
+    let ai_on = *ai_enabled.read() == Some(true);
+    let mut tabs: Vec<(&str, &str, &str)> = SUB_TABS.to_vec();
+    if ai_on {
+        let at = tabs.iter().position(|(k, _, _)| *k == "news").map(|i| i + 1).unwrap_or(tabs.len());
+        tabs.insert(at, ("ai_news", "mw.tab.ai_news", "fa-robot"));
+    }
 
     rsx! {
         div { class: "dex-research-card", style: "margin-top: 16px;",
@@ -51,7 +62,7 @@ pub fn MarketWorkspace(lang: Language) -> Element {
                 {t(lang, "mw.subtitle")}
             }
             div { style: "display:flex; gap:0.4rem; flex-wrap:wrap;", role: "tablist",
-                for (key, label, icon) in SUB_TABS.iter() {
+                for (key, label, icon) in tabs.iter() {
                     button {
                         r#type: "button",
                         role: "tab",
@@ -73,6 +84,7 @@ pub fn MarketWorkspace(lang: Language) -> Element {
             "reader" => rsx! { ChartReaderPanel {} },
             "sentiment" => rsx! { SentimentPanel {} },
             "news" => rsx! { NewsTonePanel {} },
+            "ai_news" if ai_on => rsx! { AiNewsPanel {} },
             "sizing" => rsx! { PositionSizingPanel {} },
             "glossary" => rsx! { GlossaryPanel {} },
             _ => rsx! { MarketIntelligencePanel { lang } },
@@ -96,7 +108,7 @@ mod tests {
 
     #[test]
     fn every_sub_tab_has_a_label_and_an_icon() {
-        for (key, label, icon) in SUB_TABS.iter() {
+        for (key, label, icon) in tabs.iter() {
             assert!(!key.is_empty());
             assert!(!label.is_empty());
             assert!(icon.starts_with("fa-"), "`{icon}` is not a Font Awesome 4/5 glyph name");

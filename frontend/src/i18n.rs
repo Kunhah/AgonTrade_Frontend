@@ -6908,6 +6908,7 @@ fn translate_en_us(key: &'static str) -> &'static str {
         "mw.tab.tools" => "Market tools",
         "mw.tab.reader" => "Chart reader",
         "mw.tab.news" => "News and tone",
+        "mw.tab.ai_news" => "AI brief",
         "mw.tab.sizing" => "Position sizing",
         "mw.tab.glossary" => "Glossary",
         "mw.page.badge" => "Market analytics",

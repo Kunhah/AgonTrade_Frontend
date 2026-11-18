@@ -6710,6 +6710,7 @@ fn PnlBreakdownPanel(lang: Language, #[props(default = false)] feed_variant: boo
             { perf_sections }
             if advanced {
                 crate::components::risk_management_panel::RiskManagementPanel { lang }
+                crate::components::agon_risk_desk_panel::AgonRiskDeskPanel { lang }
             }
             { breakdown_section }
         } else {
