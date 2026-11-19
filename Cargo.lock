@@ -8674,9 +8674,9 @@ dependencies = [
 
 [[package]]
 name = "wasm-split-macro"
-version = "0.7.9"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "540776437e21577983e166d89a0c65f355c0409a20e27ca79f72798d7192f0a3"
+checksum = "f81406cf893f0e5779deeed2c6b3909ac84e695c0833439be689c5e0363c95c3"
 dependencies = [
  "base16",
  "digest",
@@ -8688,9 +8688,9 @@ dependencies = [
 
 [[package]]
 name = "wasm-splitter"
-version = "0.7.9"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e70a57a19a59bd771cd2db8320d6a65de1763995e9fbdc0d1508301138526231"
+checksum = "4be578c11934ab6a0d9f841f0ec7d2195fe22e863fc5ea08d0f2ccb1036ccaba"
 dependencies = [
  "async-once-cell",
  "wasm-split-macro",

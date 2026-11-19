@@ -1599,6 +1599,12 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "      .eq-redirect {{ position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1.5rem; text-align: center; }}");
     let _ = writeln!(&mut doc, "      .eq-redirect a {{ color: #00b2fc; }}");
     let _ = writeln!(&mut doc, "    </style>");
+    // Same boot-mode marker as the prerendered pages: this file is the SPA fallback for
+    // every non-prerendered route, and without it bootstrap.js would import the (absent)
+    // wasm-pack glue while the dx glue below also launches (WASM_CODE_SPLITTING.md, gap 3).
+    if web_assets().is_split {
+        let _ = writeln!(&mut doc, "    <meta name=\"eq-boot-mode\" content=\"dx\">");
+    }
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
     // No GTM <noscript> iframe: it loads the container before any consent
