@@ -545,8 +545,97 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write_sitemap(&out_dir, &blog_posts)?;
     write_robots(&out_dir)?;
     write_ai_discovery_files(&out_dir, &blog_posts)?;
+    canonicalize_internal_links(&out_dir)?;
 
     Ok(())
+}
+
+/// Rewrites internal `href="/<lang>/<path>"` links to the trailing-slash form when that
+/// page is prerendered as `<path>/index.html`. The app's routes are declared without a
+/// slash, so every nav link used to cost a 307 from ServeDir before reaching the page
+/// whose canonical (and sitemap entry) is the slash form (audit AG-042). Query strings and
+/// fragments are kept; asset, API and non-prerendered paths are left alone. Runs last, over
+/// every written page, so the set of prerendered pages is complete.
+fn canonicalize_internal_links(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut pages = Vec::new();
+    collect_index_pages(out_dir, out_dir, &mut pages)?;
+    let prerendered: std::collections::HashSet<String> = pages
+        .iter()
+        .map(|(rel, _)| rel.clone())
+        .collect();
+    let (mut files, mut links) = (0usize, 0usize);
+    for (_, path) in &pages {
+        let html = fs::read_to_string(path)?;
+        let (out, n) = rewrite_hrefs_to_slash(&html, &prerendered);
+        if n > 0 {
+            fs::write(path, out)?;
+            files += 1;
+            links += n;
+        }
+    }
+    println!("canonical links: rewrote {links} hrefs in {files} pages");
+    Ok(())
+}
+
+/// Collects every `index.html` under `dir` as (`"/<rel>/"`, path); the root is `"/"`.
+fn collect_index_pages(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<(String, PathBuf)>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            collect_index_pages(root, &path, out)?;
+        } else if path.file_name().and_then(|n| n.to_str()) == Some("index.html") {
+            let rel = path
+                .parent()
+                .and_then(|p| p.strip_prefix(root).ok())
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let key = if rel.is_empty() { "/".to_string() } else { format!("/{rel}/") };
+            out.push((key, path));
+        }
+    }
+    Ok(())
+}
+
+/// Returns the HTML with `href="/x/y"` (and `?q` / `#f` variants) changed to `href="/x/y/"`
+/// wherever `/x/y/` is in `prerendered`, plus the number of hrefs changed.
+fn rewrite_hrefs_to_slash(
+    html: &str,
+    prerendered: &std::collections::HashSet<String>,
+) -> (String, usize) {
+    const SKIP: [&str; 7] = ["/api/", "/assets/", "/static/", "/css/", "/images/", "/fonts/", "/snippets/"];
+    let mut out = String::with_capacity(html.len() + 256);
+    let mut rest = html;
+    let mut changed = 0;
+    while let Some(i) = rest.find("href=\"/") {
+        let start = i + "href=\"".len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('"').unwrap_or(rest.len());
+        let value = &rest[..end];
+        let split_at = value.find(['?', '#']).unwrap_or(value.len());
+        let (path, suffix) = value.split_at(split_at);
+        let candidate = format!("{path}/");
+        let eligible = path.len() > 1
+            && !path.ends_with('/')
+            && !path.starts_with("//")
+            && !path.rsplit('/').next().unwrap_or("").contains('.')
+            && !SKIP.iter().any(|p| path.starts_with(p))
+            && prerendered.contains(&candidate);
+        if eligible {
+            out.push_str(&candidate);
+            out.push_str(suffix);
+            changed += 1;
+        } else {
+            out.push_str(value);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    (out, changed)
 }
 
 fn render_public_page(
@@ -2582,6 +2671,27 @@ fn escape_attr(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rewrites_internal_links_to_prerendered_slash_pages() {
+        let pre: std::collections::HashSet<String> =
+            ["/en-us/", "/en-us/blog/", "/en-us/tools/position-size/"].iter().map(|s| s.to_string()).collect();
+        let html = concat!(
+            r#"<a href="/en-us/blog">B</a> <a href="/en-us/blog?x=1#f">Q</a> <a href="/en-us">H</a> "#,
+            r#"<a href="/en-us/blog/">ok</a> <a href="/en-us/login">notpre</a> <a href="/css/a.css">c</a> "#,
+            r#"<a href="/feed.xml">f</a> <a href="/en-us/tools/position-size#top">t</a> <a href="https://x.com/en-us/blog">e</a> "#,
+            r##"<a href="#main">s</a> <a href="//cdn/en-us/blog">p</a>"##
+        );
+        let (out, n) = super::rewrite_hrefs_to_slash(html, &pre);
+        assert_eq!(n, 4);
+        assert!(out.contains(r#"href="/en-us/blog/">B"#));
+        assert!(out.contains(r#"href="/en-us/blog/?x=1#f""#));
+        assert!(out.contains(r#"href="/en-us/">H"#));
+        assert!(out.contains(r#"href="/en-us/tools/position-size/#top""#));
+        assert!(out.contains(r#"href="/en-us/login">"#));
+        assert!(out.contains(r#"href="/css/a.css""#));
+        assert!(out.contains(r#"href="//cdn/en-us/blog""#));
+    }
+
     #[test]
     fn blog_post_faqs_reads_the_faq_section_only() {
         let html = "<p>Intro.</p><h2>Key takeaways</h2><ul><li>A</li></ul>\

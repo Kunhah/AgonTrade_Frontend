@@ -172,6 +172,20 @@ fn has_file(web_dist: &Path, path: &str) -> bool {
     full.is_file() || full.join("index.html").is_file()
 }
 
+/// Is `path` (without its trailing slash) a prerendered page directory, i.e. does
+/// `<web_dist>/<path>/index.html` exist? Same traversal rules as `has_file`.
+fn has_index_dir(web_dist: &Path, path: &str) -> bool {
+    let mut full = web_dist.to_path_buf();
+    for component in Path::new(path.trim_start_matches('/')).components() {
+        match component {
+            Component::Normal(part) => full.push(part),
+            Component::CurDir => {}
+            _ => return false,
+        }
+    }
+    full != web_dist && full.join("index.html").is_file()
+}
+
 /// Should a path with no prerendered file keep the SPA's 200?
 fn is_client_route(path: &str) -> bool {
     let segs = segments(path);
@@ -201,6 +215,12 @@ pub async fn spa_status(
     }
     if let Some(canonical) = canonical_language_path(&path) {
         return Redirect::permanent(&format!("{canonical}{query}")).into_response();
+    }
+    // `/en-us/blog` -> `/en-us/blog/` when that page is prerendered. ServeDir would do this
+    // itself, but with a 307 (temporary), which tells crawlers the slash-less URL may come back
+    // and splits link signals between two forms (audit AG-042). 308 is permanent, keeps the method.
+    if !path.ends_with('/') && has_index_dir(&state.web_dist, &path) {
+        return Redirect::permanent(&format!("{path}/{query}")).into_response();
     }
 
     let referer = request
@@ -264,6 +284,18 @@ mod tests {
         assert_eq!(canonical_language_path("/en").as_deref(), Some("/en-us"));
         assert_eq!(canonical_language_path("/en-us/blog").as_deref(), None);
         assert_eq!(canonical_language_path("/energy").as_deref(), None);
+    }
+
+    #[test]
+    fn prerendered_directories_get_a_slash() {
+        let dir = std::env::temp_dir().join(format!("spa-slash-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("en-us/blog")).unwrap();
+        std::fs::write(dir.join("en-us/blog/index.html"), "x").unwrap();
+        assert!(has_index_dir(&dir, "/en-us/blog"));
+        assert!(!has_index_dir(&dir, "/en-us/login"));
+        assert!(!has_index_dir(&dir, "/../etc"));
+        assert!(!has_index_dir(&dir, "/"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
