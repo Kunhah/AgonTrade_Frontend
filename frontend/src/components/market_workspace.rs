@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn every_sub_tab_has_a_label_and_an_icon() {
-        for (key, label, icon) in tabs.iter() {
+        for (key, label, icon) in SUB_TABS.iter() {
             assert!(!key.is_empty());
             assert!(!label.is_empty());
             assert!(icon.starts_with("fa-"), "`{icon}` is not a Font Awesome 4/5 glyph name");

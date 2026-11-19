@@ -586,6 +586,8 @@ pub fn AgonRiskDeskPanel(lang: Language) -> Element {
 
             AgonTraderSection { lang: language }
 
+            AgonValueSection { lang: language }
+
             // ---- Recent events ----
             div { style: BOX,
                 div { class: "dex-section-title", style: "font-size: 0.9rem;", { tx(language, "Last 7 days", "Últimos 7 dias", "Últimos 7 días") } }
@@ -1186,6 +1188,280 @@ fn AgonTraderSection(lang: Language) -> Element {
                     }
                     div { style: "font-size: 0.8rem; color: rgba(203,213,225,0.85);", "{r.rationale}" }
                 }
+            }
+        }
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// Agon effect: does the AI add value? (after fees and AI cost, vs twins)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct PathStatsV {
+    #[serde(default)]
+    return_pct: f64,
+    #[serde(default)]
+    max_drawdown_pct: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct BotReportV {
+    #[serde(default)]
+    bot_id: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    days: i64,
+    #[serde(default)]
+    decisions: usize,
+    #[serde(default)]
+    changes: usize,
+    #[serde(default)]
+    ai: PathStatsV,
+    #[serde(default)]
+    buy_and_hold: PathStatsV,
+    #[serde(default)]
+    drawdown_shield: Option<PathStatsV>,
+    #[serde(default)]
+    ai_cost_usd: f64,
+    #[serde(default)]
+    ai_cost_pct: f64,
+    #[serde(default)]
+    net_vs_hold_pts: f64,
+    #[serde(default)]
+    net_vs_shield_pts: Option<f64>,
+    #[serde(default)]
+    label: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct EstimateV {
+    #[serde(default)]
+    n: usize,
+    #[serde(default)]
+    mean: f64,
+    #[serde(default)]
+    ci_low: f64,
+    #[serde(default)]
+    ci_high: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct RuleV {
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    compared_with: String,
+    #[serde(default)]
+    min_units: usize,
+    #[serde(default)]
+    min_days: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct ModeStatusV {
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    verdict: String,
+    #[serde(default)]
+    estimate: Option<EstimateV>,
+    #[serde(default)]
+    days_covered: i64,
+    #[serde(default)]
+    rule: RuleV,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct EntryByBotV {
+    #[serde(default)]
+    bot_id: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    checks: usize,
+    #[serde(default)]
+    changed: usize,
+    #[serde(default)]
+    graded: usize,
+    #[serde(default)]
+    helped: usize,
+    #[serde(default)]
+    hurt: usize,
+    #[serde(default)]
+    net_effect_pct: f64,
+    #[serde(default)]
+    ai_cost_usd: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct ValueSummaryV {
+    #[serde(default)]
+    rules_version: String,
+    #[serde(default)]
+    modes: Vec<ModeStatusV>,
+    #[serde(default)]
+    entry_check_by_bot: Vec<EntryByBotV>,
+}
+
+fn signed_pct(x: f64) -> String {
+    format!("{x:+.2}%")
+}
+
+fn mode_label(lang: Language, m: &str) -> &'static str {
+    match m {
+        "ai_trader" => tx(lang, "AI trader", "Trader de IA", "Trader de IA"),
+        "entry_check" => tx(lang, "AI checks on buys", "IA conferindo compras", "IA revisando compras"),
+        _ => tx(lang, "AI strategist", "Estrategista de IA", "Estratega de IA"),
+    }
+}
+
+/// Plain-words verdict for one mode.
+fn verdict_text(lang: Language, m: &ModeStatusV) -> String {
+    match m.verdict.as_str() {
+        "adds_value" => {
+            let e = m.estimate.clone().unwrap_or_default();
+            format!(
+                "{} {} ({} {} {} {})",
+                tx(lang, "Adds value:", "Agrega valor:", "Aporta valor:"),
+                signed_pct(e.mean * 100.0),
+                tx(lang, "95% range", "faixa de 95%", "rango del 95%"),
+                signed_pct(e.ci_low * 100.0),
+                tx(lang, "to", "a", "a"),
+                signed_pct(e.ci_high * 100.0)
+            )
+        }
+        "no_value" => tx(lang, "No value found: it now only records", "Nenhum valor encontrado: agora só registra", "No se encontró valor: ahora solo registra").to_string(),
+        _ => {
+            let n = m.estimate.as_ref().map(|e| e.n).unwrap_or(0);
+            format!(
+                "{} {n} {} {}",
+                tx(lang, "Collecting evidence:", "Coletando evidências:", "Recolectando evidencia:"),
+                tx(lang, "of", "de", "de"),
+                m.rule.min_units
+            )
+        }
+    }
+}
+
+#[component]
+fn AgonValueSection(lang: Language) -> Element {
+    let language = lang;
+    let mut bots = use_signal(Vec::<BotReportV>::new);
+    let mut summary = use_signal(ValueSummaryV::default);
+
+    use_effect(move || {
+        spawn(async move {
+            if let Ok(b) = rest_json::<Vec<BotReportV>>("GET", "/api/agon/value/bots", None).await {
+                bots.set(b);
+            }
+            if let Ok(s) = rest_json::<ValueSummaryV>("GET", "/api/agon/value/summary", None).await {
+                summary.set(s);
+            }
+        });
+    });
+
+    let sm = summary.read().clone();
+    let cell = "padding: 0.2rem 0.6rem 0.2rem 0; font-size: 0.82rem; color: rgba(226,232,240,0.9);";
+
+    rsx! {
+        div { style: BOX,
+            div { class: "dex-section-title", style: "font-size: 0.9rem;", { tx(language, "Agon effect", "Efeito do Agon", "Efecto de Agon") } }
+            p { style: MUTED,
+                { tx(language,
+                    "Past paper results after fees and AI cost, not a forecast. The AI is compared with buy-and-hold and the Drawdown Shield on the same coin and dates.",
+                    "Resultados passados no papel, depois das taxas e do custo da IA, não uma previsão. A IA é comparada com comprar e segurar e com o Drawdown Shield na mesma moeda e nas mesmas datas.",
+                    "Resultados pasados en papel, después de comisiones y del costo de la IA, no un pronóstico. La IA se compara con comprar y mantener y con el Drawdown Shield en la misma moneda y fechas.") }
+            }
+
+            if bots.read().is_empty() {
+                p { style: MUTED, { tx(language, "No AI trader bot has results yet.", "Nenhum robô do trader de IA tem resultados ainda.", "Ningún bot del trader de IA tiene resultados aún.") } }
+            }
+            for b in bots.read().iter().cloned() {
+                {
+                    let ai_net = b.ai.return_pct - b.ai_cost_pct;
+                    let shield = b.drawdown_shield.clone();
+                    rsx! {
+                        div { key: "val-{b.bot_id}", style: "padding: 0.5rem 0; border-bottom: 1px solid rgba(255,255,255,0.04);",
+                            div { style: "color: #e2e8f0; font-size: 0.86rem;",
+                                "{b.symbol}"
+                                span { style: MUTED, " · {b.days} " { tx(language, "days", "dias", "días") } " · {b.decisions} " { tx(language, "decisions", "decisões", "decisiones") } " · {b.changes} " { tx(language, "changes", "mudanças", "cambios") } }
+                            }
+                            table { style: "border-collapse: collapse; margin-top: 0.3rem;",
+                                tr {
+                                    th { style: "{cell} text-align: left;", "" }
+                                    th { style: "{cell} text-align: right;", { tx(language, "Return", "Retorno", "Retorno") } }
+                                    th { style: "{cell} text-align: right;", { tx(language, "Max drawdown", "Queda máxima", "Caída máxima") } }
+                                }
+                                tr {
+                                    td { style: "{cell}", { tx(language, "AI (after AI cost)", "IA (após custo da IA)", "IA (tras costo de IA)") } }
+                                    td { style: "{cell} text-align: right;", "{signed_pct(ai_net)}" }
+                                    td { style: "{cell} text-align: right;", "{signed_pct(b.ai.max_drawdown_pct)}" }
+                                }
+                                tr {
+                                    td { style: "{cell}", { tx(language, "Buy-and-hold", "Comprar e segurar", "Comprar y mantener") } }
+                                    td { style: "{cell} text-align: right;", "{signed_pct(b.buy_and_hold.return_pct)}" }
+                                    td { style: "{cell} text-align: right;", "{signed_pct(b.buy_and_hold.max_drawdown_pct)}" }
+                                }
+                                tr {
+                                    td { style: "{cell}", "Drawdown Shield" }
+                                    if let Some(s) = shield.clone() {
+                                        td { style: "{cell} text-align: right;", "{signed_pct(s.return_pct)}" }
+                                        td { style: "{cell} text-align: right;", "{signed_pct(s.max_drawdown_pct)}" }
+                                    } else {
+                                        td { style: "{cell} text-align: right;", "n/a" }
+                                        td { style: "{cell} text-align: right;", "n/a" }
+                                    }
+                                }
+                            }
+                            div { style: "font-size: 0.82rem; color: rgba(203,213,225,0.9); margin-top: 0.25rem;",
+                                { tx(language, "vs holding: ", "vs segurar: ", "vs mantener: ") } "{b.net_vs_hold_pts:+.2} pts · "
+                                { tx(language, "vs Shield: ", "vs Shield: ", "vs Shield: ") }
+                                if let Some(v) = b.net_vs_shield_pts { "{v:+.2} pts" } else { "n/a" }
+                                " · " { tx(language, "AI cost: ", "Custo da IA: ", "Costo de IA: ") } "${b.ai_cost_usd:.2} ({b.ai_cost_pct:.3}% "
+                                { tx(language, "of budget", "do orçamento", "del presupuesto") } ")"
+                            }
+                            if !b.label.is_empty() { div { style: MUTED, "{b.label}" } }
+                        }
+                    }
+                }
+            }
+
+            div { class: "dex-section-title", style: "font-size: 0.85rem; margin-top: 0.8rem;", { tx(language, "AI checks on buys, per bot", "IA conferindo compras, por robô", "IA revisando compras, por bot") } }
+            if sm.entry_check_by_bot.is_empty() {
+                p { style: MUTED, { tx(language, "No checked entries yet.", "Nenhuma entrada conferida ainda.", "Ninguna entrada revisada aún.") } }
+            }
+            for e in sm.entry_check_by_bot.iter().cloned() {
+                div { key: "ecv-{e.bot_id}", style: "font-size: 0.82rem; color: rgba(226,232,240,0.9); padding: 0.25rem 0;",
+                    "{e.symbol}: {e.checks} " { tx(language, "checks", "conferências", "revisiones") }
+                    " · {e.changed} " { tx(language, "changed", "alteradas", "cambiadas") }
+                    " · {e.graded} " { tx(language, "graded", "avaliadas", "evaluadas") }
+                    " · ✓ {e.helped} · ✗ {e.hurt} · "
+                    { tx(language, "net effect ", "efeito líquido ", "efecto neto ") } "{signed_pct(e.net_effect_pct)} · "
+                    { tx(language, "AI cost ", "custo da IA ", "costo de IA ") } "${e.ai_cost_usd:.2}"
+                }
+            }
+
+            div { class: "dex-section-title", style: "font-size: 0.85rem; margin-top: 0.8rem;", { tx(language, "Is the AI adding value?", "A IA está agregando valor?", "¿La IA está aportando valor?") } }
+            if sm.modes.is_empty() {
+                p { style: MUTED, { tx(language, "No evaluation yet.", "Nenhuma avaliação ainda.", "Ninguna evaluación aún.") } }
+            }
+            for m in sm.modes.iter().cloned() {
+                div { key: "mode-{m.mode}", style: "padding: 0.3rem 0;",
+                    div { style: "color: #e2e8f0; font-size: 0.84rem;",
+                        "{mode_label(language, &m.mode)}: {verdict_text(language, &m)}"
+                    }
+                    div { style: MUTED,
+                        { tx(language, "Unit: ", "Unidade: ", "Unidad: ") } "{m.rule.unit} · "
+                        { tx(language, "compared with ", "comparado com ", "comparado con ") } "{m.rule.compared_with} · "
+                        "{m.days_covered}/{m.rule.min_days} " { tx(language, "days", "dias", "días") }
+                    }
+                }
+            }
+            if !sm.rules_version.is_empty() {
+                p { style: MUTED, { tx(language, "Rules set in advance, version ", "Regras definidas antes, versão ", "Reglas fijadas de antemano, versión ") } "{sm.rules_version}" }
             }
         }
     }
