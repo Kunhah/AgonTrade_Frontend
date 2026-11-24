@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 use agontrade_frontend::{
     app::{AppWithHistory, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS},
     i18n::{available_languages, t, Language},
-    pages::blog::get_blog_posts,
+    pages::blog::{get_blog_posts, PostKind},
     pages::arbitrage_landing::{arbitrage_terminal_faqs, arbitrage_terminal_seo},
     pages::seo_landing::{
         asset_faqs, comparison_faqs, cross_faqs, cross_pairs, find_asset, find_competitor,
@@ -255,10 +255,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
 
     render_root_redirect(&out_dir)?;
-    render_blog(default_lang, "blog", &out_dir)?;
+    // Two sections: short answers for search and AI answer engines, and
+    // long-form articles for people. The long-form index only exists once
+    // there is a long-form article (see `PostKind`).
+    let has_long_form = blog_posts.iter().any(|post| post.kind() == PostKind::Blog);
+    render_blog(default_lang, PostKind::Answers, "answers", &out_dir)?;
+    if has_long_form {
+        render_blog(default_lang, PostKind::Blog, "blog", &out_dir)?;
+    }
     render_news(default_lang, "news", &out_dir)?;
     for post in &blog_posts {
-        render_blog_post(default_lang, post, &format!("blog/{}", post.slug), &out_dir)?;
+        render_blog_post(default_lang, post, &format!("{}/{}", post.kind().seg(), post.slug), &out_dir)?;
     }
     render_dashboard(default_lang, "dashboard", &out_dir)?;
     render_analytics(default_lang, "analytics", &out_dir)?;
@@ -393,7 +400,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for lang in available_languages() {
         let lang_path = lang.as_path();
         render_home(*lang, lang_path, &out_dir)?;
-        render_blog(*lang, &format!("{}/blog", lang_path), &out_dir)?;
+        render_blog(*lang, PostKind::Answers, &format!("{}/answers", lang_path), &out_dir)?;
+        if has_long_form {
+            render_blog(*lang, PostKind::Blog, &format!("{}/blog", lang_path), &out_dir)?;
+        }
         render_news(*lang, &format!("{}/news", lang_path), &out_dir)?;
         // Research articles are currently written in English. Publishing the
         // same copy under pt-BR and Spanish hreflang URLs creates duplicates
@@ -403,7 +413,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 render_blog_post(
                     *lang,
                     post,
-                    &format!("{}/blog/{}", lang_path, post.slug),
+                    &format!("{}/{}/{}", lang_path, post.kind().seg(), post.slug),
                     &out_dir,
                 )?;
             }
@@ -794,18 +804,19 @@ fn render_home(
 
 fn render_blog(
     lang: Language,
+    kind: PostKind,
     relative_path: &str,
     out_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let path = format!("/{}", format!("{}/blog", lang.as_path()));
+    let path = format!("/{}/{}", lang.as_path(), kind.seg());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
         agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
-    let seo = blog_seo(lang);
-    let schema = blog_schema(lang);
+    let seo = blog_seo(lang, kind);
+    let schema = blog_schema(lang, kind);
     let doc = render_document(lang, &seo, &body, Some(schema));
     write_page(out_dir, relative_path, &doc)
 }
@@ -816,7 +827,7 @@ fn render_blog_post(
     relative_path: &str,
     out_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let path = format!("/{}/blog/{}", lang.as_path(), post.slug);
+    let path = format!("/{}/{}/{}", lang.as_path(), post.kind().seg(), post.slug);
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
         agontrade_frontend::app::AppWithHistoryProps { path: path.clone() },
@@ -825,6 +836,7 @@ fn render_blog_post(
     let body = render_ssg(&mut dom);
     let seo = agontrade_frontend::seo::blog_post_seo(
         lang,
+        post.kind(),
         &post.slug,
         &post.title,
         &post.excerpt,
@@ -1669,9 +1681,12 @@ fn write_sitemap(
     posts: &[agontrade_frontend::pages::blog::BlogPost],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let base = site_url();
+    let has_long_form = posts
+        .iter()
+        .any(|post| post.published && post.kind() == PostKind::Blog);
     let slugs = [
         "",
-        "blog",
+        "answers",
         "news",
         "freebies",
         "tools",
@@ -1700,7 +1715,7 @@ fn write_sitemap(
 
     let mut body = String::new();
     for lang in available_languages() {
-        for slug in slugs.iter() {
+        for slug in slugs.iter().copied().chain(has_long_form.then_some("blog")) {
             let path = if slug.is_empty() {
                 format!("/{}/", lang.as_path())
             } else {
@@ -1718,7 +1733,7 @@ fn write_sitemap(
                 .unwrap_or(Language::EnUs)
         {
             for post in posts.iter().filter(|post| post.published) {
-                let path = format!("/{}/blog/{}/", lang.as_path(), post.slug);
+                let path = format!("/{}/{}/{}/", lang.as_path(), post.kind().seg(), post.slug);
                 let loc = absolute_url(&base, &path);
                 body.push_str("  <url><loc>");
                 body.push_str(&loc);
@@ -1813,11 +1828,11 @@ fn write_rss_feed(
     use std::fmt::Write;
 
     let base = site_url();
-    let home = absolute_url(&base, "/en-us/blog/");
+    let home = absolute_url(&base, "/en-us/answers/");
     let feed = absolute_url(&base, "/feed.xml");
     let mut items = String::new();
     for post in posts.iter().filter(|post| post.published) {
-        let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+        let url = absolute_url(&base, &format!("{}/", post.path()));
         let _ = writeln!(&mut items, "    <item>");
         let _ = writeln!(
             &mut items,
@@ -1874,7 +1889,7 @@ fn write_json_feed(
         .iter()
         .filter(|post| post.published)
         .map(|post| {
-            let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+            let url = absolute_url(&base, &format!("{}/", post.path()));
             let mut item = json!({
                 "id": url,
                 "url": url,
@@ -1882,7 +1897,7 @@ fn write_json_feed(
                 "summary": post.excerpt,
                 "content_html": post.content,
                 "language": "en-US",
-                "authors": [{ "name": "AgonTrade Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
+                "authors": [{ "name": "AgonTrade Research Team", "url": absolute_url(&base, "/en-us/answers/") }],
                 "tags": post.tags,
             });
             if let Some(date) = feed_date(&post.date) {
@@ -1901,11 +1916,11 @@ fn write_json_feed(
     let feed = json!({
         "version": "https://jsonfeed.org/version/1.1",
         "title": "AgonTrade Research",
-        "home_page_url": absolute_url(&base, "/en-us/blog/"),
+        "home_page_url": absolute_url(&base, "/en-us/answers/"),
         "feed_url": absolute_url(&base, "/feed.json"),
         "description": "Evidence-led research on quantitative crypto trading, backtesting, market structure, and risk.",
         "language": "en-US",
-        "authors": [{ "name": "AgonTrade Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
+        "authors": [{ "name": "AgonTrade Research Team", "url": absolute_url(&base, "/en-us/answers/") }],
         "items": items,
     });
     fs::write(
@@ -1953,8 +1968,8 @@ fn write_llms_files(
     index.push_str("\n## Primary resources\n\n");
     for (label, path, description) in [
         (
-            "Research library",
-            "/en-us/blog/",
+            "Research answers",
+            "/en-us/answers/",
             "Original research notes, methodology, negative results, and risk analysis.",
         ),
         (
@@ -1989,7 +2004,7 @@ fn write_llms_files(
     }
     index.push_str("\n## Research articles\n\n");
     for post in posts.iter().filter(|post| post.published) {
-        let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+        let url = absolute_url(&base, &format!("{}/", post.path()));
         let _ = writeln!(&mut index, "- [{}]({}): {}", post.title, url, post.excerpt);
     }
     index.push_str("\n## Attribution\n\nCite articles by title and attribute them to the AgonTrade Research Team. Use each article's canonical URL as the source.\n");
@@ -1998,7 +2013,7 @@ fn write_llms_files(
     let mut full = index;
     full.push_str("\n# Full research corpus\n");
     for post in posts.iter().filter(|post| post.published) {
-        let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+        let url = absolute_url(&base, &format!("{}/", post.path()));
         let _ = writeln!(
             &mut full,
             "\n## {}\n\nCanonical source: {}\n\n{}\n\n{}",
@@ -2089,18 +2104,19 @@ fn organization_schema(lang: Language) -> String {
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
 
-fn blog_schema(lang: Language) -> String {
+fn blog_schema(lang: Language, kind: PostKind) -> String {
     let base = site_url();
     let posts = get_blog_posts();
     let items: Vec<_> = posts
         .iter()
+        .filter(|post| post.kind() == kind)
         .map(|post| {
             json!({
                 "@type": "BlogPosting",
                 "headline": post.title,
                 "description": post.excerpt,
-                "@id": absolute_url(&base, &format!("/en-us/blog/{}/#article", post.slug)),
-                "url": absolute_url(&base, &format!("/en-us/blog/{}/", post.slug)),
+                "@id": absolute_url(&base, &format!("{}/#article", post.path())),
+                "url": absolute_url(&base, &format!("{}/", post.path())),
                 "image": absolute_url(&base, OG_IMAGE),
                 "inLanguage": "en-US",
                 "author": { "@id": absolute_url(&base, "/#organization") },
@@ -2110,14 +2126,24 @@ fn blog_schema(lang: Language) -> String {
         })
         .collect();
 
+    let (title_key, description_key) = match kind {
+        PostKind::Blog => ("meta.blog.title", "meta.blog.description"),
+        PostKind::Answers => ("meta.answers.title", "meta.answers.description"),
+    };
     let schema = json!({
         "@context": "https://schema.org",
-        "@type": "Blog",
-        "name": t(lang, "meta.blog.title"),
-        "url": absolute_url(&base, &format!("/{}/blog/", lang.as_path())),
+        "@type": match kind {
+            PostKind::Blog => "Blog",
+            PostKind::Answers => "CollectionPage",
+        },
+        "name": t(lang, title_key),
+        "url": absolute_url(&base, &format!("/{}/{}/", lang.as_path(), kind.seg())),
         "inLanguage": lang.hreflang(),
-        "description": t(lang, "meta.blog.description"),
-        "blogPost": items,
+        "description": t(lang, description_key),
+        match kind {
+            PostKind::Blog => "blogPost",
+            PostKind::Answers => "hasPart",
+        }: items,
     });
 
     serde_json::to_string_pretty(&schema).unwrap_or_default()
@@ -2381,7 +2407,7 @@ fn comparison_landing_schema(lang: Language, competitor: &Competitor, seo: &SeoC
 
 fn blog_post_schema(lang: Language, post: &agontrade_frontend::pages::blog::BlogPost) -> String {
     let base = site_url();
-    let url = absolute_url(&base, &format!("/{}/blog/{}", lang.as_path(), post.slug));
+    let url = absolute_url(&base, &format!("/{}/{}/{}", lang.as_path(), post.kind().seg(), post.slug));
     let image = post.image_url.as_deref().unwrap_or(OG_IMAGE);
     let organization_id = absolute_url(&base, "/#organization");
     let website_id = absolute_url(&base, "/#website");
@@ -2444,7 +2470,7 @@ fn blog_post_schema(lang: Language, post: &agontrade_frontend::pages::blog::Blog
                 "@id": format!("{url}#breadcrumb"),
                 "itemListElement": [
                     { "@type": "ListItem", "position": 1, "name": "Home", "item": absolute_url(&base, "/en-us/") },
-                    { "@type": "ListItem", "position": 2, "name": "Research", "item": absolute_url(&base, "/en-us/blog/") },
+                    { "@type": "ListItem", "position": 2, "name": match post.kind() { PostKind::Blog => "Blog", PostKind::Answers => "Answers" }, "item": absolute_url(&base, &format!("/en-us/{}/", post.kind().seg())) },
                     { "@type": "ListItem", "position": 3, "name": post.title, "item": url }
                 ]
             }

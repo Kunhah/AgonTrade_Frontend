@@ -1,5 +1,6 @@
 pub mod market_data;
 pub mod bot_form;
+pub mod composite_form;
 pub mod bot_live_data;
 pub mod strategy_forms;
 pub mod my_strategies;

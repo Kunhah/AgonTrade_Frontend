@@ -436,12 +436,22 @@ fn PostCover(slug: String, title: String, image_url: Option<String>) -> Element 
     }
 }
 
-#[component]
-pub fn BlogPage(lang: Language) -> Element {
-    let language = lang;
-    let blog_posts = use_signal(|| get_blog_posts());
+/// i18n key for a section's copy: `blog.title` / `answers.title`.
+fn section_key(kind: PostKind, field: &str) -> &'static str {
+    match (kind, field) {
+        (PostKind::Blog, "title") => "blog.title",
+        (PostKind::Blog, _) => "blog.subtitle",
+        (PostKind::Answers, "title") => "answers.title",
+        (PostKind::Answers, _) => "answers.subtitle",
+    }
+}
 
-    let seo_content = blog_seo(language);
+#[component]
+pub fn BlogPage(lang: Language, kind: PostKind) -> Element {
+    let language = lang;
+    let blog_posts = use_signal(|| posts_of(get_blog_posts(), kind));
+
+    let seo_content = blog_seo(language, kind);
     use_effect(move || {
         apply_seo(&seo_content);
     });
@@ -453,7 +463,7 @@ pub fn BlogPage(lang: Language) -> Element {
             move || {
                 spawn_local(async move {
                     if let Ok(posts) = fetch_blog_posts().await {
-                        blog_posts.set(posts);
+                        blog_posts.set(posts_of(posts, kind));
                     }
                 });
             }
@@ -490,8 +500,8 @@ pub fn BlogPage(lang: Language) -> Element {
                 // lets the lead article below be the first real object.
                 header { class: "eq-blog-masthead",
                     div { class: "eq-blog-masthead-lede",
-                        h1 { class: "eq-blog-title", { t(language, "blog.title") } }
-                        p { class: "eq-blog-copy", { t(language, "blog.subtitle") } }
+                        h1 { class: "eq-blog-title", { t(language, section_key(kind, "title")) } }
+                        p { class: "eq-blog-copy", { t(language, section_key(kind, "subtitle")) } }
                         ul { class: "eq-blog-topics",
                             li { class: "eq-blog-topic",
                                 Icon { name: "zap", size: 15 }
@@ -559,7 +569,7 @@ pub fn BlogPage(lang: Language) -> Element {
                             }
                             h2 { class: "eq-blog-lead-title",
                                 a { class: "eq-blog-cover-link",
-                                    href: format!("/{}/blog/{}", Language::EnUs.as_path(), post.slug),
+                                    href: post.path(),
                                     "{post.title}"
                                 }
                             }
@@ -620,7 +630,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                     // one link, named by the post's title.
                                     h3 { class: "eq-blog-post-title",
                                         a { class: "eq-blog-cover-link",
-                                            href: format!("/{}/blog/{}", Language::EnUs.as_path(), post.slug),
+                                            href: post.path(),
                                             "{post.title}"
                                         }
                                     }
@@ -645,22 +655,23 @@ pub fn BlogPage(lang: Language) -> Element {
 }
 
 #[component]
-pub fn BlogPostPage(lang: Language, slug: String) -> Element {
+pub fn BlogPostPage(lang: Language, kind: PostKind, slug: String) -> Element {
     let language = lang;
-    let post = use_signal(|| find_post_by_slug(&get_blog_posts(), &slug));
+    let post = use_signal(|| find_post_by_slug(&posts_of(get_blog_posts(), kind), &slug));
     let post_value = post.read().clone();
     let seo_content = post_value
         .as_ref()
         .map(|post| {
             blog_post_seo(
                 language,
+                kind,
                 &post.slug,
                 &post.title,
                 &post.excerpt,
                 post.image_url.as_deref(),
             )
         })
-        .unwrap_or_else(|| blog_seo(language));
+        .unwrap_or_else(|| blog_seo(language, kind));
     use_effect(move || {
         apply_seo(&seo_content);
     });
@@ -673,7 +684,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                 let slug = slug.clone();
                 spawn_local(async move {
                     if let Ok(posts) = fetch_blog_posts().await {
-                        post.set(find_post_by_slug(&posts, &slug));
+                        post.set(find_post_by_slug(&posts_of(posts, kind), &slug));
                     }
                 });
             }
@@ -686,7 +697,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
     let related: Vec<BlogPost> = post_value
         .as_ref()
         .map(|current| {
-            let mut candidates: Vec<(usize, BlogPost)> = get_blog_posts()
+            let mut candidates: Vec<(usize, BlogPost)> = posts_of(get_blog_posts(), kind)
                 .into_iter()
                 .filter(|other| other.slug != current.slug)
                 .map(|other| {
@@ -716,7 +727,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                         article { class: "eq-blog-read",
                             header { class: "eq-blog-read-head",
                                 a { class: "eq-blog-back",
-                                    href: format!("/{}/blog", language.as_path()),
+                                    href: format!("/{}/{}", language.as_path(), kind.seg()),
                                     Icon { name: "arrow-left", size: 15 }
                                     { t(language, "blog.back") }
                                 }
@@ -781,7 +792,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                                                 }
                                                 h3 { class: "eq-blog-post-title",
                                                     a { class: "eq-blog-cover-link",
-                                                        href: format!("/{}/blog/{}", Language::EnUs.as_path(), other.slug),
+                                                        href: other.path(),
                                                         "{other.title}"
                                                     }
                                                 }
@@ -810,7 +821,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                         div { class: "eq-blog-missing",
                             h1 { class: "eq-blog-lead-title", { t(language, "blog.not_found.title") } }
                             p { class: "eq-blog-lead-copy", { t(language, "blog.not_found.copy") } }
-                            a { class: "btn btn-primary-custom", href: format!("/{}/blog", language.as_path()),
+                            a { class: "btn btn-primary-custom", href: format!("/{}/{}", language.as_path(), kind.seg()),
                                 { t(language, "blog.back") }
                             }
                         }
@@ -932,6 +943,29 @@ fn NewsletterSignup(language: Language) -> Element {
     }
 }
 
+pub use crate::seo::PostKind;
+
+/// A post at least this many words long is long-form and lives under `/blog/`.
+pub const LONG_FORM_WORDS: usize = 1200;
+
+/// Words of visible text in an HTML body.
+fn visible_words(html: &str) -> usize {
+    let mut text = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                text.push(' ');
+            }
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text.split_whitespace().count()
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BlogPost {
     pub title: String,
@@ -949,6 +983,27 @@ pub struct BlogPost {
     pub content: String,
     #[serde(default)]
     pub published: bool,
+}
+
+impl BlogPost {
+    pub fn kind(&self) -> PostKind {
+        if visible_words(&self.content) >= LONG_FORM_WORDS {
+            PostKind::Blog
+        } else {
+            PostKind::Answers
+        }
+    }
+
+    /// Site-relative path of this post, in the default (English) locale where
+    /// articles live.
+    pub fn path(&self) -> String {
+        format!("/{}/{}/{}", Language::EnUs.as_path(), self.kind().seg(), self.slug)
+    }
+}
+
+/// The posts of one section, in catalogue order.
+pub fn posts_of(posts: Vec<BlogPost>, kind: PostKind) -> Vec<BlogPost> {
+    posts.into_iter().filter(|post| post.kind() == kind).collect()
 }
 
 pub fn get_blog_posts() -> Vec<BlogPost> {

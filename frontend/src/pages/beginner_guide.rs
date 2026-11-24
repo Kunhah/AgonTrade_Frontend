@@ -51,15 +51,15 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "rec.howto.s2" => "Click \"Use this strategy\" — it opens the bot builder with this strategy pre-filled.",
             "rec.howto.s3" => "Choose your market (e.g. BTCUSDT) and start in paper mode to watch how it behaves first — no real capital is at risk while in paper mode.",
             "rec.howto.s4" => "When you're comfortable, turn off paper mode and start with a small allocation.",
-            "rec.aggressive.style" => "Trend participation (bull markets)",
-            "rec.aggressive.why" => "You're comfortable with swings and aiming for growth. This rides confirmed uptrends and steps aside to cash when the trend breaks — so you join bull runs but don't ride a top all the way down. Honest caveat: in a steady bull, simply holding still wins.",
+            "rec.aggressive.style" => "Balanced Shield (stay mostly invested)",
+            "rec.aggressive.why" => "You're comfortable with swings and aiming for growth. Honest answer first: no strategy we tested beat simply holding. If you still want a safety net, this one stays fully invested while the price is above its long-term trend and drops to half when it falls below, so you keep most of the upside and soften the worst crashes.",
             "rec.aggressive.risk" => "Higher participation",
-            "rec.conservative.style" => "All-weather defensive (capital preservation)",
-            "rec.conservative.why" => "You want to protect capital. This trades only in bull trends and calm ranges and sits entirely in cash during bear trends and volatile chop — the lowest-drawdown profile we offer. Best when you'd rather miss some upside than take a big loss.",
+            "rec.conservative.style" => "Drawdown Shield (capital preservation)",
+            "rec.conservative.why" => "You want to protect capital. This holds the coin while it's above its long-term trend and moves entirely to cash when it falls below. In our tests it had a smaller worst loss than holding on 30 of 35 coins, but it earned less than holding Bitcoin. Best when you'd rather miss some upside than take a big loss.",
             "rec.conservative.risk" => "Lowest drawdown",
-            "rec.balanced.style" => "Defensive — choppy & high-volatility",
-            "rec.balanced.why" => "A middle ground. It buys dips only in the high-volatility regimes where the edge actually exists, and made money through drawdowns where simply holding lost 50–80%. Best for choppy, falling, or sideways markets; it lags in a strong bull.",
-            "rec.balanced.risk" => "Defensive / drawdown-managed",
+            "rec.balanced.style" => "Balanced Shield (keep the upside, trim the crashes)",
+            "rec.balanced.why" => "A middle ground. It stays fully invested above the long-term trend and half-invested below it. In our tests it had a smaller worst loss than holding on 32 of 35 coins. It doesn't beat holding on return; it makes the crashes shallower.",
+            "rec.balanced.risk" => "Drawdown-managed",
             _ => key,
         },
         Language::PtBr => match key {
@@ -105,15 +105,15 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "rec.howto.s2" => "Clique em \"Usar esta estratégia\" — abre o construtor de bots já preenchido com ela.",
             "rec.howto.s3" => "Escolha seu mercado (ex.: BTCUSDT) e comece no modo simulação para acompanhar sem risco antes.",
             "rec.howto.s4" => "Quando estiver confortável, desative o modo simulação e comece com uma alocação pequena.",
-            "rec.aggressive.style" => "Participação em tendência (bull market)",
-            "rec.aggressive.why" => "Você lida bem com oscilações e busca crescimento. Esta acompanha tendências de alta confirmadas e sai para caixa quando a tendência se quebra — então você entra nas altas mas não desce junto a partir do topo. Aviso honesto: num bull estável, simplesmente segurar ainda ganha.",
+            "rec.aggressive.style" => "Escudo Equilibrado (fica majoritariamente investido)",
+            "rec.aggressive.why" => "Você lida bem com oscilações e busca crescimento. Resposta honesta primeiro: nenhuma estratégia que testamos superou simplesmente segurar. Se ainda quiser uma rede de proteção, esta fica totalmente investida enquanto o preço está acima da tendência de longo prazo e cai para metade quando ele fica abaixo, mantendo a maior parte da alta e suavizando os piores crashes.",
             "rec.aggressive.risk" => "Maior participação",
-            "rec.conservative.style" => "Defensiva all-weather (preservação de capital)",
-            "rec.conservative.why" => "Você quer proteger o capital. Esta opera apenas em tendências de alta e mercados calmos e fica totalmente em caixa em tendências de baixa e chop volátil — o perfil de menor drawdown que oferecemos. Ideal quando você prefere perder parte da alta a tomar uma grande perda.",
+            "rec.conservative.style" => "Escudo de Drawdown (preservação de capital)",
+            "rec.conservative.why" => "Você quer proteger o capital. Esta segura a moeda enquanto ela está acima da tendência de longo prazo e vai toda para caixa quando cai abaixo. Nos nossos testes teve perda máxima menor que segurar em 30 de 35 moedas, mas rendeu menos que segurar Bitcoin. Ideal quando você prefere perder parte da alta a tomar uma grande perda.",
             "rec.conservative.risk" => "Menor drawdown",
-            "rec.balanced.style" => "Defensiva — lateral & alta volatilidade",
-            "rec.balanced.why" => "Um meio-termo. Compra quedas apenas nos regimes de alta volatilidade onde a vantagem realmente existe, e ganhou dinheiro nas quedas em que simplesmente segurar perdeu 50–80%. Melhor para mercados laterais, em queda ou voláteis; fica para trás num bull forte.",
-            "rec.balanced.risk" => "Defensiva / drawdown gerenciado",
+            "rec.balanced.style" => "Escudo Equilibrado (mantém a alta, apara os crashes)",
+            "rec.balanced.why" => "Um meio-termo. Fica totalmente investida acima da tendência de longo prazo e meio investida abaixo dela. Nos nossos testes teve perda máxima menor que segurar em 32 de 35 moedas. Não supera segurar em retorno; deixa os crashes mais rasos.",
+            "rec.balanced.risk" => "Drawdown gerenciado",
             _ => beginner_guide_text(Language::EnUs, key),
         },
         Language::Es => match key {
@@ -159,15 +159,15 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "rec.howto.s2" => "Pulsa \"Usar esta estrategia\" — abre el constructor de bots ya rellenado con ella.",
             "rec.howto.s3" => "Elige tu mercado (p. ej. BTCUSDT) y empieza en modo simulación para observar cómo se comporta primero — en modo simulación no hay capital real en riesgo.",
             "rec.howto.s4" => "Cuando te sientas cómodo, desactiva el modo simulación y empieza con una asignación pequeña.",
-            "rec.aggressive.style" => "Participación en tendencia (bull market)",
-            "rec.aggressive.why" => "Te sientes cómodo con las oscilaciones y buscas crecimiento. Esta sigue tendencias alcistas confirmadas y se va a efectivo cuando la tendencia se rompe — así te unes a las subidas pero no bajas desde el techo. Aviso honesto: en un bull estable, simplemente mantener sigue ganando.",
+            "rec.aggressive.style" => "Escudo Equilibrado (sigue mayormente invertido)",
+            "rec.aggressive.why" => "Te sientes cómodo con las oscilaciones y buscas crecimiento. Primero la respuesta honesta: ninguna estrategia que probamos superó a simplemente mantener. Si aun así quieres una red de seguridad, esta se queda totalmente invertida mientras el precio está por encima de su tendencia de largo plazo y baja a la mitad cuando cae por debajo, así conservas la mayor parte de la subida y suavizas los peores desplomes.",
             "rec.aggressive.risk" => "Mayor participación",
-            "rec.conservative.style" => "Defensiva all-weather (preservación de capital)",
-            "rec.conservative.why" => "Quieres proteger el capital. Esta opera solo en tendencias alcistas y rangos tranquilos y se queda totalmente en efectivo en tendencias bajistas y chop volátil — el perfil de menor drawdown que ofrecemos. Ideal cuando prefieres perderte algo de subida antes que asumir una gran pérdida.",
+            "rec.conservative.style" => "Escudo de Drawdown (preservación de capital)",
+            "rec.conservative.why" => "Quieres proteger el capital. Esta mantiene la moneda mientras está por encima de su tendencia de largo plazo y pasa toda a efectivo cuando cae por debajo. En nuestras pruebas tuvo una pérdida máxima menor que mantener en 30 de 35 monedas, pero rindió menos que mantener Bitcoin. Ideal cuando prefieres perderte algo de subida antes que asumir una gran pérdida.",
             "rec.conservative.risk" => "Menor drawdown",
-            "rec.balanced.style" => "Defensiva — lateral y alta volatilidad",
-            "rec.balanced.why" => "Un punto intermedio. Compra caídas solo en los regímenes de alta volatilidad donde la ventaja realmente existe, y ganó dinero en las caídas donde simplemente mantener perdió 50–80%. Mejor para mercados laterales, a la baja o volátiles; se queda atrás en un bull fuerte.",
-            "rec.balanced.risk" => "Defensiva / drawdown gestionado",
+            "rec.balanced.style" => "Escudo Equilibrado (conserva la subida, recorta los desplomes)",
+            "rec.balanced.why" => "Un punto intermedio. Se queda totalmente invertida por encima de la tendencia de largo plazo y medio invertida por debajo. En nuestras pruebas tuvo una pérdida máxima menor que mantener en 32 de 35 monedas. No supera a mantener en retorno; hace los desplomes menos profundos.",
+            "rec.balanced.risk" => "Drawdown gestionado",
             _ => beginner_guide_text(Language::EnUs, key),
         },
     }
@@ -231,27 +231,29 @@ fn recommend(risk: RiskAns, goal: GoalAns, horizon: HorizonAns, capital: Capital
     };
 
     if aggressive && !conservative {
-        // Growth-leaning: ride uptrends, step aside when the trend breaks.
+        // Growth-leaning. Only gate-validated templates are recommended
+        // (strategy_library::publicly_validated): the Balanced Shield stays
+        // fully invested above trend and half-invested below it.
         Recommendation {
-            strategy_id: "trend_participation",
+            strategy_id: "balanced_shield",
             style_key: "rec.aggressive.style",
             why_key: "rec.aggressive.why",
             suggested_alloc_usd: alloc / 2,
             risk_key: "rec.aggressive.risk",
         }
     } else if conservative {
-        // Capital preservation: cash in bear trends + volatile chop.
+        // Capital preservation: all cash below the long-term trend.
         Recommendation {
-            strategy_id: "regime_defensive",
+            strategy_id: "drawdown_shield",
             style_key: "rec.conservative.style",
             why_key: "rec.conservative.why",
             suggested_alloc_usd: alloc,
             risk_key: "rec.conservative.risk",
         }
     } else {
-        // Middle ground: the flagship defensive vol-gated mean-reversion.
+        // Middle ground: same Balanced Shield, larger suggested allocation.
         Recommendation {
-            strategy_id: "vol_gated_mean_reversion",
+            strategy_id: "balanced_shield",
             style_key: "rec.balanced.style",
             why_key: "rec.balanced.why",
             suggested_alloc_usd: alloc * 3 / 4,

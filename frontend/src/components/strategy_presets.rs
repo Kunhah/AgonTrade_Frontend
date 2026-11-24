@@ -177,6 +177,18 @@ fn StrategyPresetCard(
                 { format!("{} {}", t(lang, "strategy_preset.best_for_label"), tpl.category) } }
             div { style: "display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.5rem;",
                 h3 { style: "margin: 0; font-size: 1.08rem; color: var(--text-primary);", "{tpl.name}" }
+                // Listed without passing a validation gate (product decision).
+                if tpl.status == "experimental" {
+                    span {
+                        title: match lang {
+                            Language::PtBr => "Não passou no nosso teste de validação. Listada como estratégia experimental; leia os números antes de usar.",
+                            Language::Es => "No pasó nuestra prueba de validación. Listada como estrategia experimental; lee los números antes de usarla.",
+                            _ => "Did not pass our validation test. Listed as an experimental strategy; read the numbers before using it.",
+                        },
+                        style: "padding: 0.12rem 0.5rem; border-radius: 999px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(255,107,53,0.12); border: 1px solid rgba(255,107,53,0.5); color: #ff6b35; cursor: help; white-space: nowrap;",
+                        { match lang { Language::PtBr => "Experimental · não validada", Language::Es => "Experimental · no validada", _ => "Experimental · not validated" } }
+                    }
+                }
                 // Flagged parameter variant of a validated mechanism — never hidden.
                 if tpl.is_variant {
                     span {

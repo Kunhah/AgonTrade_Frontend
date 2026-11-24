@@ -77,7 +77,7 @@ use crate::components::{news_nav_item::NewsNavItem, site_banner::SiteBanner};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::pages::{
     affiliate::AffiliatePage,
-    blog::{BlogPage, BlogPostPage},
+    blog::{get_blog_posts, BlogPage, BlogPostPage, PostKind},
     business::BusinessPage,
     news::NewsPage,
     business_request::BusinessRequestPage,
@@ -120,9 +120,17 @@ fn download_nav_link(_language: Language) -> Element {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn blog_nav_item(language: Language) -> Element {
+    // Two sections: short answers (always) and long-form articles, which only
+    // get a nav link once there is one to read.
+    let has_long_form = get_blog_posts().iter().any(|post| post.kind() == PostKind::Blog);
     rsx! {
         li { class: "nav-item",
-            Link { class: "nav-link", to: Route::BlogRoute { lang: language }, { t(language, "nav.blog") } }
+            Link { class: "nav-link", to: Route::AnswersRoute { lang: language }, { t(language, "nav.answers") } }
+        }
+        if has_long_form {
+            li { class: "nav-item",
+                Link { class: "nav-link", to: Route::BlogRoute { lang: language }, { t(language, "nav.blog") } }
+            }
         }
     }
 }
@@ -653,6 +661,14 @@ pub enum Route {
     BlogPostAuto { slug: String },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/answers")]
+    AnswersAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/answers/:slug")]
+    AnswerPostAuto { slug: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/news")]
     NewsAuto {},
 
@@ -915,6 +931,14 @@ pub enum Route {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/blog/:slug")]
     BlogPostRoute { lang: Language, slug: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/answers")]
+    AnswersRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/answers/:slug")]
+    AnswerPostRoute { lang: Language, slug: String },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/news")]
@@ -1402,13 +1426,25 @@ fn ComparisonSeoAuto(competitor: String) -> Element {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BlogRoute(lang: Language) -> Element {
-    rsx!( BlogPage { lang } )
+    rsx!( BlogPage { lang, kind: PostKind::Blog } )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BlogPostRoute(lang: Language, slug: String) -> Element {
-    rsx!( BlogPostPage { lang, slug } )
+    rsx!( BlogPostPage { lang, kind: PostKind::Blog, slug } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn AnswersRoute(lang: Language) -> Element {
+    rsx!( BlogPage { lang, kind: PostKind::Answers } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn AnswerPostRoute(lang: Language, slug: String) -> Element {
+    rsx!( BlogPostPage { lang, kind: PostKind::Answers, slug } )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2112,6 +2148,33 @@ fn BlogAuto() -> Element {
 
     use_effect(move || {
         navigator.replace(Route::BlogRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn AnswersAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::AnswersRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn AnswerPostAuto(slug: String) -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    let slug = slug.clone();
+
+    use_effect(move || {
+        navigator.replace(Route::AnswerPostRoute { lang: preferred, slug: slug.clone() });
     });
 
     rsx!( div {} )
@@ -2837,6 +2900,8 @@ mod tests {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             assert!(matches!(Route::from_str("/blog"), Ok(Route::BlogAuto {})));
+            assert!(matches!(Route::from_str("/answers"), Ok(Route::AnswersAuto {})));
+            assert!(matches!(Route::from_str("/answers/example-post"), Ok(Route::AnswerPostAuto { slug }) if slug == "example-post"));
             assert!(matches!(Route::from_str("/blog/example-post"), Ok(Route::BlogPostAuto { slug }) if slug == "example-post"));
             assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
             assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
@@ -3031,6 +3096,8 @@ fn current_language(route: &Route) -> Language {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BlogRoute { lang }
         | Route::BlogPostRoute { lang, .. }
+        | Route::AnswersRoute { lang }
+        | Route::AnswerPostRoute { lang, .. }
         | Route::NewsRoute { lang }
         | Route::FreebiesRoute { lang }
         | Route::ToolsHubRoute { lang }
@@ -3089,6 +3156,8 @@ fn current_language(route: &Route) -> Language {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BlogAuto {}
         | Route::BlogPostAuto { .. }
+        | Route::AnswersAuto {}
+        | Route::AnswerPostAuto { .. }
         | Route::NewsAuto {}
         | Route::FreebiesAuto {}
         | Route::ToolsHubAuto {}
@@ -3185,6 +3254,12 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BlogPostAuto { slug } | Route::BlogPostRoute { slug, .. } => {
             Route::BlogPostRoute { lang: language, slug: slug.clone() }
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::AnswersAuto {} | Route::AnswersRoute { .. } => Route::AnswersRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::AnswerPostAuto { slug } | Route::AnswerPostRoute { slug, .. } => {
+            Route::AnswerPostRoute { lang: language, slug: slug.clone() }
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::NewsAuto {} | Route::NewsRoute { .. } => Route::NewsRoute { lang: language },

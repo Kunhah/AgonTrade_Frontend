@@ -274,14 +274,42 @@ pub fn home_seo(lang: Language) -> SeoContent {
     }
 }
 
-pub fn blog_seo(lang: Language) -> SeoContent {
+/// Which section a post lives in.
+///
+/// The library has two audiences and they get two URLs. `Answers` are short,
+/// direct, structured pages written to be found and quoted by search and AI
+/// answer engines. `Blog` posts are long-form pieces written for people to
+/// read start to finish. The kind is derived from the body length (see
+/// [`LONG_FORM_WORDS`]) rather than stored, so it needs no database column and
+/// a post moves sections by itself when it is rewritten at length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostKind {
+    Answers,
+    Blog,
+}
+
+impl PostKind {
+    /// URL segment: `/en-us/answers/<slug>` or `/en-us/blog/<slug>`.
+    pub fn seg(self) -> &'static str {
+        match self {
+            PostKind::Answers => "answers",
+            PostKind::Blog => "blog",
+        }
+    }
+}
+
+pub fn blog_seo(lang: Language, kind: PostKind) -> SeoContent {
+    let (title, description) = match kind {
+        PostKind::Blog => ("meta.blog.title", "meta.blog.description"),
+        PostKind::Answers => ("meta.answers.title", "meta.answers.description"),
+    };
     SeoContent {
-        title: t(lang, "meta.blog.title").to_string(),
-        description: t(lang, "meta.blog.description").to_string(),
-        path: page_path(lang, "blog"),
+        title: t(lang, title).to_string(),
+        description: t(lang, description).to_string(),
+        path: page_path(lang, kind.seg()),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
-        alternates: alternate_locales("blog"),
+        alternates: alternate_locales(kind.seg()),
     }
 }
 
@@ -290,12 +318,13 @@ pub fn blog_seo(lang: Language) -> SeoContent {
 /// canonical URL, title, and description to be useful search results.
 pub fn blog_post_seo(
     _lang: Language,
+    kind: PostKind,
     slug: &str,
     title: &str,
     excerpt: &str,
     image: Option<&str>,
 ) -> SeoContent {
-    let english_path = page_path(Language::EnUs, &format!("blog/{slug}"));
+    let english_path = page_path(Language::EnUs, &format!("{}/{slug}", kind.seg()));
     SeoContent {
         title: format!("{title} | AgonTrade Research"),
         description: excerpt.to_string(),
@@ -887,7 +916,7 @@ mod tests {
 
     #[test]
     fn english_articles_do_not_claim_unavailable_translations() {
-        let seo = blog_post_seo(Language::PtBr, "test-post", "Test", "Excerpt", None);
+        let seo = blog_post_seo(Language::PtBr, PostKind::Blog, "test-post", "Test", "Excerpt", None);
         assert_eq!(seo.path, "/en-us/blog/test-post/");
         assert_eq!(seo.alternates.len(), 2);
         assert!(seo

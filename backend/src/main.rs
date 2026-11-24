@@ -8682,6 +8682,7 @@ macro_rules! csp_directives {
          img-src 'self' data: https:; \
          font-src 'self'; \
          connect-src 'self' https://api.binance.com wss://stream.binance.com \
+         https://coins.llama.fi https://yields.llama.fi \
          wss://ws.kraken.com wss://ws-feed.exchange.coinbase.com wss://ws.bitstamp.net \
          https://www.googletagmanager.com https://www.google-analytics.com \
          https://*.google-analytics.com https://*.analytics.google.com \

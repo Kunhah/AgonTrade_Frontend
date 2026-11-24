@@ -22,6 +22,9 @@ use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, portfolio_seo};
 use crate::utils::http::{rest_json, rest_text};
 
+#[path = "portfolio_lab.rs"]
+mod lab;
+
 const PAGE_CSS: &str = r#"
 .pf {
     --pf-mono: "IBM Plex Mono", SFMono-Regular, Consolas, monospace;
@@ -205,7 +208,56 @@ const PAGE_CSS: &str = r#"
 .pf-plan + .pf-plan { margin-top: 12px; }
 .pf-plan .pf-panel-b { display: grid; gap: 12px; }
 
-@media (max-width: 1100px) { .pf-grid { grid-template-columns: minmax(0, 1fr); } }
+.pf-models { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.pf-model { display: flex; flex-direction: column; }
+.pf-model .pf-panel-b { display: grid; gap: 12px; align-content: start; flex: 1; }
+.pf-model-for { margin: 0; color: var(--pf-text-2); font-size: var(--eq-text-sm); line-height: 1.5; max-width: 60ch; }
+.pf-mix { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--pf-tertiary); }
+.pf-mix i { display: block; height: 100%; }
+.pf-mix i + i { box-shadow: inset 2px 0 0 var(--pf-raised); }
+.pf-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font: 500 var(--eq-text-xs)/1.3 var(--pf-mono); font-variant-numeric: tabular-nums; color: var(--pf-text-2); }
+.pf-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.pf-legend .sw { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.pf-model .pf-table { font-size: var(--eq-text-xs); }
+.pf-model-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--eq-edge); }
+.pf-model-foot .meta { font: 400 var(--eq-text-xs)/1.4 var(--pf-mono); color: var(--pf-muted); }
+
+.pf-lab { display: grid; gap: 14px; }
+.pf-lab-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 12px; }
+.pf-lab-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 6px 0 0; padding-top: 12px; border-top: 1px solid var(--eq-edge); font: 600 var(--eq-text-sm)/1.3 Inter, sans-serif; color: var(--pf-text); }
+.pf-lab-h .meta { font: 400 var(--eq-text-xs)/1.4 var(--pf-mono); color: var(--pf-muted); font-variant-numeric: tabular-nums; }
+.pf-lab-note { margin: 0; color: var(--pf-muted); font-size: var(--eq-text-xs); line-height: 1.5; max-width: 80ch; }
+.pf-sw { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 2px; vertical-align: 0; }
+.pf-sort { appearance: none; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; text-decoration: underline dotted rgba(237, 243, 248, 0.25); text-underline-offset: 3px; }
+.pf-sort:hover, .pf-sort.on { color: var(--pf-text); }
+.pf-sort.on::after { content: " ↓"; }
+.pf-range-h { min-width: 180px; }
+.pf-range-c { min-width: 180px; }
+.pf-range { position: relative; height: 12px; margin-bottom: 3px; }
+.pf-range i { position: absolute; top: 0; display: block; }
+.pf-range .bar { top: 3px; height: 6px; border-radius: 3px; }
+.pf-range .mid { width: 2px; height: 12px; margin-left: -1px; background: var(--pf-text); box-shadow: 0 0 0 2px var(--pf-raised); }
+.pf-range .start { width: 1px; height: 12px; background: var(--pf-muted); opacity: 0.6; }
+.pf-range-v { font: 400 var(--eq-text-2xs)/1.3 var(--pf-mono); color: var(--pf-muted); font-variant-numeric: tabular-nums; }
+.pf-chart { display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: 220px auto; gap: 4px 6px; }
+.pf-chart-y { position: relative; }
+.pf-chart-y span { position: absolute; right: 0; transform: translateY(-50%); font: 400 var(--eq-text-2xs)/1 var(--pf-mono); color: var(--pf-muted); font-variant-numeric: tabular-nums; }
+.pf-chart-plot { position: relative; min-width: 0; }
+.pf-chart-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pf-chart-plot .grid { stroke: rgba(237, 243, 248, 0.07); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pf-chart-plot .base { stroke: rgba(237, 243, 248, 0.28); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.pf-chart-plot .cross { stroke: rgba(237, 243, 248, 0.45); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pf-chart-plot .hit { fill: transparent; }
+.pf-chart-x { grid-column: 2; display: flex; justify-content: space-between; font: 400 var(--eq-text-2xs)/1 var(--pf-mono); color: var(--pf-muted); }
+.pf-tip { position: absolute; top: 6px; margin-left: 10px; min-width: 190px; padding: 8px 10px; border: 1px solid var(--eq-edge-strong); border-radius: 8px; background: var(--pf-tertiary); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); pointer-events: none; font-size: var(--eq-text-xs); z-index: 2; }
+.pf-tip.left { transform: translateX(-100%); margin-left: -10px; }
+.pf-tip strong { display: block; margin-bottom: 4px; font: 600 var(--eq-text-2xs)/1.4 var(--pf-mono); color: var(--pf-text-2); }
+.pf-tip .row { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; align-items: center; gap: 8px; line-height: 1.6; }
+.pf-tip .sw { width: 9px; height: 9px; border-radius: 2px; }
+.pf-tip .l { color: var(--pf-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-tip .v { font-family: var(--pf-mono); color: var(--pf-text); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1100px) { .pf-grid, .pf-models { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
     .pf { padding: 5.5rem var(--eq-space-4) var(--eq-space-12); }
     .pf-title { font-size: var(--eq-text-2xl); }
@@ -275,6 +327,11 @@ struct Pf {
     add_open: Signal<Option<&'static str>>,
     holdings_query: Signal<String>,
     sim_from: Signal<String>,
+    /// Model-portfolio id the rebalance form should start from, set by
+    /// "Use as rebalance plan" and cleared when that form closes.
+    plan_seed: Signal<Option<&'static str>>,
+    /// Which comparison the model lab shows; DeFi cards switch it.
+    lab_set: Signal<lab::Set>,
 }
 
 impl Pf {
@@ -758,11 +815,14 @@ pub fn PortfolioWorkspace(lang: Language, embedded: bool, #[props(default)] init
         "connections" | "sources" => "connections",
         "defi" => "defi",
         "rebalance" => "rebalance",
+        "models" => "models",
         _ => "overview",
     });
     let add_open = use_signal(|| None::<&'static str>);
     let holdings_query = use_signal(String::new);
     let sim_from = use_signal(String::new);
+    let plan_seed = use_signal(|| None::<&'static str>);
+    let lab_set = use_signal(|| lab::Set::Models);
     let mut syncing = use_signal(|| false);
 
     let pf = use_context_provider(|| Pf {
@@ -774,6 +834,8 @@ pub fn PortfolioWorkspace(lang: Language, embedded: bool, #[props(default)] init
         add_open,
         holdings_query,
         sim_from,
+        plan_seed,
+        lab_set,
     });
 
     use_effect(move || {
@@ -853,14 +915,16 @@ pub fn PortfolioWorkspace(lang: Language, embedded: bool, #[props(default)] init
                 .filter(|r| r.get("metrics").and_then(|m| m.get("is_near_liquidation")).and_then(|x| x.as_bool()).unwrap_or(false))
                 .count();
             let n_plans = d.plans.len();
-            let tabs: [(&'static str, &'static str, usize, bool); 5] = [
+            let tabs: [(&'static str, &'static str, usize, bool); 6] = [
                 ("overview", "pf.tab.overview", 0, false),
                 ("holdings", "pf.tab.holdings", n_hold, false),
                 ("connections", "pf.tab.connections", n_src, false),
                 ("defi", "pf.tab.defi", if near_liq > 0 { near_liq } else { n_defi }, near_liq > 0),
+                ("models", "pf.tab.models", 0, false),
                 ("rebalance", "pf.tab.rebalance", n_plans, false),
             ];
-            let panel = if !has_sources && d.holdings.is_empty() && d.onchain.is_empty() && v != "connections" {
+            // Model portfolios need no connection to browse, so they skip onboarding.
+            let panel = if !has_sources && d.holdings.is_empty() && d.onchain.is_empty() && v != "connections" && v != "models" {
                 rsx! { Onboarding {} }
             } else {
                 match v {
@@ -868,6 +932,7 @@ pub fn PortfolioWorkspace(lang: Language, embedded: bool, #[props(default)] init
                     "connections" => rsx! { ConnectionsView {} },
                     "defi" => rsx! { DefiView {} },
                     "rebalance" => rsx! { RebalanceView {} },
+                    "models" => rsx! { ModelsView {} },
                     _ => rsx! { OverviewView {} },
                 }
             };
@@ -1091,6 +1156,10 @@ fn Onboarding() -> Element {
                     button { r#type: "button", class: "pf-btn", onclick: start("defi"),
                         Icon { name: "wallet", size: 14 }
                         { t(lang, "pf.onboard.cta_wallet") }
+                    }
+                    button { r#type: "button", class: "pf-btn ghost", onclick: move |_| { let mut view = pf.view; view.set("models"); },
+                        Icon { name: "pie-chart", size: 14 }
+                        { t(lang, "pf.models.browse") }
                     }
                 }
             }
@@ -2202,6 +2271,284 @@ fn DefiView() -> Element {
     }
 }
 
+// ──────────────────────────── model portfolios ───────────────────────────────
+//
+// Fixed, rule-based allocations a user can start a rebalance plan from. They
+// are percentages only: the money is whatever sits in the bot account the
+// user picks, and nothing here reads the user's profile to suggest one. The
+// shape follows the buy-and-hold research (2026-11): holding beat the active
+// strategies after multiple-testing checks, and the one effect that held up
+// was a smaller drawdown, so every model is a hold plus a cash reserve kept in
+// place by a rebalance band. There are deliberately no DeFi models: contract,
+// depeg and liquidation risk do not show up in price history.
+
+struct ModelPortfolio {
+    id: &'static str,
+    name: &'static str,
+    who: &'static str,
+    /// "low" | "medium" | "high", relative to the other models (all crypto is volatile).
+    swing: &'static str,
+    /// (asset, percent); sums to 100 and the quote asset (USDT) is the cash reserve.
+    targets: &'static [(&'static str, u32)],
+    /// Drift, in percentage points, before the plan trades back to target.
+    band_pct: u32,
+    /// Holds DeFi positions: lab only, since a rebalance plan trades on an exchange.
+    defi: bool,
+}
+
+const MODEL_PORTFOLIOS: &[ModelPortfolio] = &[
+    ModelPortfolio {
+        id: "defensive",
+        name: "pf.models.defensive.name",
+        who: "pf.models.defensive.who",
+        swing: "low",
+        targets: &[("BTC", 35), ("ETH", 15), ("USDT", 50)],
+        band_pct: 5,
+        defi: false,
+    },
+    ModelPortfolio {
+        id: "btc_reserve",
+        name: "pf.models.btc_reserve.name",
+        who: "pf.models.btc_reserve.who",
+        swing: "medium",
+        targets: &[("BTC", 80), ("USDT", 20)],
+        band_pct: 10,
+        defi: false,
+    },
+    ModelPortfolio {
+        id: "core",
+        name: "pf.models.core.name",
+        who: "pf.models.core.who",
+        swing: "medium",
+        targets: &[("BTC", 60), ("ETH", 30), ("USDT", 10)],
+        band_pct: 5,
+        defi: false,
+    },
+    ModelPortfolio {
+        id: "core_plus",
+        name: "pf.models.core_plus.name",
+        who: "pf.models.core_plus.who",
+        swing: "high",
+        targets: &[("BTC", 50), ("ETH", 25), ("SOL", 10), ("USDT", 15)],
+        band_pct: 5,
+        defi: false,
+    },
+    // DeFi twins: same shape as an exchange model, with ETH staked through
+    // Lido and cash lent on Aave, so the lab isolates what DeFi adds.
+    ModelPortfolio {
+        id: "defensive_earning",
+        name: "pf.models.defensive_earning.name",
+        who: "pf.models.defensive_earning.who",
+        swing: "low",
+        targets: &[("BTC", 35), ("WSTETH", 15), ("AUSDC", 50)],
+        band_pct: 5,
+        defi: true,
+    },
+    ModelPortfolio {
+        id: "core_staked",
+        name: "pf.models.core_staked.name",
+        who: "pf.models.core_staked.who",
+        swing: "medium",
+        targets: &[("BTC", 60), ("WSTETH", 30), ("AUSDC", 10)],
+        band_pct: 5,
+        defi: true,
+    },
+    ModelPortfolio {
+        id: "stable_yield",
+        name: "pf.models.stable_yield.name",
+        who: "pf.models.stable_yield.who",
+        swing: "low",
+        targets: &[("AUSDC", 50), ("SDAI", 50)],
+        band_pct: 5,
+        defi: true,
+    },
+];
+
+/// The model's series color in the lab, so a card and its line match.
+fn model_color(id: &str) -> &'static str {
+    lab::model_color(id)
+}
+
+fn model_by_id(id: &str) -> Option<&'static ModelPortfolio> {
+    MODEL_PORTFOLIOS.iter().find(|m| m.id == id)
+}
+
+/// Stablecoins all count as the model's cash reserve when comparing mixes.
+fn is_cash(symbol: &str) -> bool {
+    matches!(symbol, "USDT" | "USDC" | "FDUSD" | "DAI" | "TUSD" | "USDE" | "BUSD" | "USD")
+}
+
+fn asset_color(symbol: &str) -> &'static str {
+    match symbol {
+        "BTC" => "#f2a900",
+        "ETH" | "WSTETH" | "RETH" => "#8c9eff",
+        "AUSDC" | "SDAI" | "SUSDE" => "#5f8fb0",
+        "SOL" => "#3fcf9b",
+        "USDT" => "#6b7a8a",
+        _ => "#00b2fc",
+    }
+}
+
+#[component]
+fn ModelsView() -> Element {
+    let pf = use_context::<Pf>();
+    let lang = pf.lang;
+    // Exchange balances only, like "use current mix" in the plan form: the
+    // plan can only rebalance what sits on the exchange.
+    let d = pf.data.read();
+    let (rows, total) = by_asset(&d, false);
+    drop(d);
+    let current: Vec<(String, f64)> = rows.into_iter().map(|r| (r.symbol, r.value)).collect();
+    let mixes: Vec<lab::Mix> = MODEL_PORTFOLIOS
+        .iter()
+        .enumerate()
+        .map(|(_, m)| lab::Mix {
+            key: m.id.to_string(),
+            label: t(lang, m.name).to_string(),
+            targets: m.targets.iter().map(|(a, p)| (a.to_string(), *p as f64 / 100.0)).collect(),
+            band: m.band_pct as f64 / 100.0,
+            color: model_color(m.id),
+        })
+        .collect();
+    rsx! {
+        div { class: "pf-stack",
+            div { class: "pf-note", style: "font-size: var(--eq-text-sm);",
+                Icon { name: "info", size: 14 }
+                span { { t(lang, "pf.models.explain") } }
+            }
+            div { class: "pf-models",
+                for m in MODEL_PORTFOLIOS.iter().filter(|m| !m.defi) {
+                    ModelCard { key: "{m.id}", id: m.id, current: current.clone(), total }
+                }
+            }
+            h3 { class: "pf-lab-h", { t(lang, "pf.models.defi_title") } }
+            div { class: "pf-note", style: "font-size: var(--eq-text-sm);",
+                Icon { name: "layers", size: 14 }
+                span { { t(lang, "pf.models.no_defi") } }
+            }
+            div { class: "pf-models",
+                for m in MODEL_PORTFOLIOS.iter().filter(|m| m.defi) {
+                    ModelCard { key: "{m.id}", id: m.id, current: current.clone(), total }
+                }
+            }
+            lab::ModelLab { mixes, holdings: current.clone() }
+            div { class: "pf-note caution",
+                Icon { name: "alert", size: 14 }
+                span { { t(lang, "pf.models.disclaimer") } }
+            }
+        }
+    }
+}
+
+#[component]
+fn ModelCard(id: &'static str, current: Vec<(String, f64)>, total: f64) -> Element {
+    let pf = use_context::<Pf>();
+    let lang = pf.lang;
+    let Some(m) = model_by_id(id) else { return rsx! {} };
+    let swing = match m.swing { "low" => t(lang, "pf.risk.low"), "high" => t(lang, "pf.risk.high"), _ => t(lang, "pf.risk.medium") };
+    let swing_chip = match m.swing { "low" => "pf-chip good", "high" => "pf-chip warn", _ => "pf-chip" };
+
+    // Today's share of each model asset; stablecoins pool into the cash line.
+    let compare: Vec<(&'static str, u32, f64)> = if total > 0.0 && !m.defi {
+        m.targets
+            .iter()
+            .map(|(a, p)| {
+                let v: f64 = current.iter().filter(|(s, _)| if *a == "USDT" { is_cash(s) } else { s == a }).map(|(_, v)| v).sum();
+                (*a, *p, v / total * 100.0)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let other = 100.0 - compare.iter().map(|c| c.2).sum::<f64>();
+
+    let use_model = move |_| {
+        let mut seed = pf.plan_seed;
+        let mut view = pf.view;
+        seed.set(Some(id));
+        view.set("rebalance");
+    };
+    let test_in_lab = move |_| {
+        let mut lab_set = pf.lab_set;
+        lab_set.set(lab::Set::Defi);
+        #[cfg(target_arch = "wasm32")]
+        if let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("pf-lab-h")) {
+            el.scroll_into_view();
+        }
+    };
+
+    rsx! {
+        section { class: "pf-panel pf-model", "aria-labelledby": "pf-model-{id}",
+            div { class: "pf-panel-h",
+                h2 { id: "pf-model-{id}",
+                    span { class: "pf-sw", style: "background: {model_color(id)};", "aria-hidden": "true" }
+                    { t(lang, m.name) }
+                }
+                span { class: swing_chip, { tf(lang, "pf.models.swing", &[("v", swing.to_string())]) } }
+            }
+            div { class: "pf-panel-b",
+                p { class: "pf-model-for", { t(lang, m.who) } }
+                div { class: "pf-mix", role: "img", "aria-label": m.targets.iter().map(|(a, p)| format!("{a} {p}%")).collect::<Vec<_>>().join(", "),
+                    for (a, p) in m.targets.iter() {
+                        i { key: "{a}", style: "width: {p}%; background: {asset_color(a)};" }
+                    }
+                }
+                ul { class: "pf-legend",
+                    for (a, p) in m.targets.iter() {
+                        li { key: "{a}",
+                            span { class: "sw", style: "background: {asset_color(a)};" }
+                            if *a == "USDT" { { tf(lang, "pf.models.cash", &[("a", a.to_string())]) } } else { { lab::asset_name(a) } }
+                            " {pct(lang, *p as f64, 0)}"
+                        }
+                    }
+                }
+                if !compare.is_empty() {
+                    div { class: "pf-scroll",
+                        table { class: "pf-table",
+                            thead { tr {
+                                th { { t(lang, "pf.col.asset") } }
+                                th { class: "r", { t(lang, "pf.models.col_model") } }
+                                th { class: "r", { t(lang, "pf.models.col_yours") } }
+                            } }
+                            tbody {
+                                for (a, p, yours) in compare.iter() {
+                                    tr { key: "{a}",
+                                        td { if *a == "USDT" { { t(lang, "pf.models.stables") } } else { "{a}" } }
+                                        td { class: "num", "{pct(lang, *p as f64, 0)}" }
+                                        td { class: "num dim", "{pct(lang, *yours, 1)}" }
+                                    }
+                                }
+                                if other > 0.05 {
+                                    tr {
+                                        td { { t(lang, "pf.models.other") } }
+                                        td { class: "num", "{pct(lang, 0.0, 0)}" }
+                                        td { class: "num dim", "{pct(lang, other, 1)}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "pf-model-foot",
+                if m.defi {
+                    span { class: "meta", { t(lang, "pf.models.lab_only") } }
+                    button { r#type: "button", class: "pf-btn sm", onclick: test_in_lab,
+                        Icon { name: "flask", size: 14 }
+                        { t(lang, "pf.models.test_in_lab") }
+                    }
+                } else {
+                    span { class: "meta", { tf(lang, "pf.models.band", &[("v", m.band_pct.to_string())]) } }
+                    button { r#type: "button", class: "pf-btn primary sm", onclick: use_model,
+                        Icon { name: "repeat", size: 14 }
+                        { t(lang, "pf.models.use") }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ──────────────────────────────── rebalance ──────────────────────────────────
 
 fn bot_label(bots: &[Value], bot_id: &str) -> String {
@@ -2240,7 +2587,7 @@ fn RebalanceView() -> Element {
     let lang = pf.lang;
     let mut creating = use_signal(|| false);
     let plans = pf.data.read().plans.clone();
-    let open = *creating.read() || plans.is_empty();
+    let open = *creating.read() || plans.is_empty() || pf.plan_seed.read().is_some();
     rsx! {
         div { class: "pf-stack",
             div { class: "pf-note", style: "font-size: var(--eq-text-sm);",
@@ -2476,17 +2823,23 @@ fn PlanForm(creating: Signal<bool>) -> Element {
     let pf = use_context::<Pf>();
     let lang = pf.lang;
     let bots = pf.data.read().bots.clone();
-    let mut name = use_signal(String::new);
+    let seed = pf.plan_seed.peek().and_then(model_by_id);
+    let mut plan_seed = pf.plan_seed;
+    let mut name = use_signal(|| seed.map(|m| t(lang, m.name).to_string()).unwrap_or_default());
     let mut bot_id = use_signal(|| bots.first().map(|b| opt_st(b, "id").or_else(|| opt_st(b, "bot_id")).unwrap_or_default()).unwrap_or_default());
     let mut quote = use_signal(|| "USDT".to_string());
-    let mut targets = use_signal(|| vec![
-        TargetDraft { asset: "BTC".into(), pct: "50".into() },
-        TargetDraft { asset: "ETH".into(), pct: "30".into() },
-        TargetDraft { asset: "USDT".into(), pct: "20".into() },
-    ]);
-    let mut threshold = use_signal(|| "5".to_string());
+    let mut targets = use_signal(|| match seed {
+        Some(m) => m.targets.iter().map(|(a, p)| TargetDraft { asset: (*a).into(), pct: format!("{p}") }).collect(),
+        None => vec![
+            TargetDraft { asset: "BTC".into(), pct: "50".into() },
+            TargetDraft { asset: "ETH".into(), pct: "30".into() },
+            TargetDraft { asset: "USDT".into(), pct: "20".into() },
+        ],
+    });
+    let mut threshold = use_signal(|| seed.map(|m| format!("{}", m.band_pct)).unwrap_or_else(|| "5".to_string()));
     let mut min_trade = use_signal(|| "10".to_string());
-    let mut cooldown = use_signal(|| "5".to_string());
+    // Models rebalance at most once a day; churn costs fees and buys nothing.
+    let mut cooldown = use_signal(|| if seed.is_some() { "1440".to_string() } else { "5".to_string() });
     let mut start_active = use_signal(|| true);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -2565,6 +2918,7 @@ fn PlanForm(creating: Signal<bool>) -> Element {
                 Ok(_) => {
                     pf.say(Tone::Ok, t(lang, "pf.reb.created"), Vec::new());
                     creating.set(false);
+                    plan_seed.set(None);
                     pf.refresh();
                 }
                 Err(err) => {
@@ -2596,8 +2950,13 @@ fn PlanForm(creating: Signal<bool>) -> Element {
         section { class: "pf-panel", "aria-labelledby": "pf-plan-h",
             div { class: "pf-panel-h",
                 h2 { id: "pf-plan-h", { t(lang, "pf.reb.new") } }
-                if has_plans {
-                    button { r#type: "button", class: "pf-btn ghost sm", onclick: move |_| creating.set(false), { t(lang, "pf.action.cancel") } }
+                if has_plans || seed.is_some() {
+                    button { r#type: "button", class: "pf-btn ghost sm", onclick: move |_| { creating.set(false); plan_seed.set(None); }, { t(lang, "pf.action.cancel") } }
+                }
+            }
+            if let Some(m) = seed {
+                div { class: "pf-panel-b", style: "padding-bottom: 0;",
+                    div { class: "pf-note", Icon { name: "info", size: 14 } span { { tf(lang, "pf.models.seeded", &[("m", t(lang, m.name).to_string())]) } } }
                 }
             }
             form { class: "pf-panel-b pf-form", onsubmit: submit,
@@ -2670,6 +3029,41 @@ fn PlanForm(creating: Signal<bool>) -> Element {
                         if *busy.read() { { t(lang, "pf.reb.creating") } } else { { t(lang, "pf.reb.create") } }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    #[test]
+    fn every_model_sums_to_100_with_unique_assets_and_ids() {
+        for (i, m) in MODEL_PORTFOLIOS.iter().enumerate() {
+            assert_eq!(m.targets.iter().map(|(_, p)| p).sum::<u32>(), 100, "{}", m.id);
+            for (j, (a, _)) in m.targets.iter().enumerate() {
+                assert!(!m.targets[..j].iter().any(|(b, _)| b == a), "{} repeats {a}", m.id);
+            }
+            assert!(m.band_pct > 0 && m.band_pct <= 100, "{}", m.id);
+            assert!(!MODEL_PORTFOLIOS[..i].iter().any(|o| o.id == m.id), "duplicate id {}", m.id);
+            assert!(model_by_id(m.id).is_some());
+        }
+    }
+
+    #[test]
+    fn defi_models_hold_only_known_feeds_and_exchange_models_hold_none() {
+        for m in MODEL_PORTFOLIOS {
+            let has_defi = m.targets.iter().any(|(a, _)| lab::is_defi(a));
+            assert_eq!(has_defi, m.defi, "{}", m.id);
+        }
+    }
+
+    #[test]
+    fn every_model_string_is_translated() {
+        for m in MODEL_PORTFOLIOS {
+            for key in [m.name, m.who] {
+                assert_ne!(t(Language::EnUs, key), key, "missing en-us copy for {key}");
             }
         }
     }

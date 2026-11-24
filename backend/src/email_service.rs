@@ -2269,7 +2269,7 @@ fn newsletter_welcome_html() -> String {
             r#"<div class="hero">
   <h1>You're in.</h1>
   <p>Thanks for subscribing. We will send product drops, market signals, and strategy guides.</p>
-  <a class="cta" href="{base}/blog">Read the latest</a>
+  <a class="cta" href="{base}/answers">Read the latest</a>
 </div>"#,
             base = email_site_url()
         ),

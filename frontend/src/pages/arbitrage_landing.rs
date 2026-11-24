@@ -100,7 +100,7 @@ pub fn ArbitrageTerminalLandingPage(lang: Language) -> Element {
         crate::utils::post_login::ARBITRAGE
     );
     // Research articles exist in English only; link the canonical URL.
-    let funding_article = "/en-us/blog/funding-rates-explained/";
+    let funding_article = "/en-us/answers/funding-rates-explained/";
     let faqs = arbitrage_terminal_faqs(lang);
 
     rsx! {

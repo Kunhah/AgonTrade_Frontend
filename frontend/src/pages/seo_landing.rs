@@ -118,13 +118,13 @@ fn sl_en(key: &'static str) -> &'static str {
         "step.4" => "Run it in paper mode against live prices. Promote it to live capital only once you have seen how it behaves — and start small.",
 
         "research.title" => "What our own research says about {symbol} strategies",
-        "research.body" => "We ran roughly 3.5 million backtests and published the failures alongside the one result that survived. These verdicts apply to the strategy families you can run here, and none of them is a forecast.",
-        "research.fundingfade" => "Funding fade — the only edge we ratified. Fading extreme perpetual funding on BTC and ETH cleared realistic costs out-of-sample (pooled t = 3.36). It needs a perpetual futures market, so it does not apply to spot-only assets.",
+        "research.body" => "We ran roughly 3.5 million backtests and published the failures alongside the few results that held up: trend rules that made crashes smaller, not strategies that beat holding. These verdicts apply to the strategy families you can run here, and none of them is a forecast.",
+        "research.fundingfade" => "Funding fade — not confirmed. An earlier test looked strong (pooled t = 3.36), but a replay of the live bot's exact rules on BTC and ETH from 2022 to 2026 was not statistically significant. It made about 16% a year, lost money at double fees, and had a 59% worst drawdown. It needs a perpetual futures market.",
         "research.signal" => "Price-indicator strategies — no configuration we tested survived rolling multi-fold walk-forward validation. Single flattering backtests are exactly what walk-forward is there to catch.",
         "research.grid" => "Grid — weak. It did not clear our ratified-edge bar in testing. It remains available as a tool, not as a validated edge.",
         "research.mm" => "Market making — failed. The raw edge was negative before a single fee was paid.",
         "research.donchian" => "Donchian breakout — unratified. Implemented and testable, never validated as an edge.",
-        "research.shield" => "Drawdown Shield — a trend filter plus volatility targeting cut maximum drawdown by roughly 35-40% in backtests. It is a risk tool, it is backtest-only today, and it is not an alpha claim.",
+        "research.shield" => "Drawdown Shield — a long-term trend filter with volatility sizing had a smaller worst loss than holding on 30 of 35 coins in an exact replay, net of fees. It is a risk tool, not a claim to beat holding: it earned less than holding Bitcoin.",
         "research.hub.title" => "What our own research says about each strategy family",
         "research.more" => "Grid, Donchian breakout and market making were tested too. See every verdict, including the ones that failed.",
 
@@ -134,7 +134,7 @@ fn sl_en(key: &'static str) -> &'static str {
         "faq.asset.q1" => "Can I automate {symbol} trading?",
         "faq.asset.a1" => "Yes, on any connected exchange account that lists the market. AgonTrade places orders through the venue's trading API using credentials you control. Confirm that your account, region and required order types support the market before enabling live execution.",
         "faq.asset.q2" => "Which strategy works best for {symbol}?",
-        "faq.asset.a2" => "We will not name one, because our own testing does not support that claim. No price-indicator configuration we tested survived rolling walk-forward validation, and the single edge we did ratify — funding fade — only applies to perpetual futures on the largest assets. Build a strategy, run the validation, and let the verdict decide.",
+        "faq.asset.a2" => "We will not name one, because our own testing does not support that claim. No price-indicator configuration we tested survived rolling walk-forward validation, and funding fade, our strongest earlier candidate, did not hold up when we replayed the live rules. Build a strategy, run the validation, and let the verdict decide.",
         "faq.asset.q3" => "Do I need to move my {symbol} anywhere?",
         "faq.asset.a3" => "No. Your coins stay in your exchange account. AgonTrade holds an encrypted trade-only API key and never has withdrawal permission.",
 
@@ -182,7 +182,7 @@ fn sl_en(key: &'static str) -> &'static str {
 
         // Per-class research note. Opens the verdict list so two assets in
         // different classes do not read as the same page with a ticker swapped.
-        "fit.l1" => "For a programmable layer-1, the practical question is whether the perpetual market is deep enough for funding-based strategies. Where it is, that is the only family we ratified; where it is not, you are back to price-indicator rules, none of which survived our validation.",
+        "fit.l1" => "For a programmable layer-1, the practical question is whether the perpetual market is deep enough for funding-based strategies. Where it is, funding strategies become possible, though none has passed our profit test yet; where it is not, you are back to price rules, which at best reduced drawdowns in our tests.",
         "fit.pow" => "This is the most efficiently priced corner of crypto. Spreads are tight enough that execution cost is rarely the reason a strategy fails here — the reason is that the inefficiency you found was noise. Expect walk-forward to be harsh, and treat it as the feature rather than the bug.",
         "fit.l2" => "Because a layer-2 tracks its settlement chain closely, a strategy tested here is largely a leveraged bet on that layer-1. Validate it against the underlying chain too before concluding the edge is specific to this token.",
         "fit.defi" => "Protocol tokens react to governance votes, fee-switch decisions and TVL migrations that price history alone does not encode. A rule tuned purely on candles is fitting to events it cannot see coming, which is one reason these fail out-of-sample so reliably.",
@@ -196,7 +196,7 @@ fn sl_en(key: &'static str) -> &'static str {
         "vkind.regulated.name" => "Regulated spot exchange",
         "vkind.regulated.body" => "Operates under stricter licensing in its home markets. Listings are more conservative and slower to arrive, and some markets are gated by region.",
         "vkind.derivs.name" => "Derivatives venue",
-        "vkind.derivs.body" => "Perpetual futures rather than spot. Positions are leveraged and carry funding payments and a liquidation price — the funding stream is also what our one ratified strategy trades.",
+        "vkind.derivs.body" => "Perpetual futures rather than spot. Positions are leveraged and carry funding payments and a liquidation price — the funding stream is also what our funding-fade and cash-and-carry bots trade.",
         "vkind.breadth.name" => "Broad-listing exchange",
         "vkind.breadth.body" => "Lists smaller and newer assets earlier than the majors do. That breadth comes with thinner books, so slippage and minimum order size deserve more attention.",
 
@@ -270,13 +270,13 @@ fn sl_pt(key: &'static str) -> &'static str {
         "step.4" => "Rode em modo simulado com preços ao vivo. Só promova para capital real depois de ver como ela se comporta — e comece pequeno.",
 
         "research.title" => "O que nossa própria pesquisa diz sobre estratégias de {symbol}",
-        "research.body" => "Rodamos cerca de 3,5 milhões de backtests e publicamos os fracassos junto com o único resultado que sobreviveu. Estes vereditos valem para as famílias de estratégia que você pode rodar aqui, e nenhum deles é uma previsão.",
-        "research.fundingfade" => "Funding fade — a única vantagem que ratificamos. Operar contra o funding extremo em perpétuos de BTC e ETH superou custos realistas fora da amostra (t = 3,36 agregado). Exige um mercado de futuros perpétuos, então não se aplica a ativos apenas à vista.",
+        "research.body" => "Rodamos cerca de 3,5 milhões de backtests e publicamos os fracassos junto com os poucos resultados que se sustentaram: regras de tendência que deixaram os crashes menores, não estratégias que superam segurar. Estes vereditos valem para as famílias de estratégia que você pode rodar aqui, e nenhum deles é uma previsão.",
+        "research.fundingfade" => "Funding fade — não confirmado. Um teste anterior parecia forte (t = 3,36 agregado), mas uma repetição das regras exatas do bot em BTC e ETH de 2022 a 2026 não foi estatisticamente significativa. Rendeu cerca de 16% ao ano, perdeu dinheiro com taxas em dobro e teve perda máxima de 59%. Exige um mercado de futuros perpétuos.",
         "research.signal" => "Estratégias de indicadores de preço — nenhuma configuração que testamos sobreviveu à validação walk-forward multi-período. Backtests únicos e lisonjeiros são exatamente o que o walk-forward existe para pegar.",
         "research.grid" => "Grid — fraca. Não passou da nossa barra de vantagem ratificada nos testes. Continua disponível como ferramenta, não como vantagem validada.",
         "research.mm" => "Market making — reprovada. A vantagem bruta era negativa antes mesmo de pagar qualquer taxa.",
         "research.donchian" => "Rompimento Donchian — não ratificada. Implementada e testável, mas nunca validada como vantagem.",
-        "research.shield" => "Drawdown Shield — um filtro de tendência com alvo de volatilidade reduziu o drawdown máximo em cerca de 35-40% nos backtests. É uma ferramenta de risco, hoje existe apenas em backtest e não é uma promessa de retorno.",
+        "research.shield" => "Drawdown Shield — um filtro de tendência de longo prazo com dimensionamento por volatilidade teve perda máxima menor que segurar em 30 de 35 moedas numa repetição exata, líquido de taxas. É uma ferramenta de risco, não uma promessa de superar segurar: rendeu menos que segurar Bitcoin.",
         "research.hub.title" => "O que nossa própria pesquisa diz sobre cada família de estratégia",
         "research.more" => "Grid, rompimento Donchian e market making também foram testados. Veja todos os vereditos, inclusive os que reprovaram.",
 
@@ -286,7 +286,7 @@ fn sl_pt(key: &'static str) -> &'static str {
         "faq.asset.q1" => "Posso automatizar operações com {symbol}?",
         "faq.asset.a1" => "Sim, em qualquer conta conectada que liste o mercado. A AgonTrade envia ordens pela API de negociação da corretora usando credenciais que você controla. Confirme se sua conta, sua região e os tipos de ordem necessários suportam o mercado antes de ativar a execução real.",
         "faq.asset.q2" => "Qual estratégia funciona melhor para {symbol}?",
-        "faq.asset.a2" => "Não vamos indicar uma, porque nossos próprios testes não sustentam essa afirmação. Nenhuma configuração de indicador de preço que testamos sobreviveu à validação walk-forward, e a única vantagem que ratificamos — funding fade — só vale para futuros perpétuos dos maiores ativos. Construa uma estratégia, rode a validação e deixe o veredito decidir.",
+        "faq.asset.a2" => "Não vamos indicar uma, porque nossos próprios testes não sustentam essa afirmação. Nenhuma configuração de indicador de preço que testamos sobreviveu à validação walk-forward, e o funding fade, nosso candidato anterior mais forte, não se sustentou quando repetimos as regras do bot. Construa uma estratégia, rode a validação e deixe o veredito decidir.",
         "faq.asset.q3" => "Preciso transferir meu {symbol} para algum lugar?",
         "faq.asset.a3" => "Não. Suas moedas ficam na sua conta da corretora. A AgonTrade guarda uma chave de API criptografada somente para negociação e nunca tem permissão de saque.",
 
@@ -331,7 +331,7 @@ fn sl_pt(key: &'static str) -> &'static str {
         "class.payments.name" => "Rede de pagamentos / liquidação",
         "class.payments.body" => "Feitas para transferências e liquidação, não para computação genérica. Costumam ter ciclos de liquidez próprios que se descolam do mercado e carregam risco regulatório de manchete, que aparece como movimentos bruscos de gap.",
 
-        "fit.l1" => "Para uma layer-1 programável, a pergunta prática é se o mercado de perpétuos tem profundidade suficiente para estratégias baseadas em funding. Onde tem, essa é a única família que ratificamos; onde não tem, você volta às regras de indicadores de preço, e nenhuma delas sobreviveu à nossa validação.",
+        "fit.l1" => "Para uma layer-1 programável, a pergunta prática é se o mercado de perpétuos tem profundidade suficiente para estratégias baseadas em funding. Onde tem, estratégias de funding se tornam possíveis, embora nenhuma tenha passado no nosso teste de lucro ainda; onde não tem, você volta às regras de preço, que no máximo reduziram drawdowns nos nossos testes.",
         "fit.pow" => "Este é o canto mais eficientemente precificado do mercado cripto. Os spreads são estreitos o bastante para que o custo de execução raramente seja o motivo de uma estratégia falhar aqui — o motivo é que a ineficiência que você achou era ruído. Espere que o walk-forward seja duro, e trate isso como recurso, não como defeito.",
         "fit.l2" => "Como uma layer-2 acompanha de perto a rede em que liquida, uma estratégia testada aqui é em boa parte uma aposta alavancada naquela layer-1. Valide-a também contra a rede subjacente antes de concluir que a vantagem é específica deste token.",
         "fit.defi" => "Tokens de protocolo reagem a votações de governança, decisões de fee-switch e migrações de TVL que o histórico de preços sozinho não codifica. Uma regra ajustada apenas em candles está se ajustando a eventos que não consegue antecipar, o que é uma das razões de falharem de forma tão consistente fora da amostra.",
@@ -344,7 +344,7 @@ fn sl_pt(key: &'static str) -> &'static str {
         "vkind.regulated.name" => "Corretora spot regulada",
         "vkind.regulated.body" => "Opera sob licenciamento mais rígido em seus mercados. As listagens são mais conservadoras e demoram mais a chegar, e alguns mercados são restritos por região.",
         "vkind.derivs.name" => "Corretora de derivativos",
-        "vkind.derivs.body" => "Futuros perpétuos em vez de spot. As posições são alavancadas e têm pagamentos de funding e preço de liquidação — e esse fluxo de funding é justamente o que nossa única estratégia ratificada negocia.",
+        "vkind.derivs.body" => "Futuros perpétuos em vez de spot. As posições são alavancadas e têm pagamentos de funding e preço de liquidação — e esse fluxo de funding é o que nossos bots de funding fade e cash-and-carry negociam.",
         "vkind.breadth.name" => "Corretora de listagem ampla",
         "vkind.breadth.body" => "Lista ativos menores e mais novos antes das grandes. Essa amplitude vem com livros mais rasos, então slippage e tamanho mínimo de ordem merecem mais atenção.",
 
@@ -418,13 +418,13 @@ fn sl_es(key: &'static str) -> &'static str {
         "step.4" => "Ejecútala en modo simulado con precios en vivo. Promuévela a capital real solo cuando hayas visto cómo se comporta — y empieza con poco.",
 
         "research.title" => "Qué dice nuestra propia investigación sobre las estrategias de {symbol}",
-        "research.body" => "Ejecutamos alrededor de 3,5 millones de backtests y publicamos los fracasos junto al único resultado que sobrevivió. Estos veredictos aplican a las familias de estrategia que puedes ejecutar aquí, y ninguno es un pronóstico.",
-        "research.fundingfade" => "Funding fade — la única ventaja que ratificamos. Operar contra el funding extremo en perpetuos de BTC y ETH superó costes realistas fuera de muestra (t = 3,36 agregado). Requiere un mercado de futuros perpetuos, así que no aplica a activos solo al contado.",
+        "research.body" => "Ejecutamos alrededor de 3,5 millones de backtests y publicamos los fracasos junto a los pocos resultados que se sostuvieron: reglas de tendencia que hicieron los desplomes más pequeños, no estrategias que superan mantener. Estos veredictos aplican a las familias de estrategia que puedes ejecutar aquí, y ninguno es un pronóstico.",
+        "research.fundingfade" => "Funding fade — no confirmado. Una prueba anterior parecía fuerte (t = 3,36 agregado), pero una repetición de las reglas exactas del bot en BTC y ETH de 2022 a 2026 no fue estadísticamente significativa. Ganó cerca de 16% al año, perdió dinero con comisiones dobles y tuvo una pérdida máxima de 59%. Requiere un mercado de futuros perpetuos.",
         "research.signal" => "Estrategias de indicadores de precio — ninguna configuración que probamos sobrevivió a la validación walk-forward multiperiodo. Los backtests únicos y favorecedores son justo lo que el walk-forward existe para detectar.",
         "research.grid" => "Grid — débil. No superó nuestro listón de ventaja ratificada en las pruebas. Sigue disponible como herramienta, no como ventaja validada.",
         "research.mm" => "Market making — suspendida. La ventaja bruta era negativa antes de pagar una sola comisión.",
         "research.donchian" => "Ruptura Donchian — no ratificada. Implementada y comprobable, pero nunca validada como ventaja.",
-        "research.shield" => "Drawdown Shield — un filtro de tendencia con objetivo de volatilidad redujo el drawdown máximo en torno a un 35-40% en backtests. Es una herramienta de riesgo, hoy solo existe en backtest y no es una promesa de rentabilidad.",
+        "research.shield" => "Drawdown Shield — un filtro de tendencia de largo plazo con dimensionamiento por volatilidad tuvo una pérdida máxima menor que mantener en 30 de 35 monedas en una repetición exacta, neto de comisiones. Es una herramienta de riesgo, no una promesa de superar a mantener: rindió menos que mantener Bitcoin.",
         "research.hub.title" => "Qué dice nuestra propia investigación sobre cada familia de estrategia",
         "research.more" => "Grid, ruptura Donchian y market making también se probaron. Consulta todos los veredictos, incluidos los que suspendieron.",
 
@@ -434,7 +434,7 @@ fn sl_es(key: &'static str) -> &'static str {
         "faq.asset.q1" => "¿Puedo automatizar operaciones con {symbol}?",
         "faq.asset.a1" => "Sí, en cualquier cuenta conectada que liste el mercado. AgonTrade envía órdenes a través de la API de trading del exchange usando credenciales que tú controlas. Confirma que tu cuenta, tu región y los tipos de orden necesarios admiten el mercado antes de activar la ejecución real.",
         "faq.asset.q2" => "¿Qué estrategia funciona mejor para {symbol}?",
-        "faq.asset.a2" => "No vamos a nombrar una, porque nuestras propias pruebas no respaldan esa afirmación. Ninguna configuración de indicador de precio que probamos sobrevivió a la validación walk-forward, y la única ventaja que ratificamos — funding fade — solo aplica a futuros perpetuos de los activos más grandes. Construye una estrategia, ejecuta la validación y deja que el veredicto decida.",
+        "faq.asset.a2" => "No vamos a nombrar una, porque nuestras propias pruebas no respaldan esa afirmación. Ninguna configuración de indicador de precio que probamos sobrevivió a la validación walk-forward, y el funding fade, nuestro candidato anterior más fuerte, no se sostuvo cuando repetimos las reglas del bot. Construye una estrategia, ejecuta la validación y deja que el veredicto decida.",
         "faq.asset.q3" => "¿Tengo que mover mis {symbol} a algún sitio?",
         "faq.asset.a3" => "No. Tus monedas se quedan en tu cuenta del exchange. AgonTrade guarda una clave de API cifrada solo para operar y nunca tiene permiso de retiro.",
 
@@ -479,7 +479,7 @@ fn sl_es(key: &'static str) -> &'static str {
         "class.payments.name" => "Red de pagos / liquidación",
         "class.payments.body" => "Diseñadas para transferencias y liquidación más que para computación general. Suelen tener ciclos de liquidez propios que se desacoplan del mercado y arrastran riesgo regulatorio de titular, que aparece como movimientos bruscos de gap.",
 
-        "fit.l1" => "Para una layer-1 programable, la pregunta práctica es si el mercado de perpetuos tiene profundidad suficiente para estrategias basadas en funding. Donde la tiene, esa es la única familia que ratificamos; donde no, vuelves a las reglas de indicadores de precio, y ninguna sobrevivió a nuestra validación.",
+        "fit.l1" => "Para una layer-1 programable, la pregunta práctica es si el mercado de perpetuos tiene profundidad suficiente para estrategias basadas en funding. Donde la tiene, las estrategias de funding son posibles, aunque ninguna ha pasado todavía nuestra prueba de beneficio; donde no, vuelves a las reglas de precio, que como mucho redujeron los drawdowns en nuestras pruebas.",
         "fit.pow" => "Este es el rincón más eficientemente valorado del mercado cripto. Los spreads son lo bastante estrechos como para que el coste de ejecución rara vez sea el motivo de que una estrategia falle aquí — el motivo es que la ineficiencia que encontraste era ruido. Espera que el walk-forward sea duro, y trátalo como una virtud y no como un defecto.",
         "fit.l2" => "Como una layer-2 sigue de cerca a la cadena en la que liquida, una estrategia probada aquí es en buena medida una apuesta apalancada sobre esa layer-1. Valídala también contra la cadena subyacente antes de concluir que la ventaja es específica de este token.",
         "fit.defi" => "Los tokens de protocolo reaccionan a votaciones de gobernanza, decisiones de fee-switch y migraciones de TVL que el histórico de precios por sí solo no codifica. Una regla ajustada solo sobre velas se está ajustando a eventos que no puede anticipar, que es una de las razones por las que fallan de forma tan consistente fuera de muestra.",
@@ -492,7 +492,7 @@ fn sl_es(key: &'static str) -> &'static str {
         "vkind.regulated.name" => "Exchange spot regulado",
         "vkind.regulated.body" => "Opera bajo licencias más estrictas en sus mercados. Los listados son más conservadores y tardan más en llegar, y algunos mercados están restringidos por región.",
         "vkind.derivs.name" => "Exchange de derivados",
-        "vkind.derivs.body" => "Futuros perpetuos en lugar de spot. Las posiciones son apalancadas y conllevan pagos de funding y un precio de liquidación — y ese flujo de funding es justamente lo que opera nuestra única estrategia ratificada.",
+        "vkind.derivs.body" => "Futuros perpetuos en lugar de spot. Las posiciones son apalancadas y conllevan pagos de funding y un precio de liquidación — y ese flujo de funding es lo que operan nuestros bots de funding fade y cash-and-carry.",
         "vkind.breadth.name" => "Exchange de listado amplio",
         "vkind.breadth.body" => "Lista activos más pequeños y nuevos antes que los grandes. Esa amplitud viene con libros menos profundos, así que el slippage y el tamaño mínimo de orden merecen más atención.",
 
@@ -980,7 +980,7 @@ fn pillars(lang: Language) -> Element {
 /// Deliberately a *subset*. The full six-verdict list lives once on the hub;
 /// repeating all of it on 218 leaf pages would put ~200 words of identical text
 /// on every one of them, which is the thin-content pattern these pages exist to
-/// avoid. Each leaf shows the class-specific note, the one ratified edge where
+/// avoid. Each leaf shows the class-specific note, the funding-strategy note where
 /// the asset actually has a perpetual market, and the two verdicts that bear on
 /// any strategy — then links to the rest.
 ///

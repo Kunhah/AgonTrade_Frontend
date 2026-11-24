@@ -20,6 +20,7 @@ use axum::{
 /// language codes, we redirect to `/{lang}/<path>`.
 const APP_ROUTE_FIRST_SEGMENTS: &[&str] = &[
     "blog",
+    "answers",
     "dashboard",
     "analytics",
     "agent",

@@ -1846,6 +1846,25 @@ pub struct BotFormState {
     pub dn_stop_atr_mult: String,
     #[serde(default)]
     pub dn_quantity_scale: String,
+    // Composite fields; used when bot_type == "composite". Users pick the
+    // voting signals and every setting (see components::composite_form).
+    #[serde(default)]
+    pub cp_members: Vec<crate::components::composite_form::CompositeMemberForm>,
+    #[serde(default)]
+    pub cp_vol_target_enabled: bool,
+    #[serde(default)]
+    pub cp_target_vol_pct: String,
+    #[serde(default)]
+    pub cp_vol_lookback_bars: String,
+    #[serde(default)]
+    pub cp_rebalance_band_pct: String,
+    #[serde(default)]
+    pub cp_max_weight_pct: String,
+    /// The catalog preset's composite_config (JSON) when the form was filled
+    /// from one. If the submitted config differs, the preset id is dropped so
+    /// a user-edited composite is never shown as the tested preset.
+    #[serde(default)]
+    pub cp_preset_config: String,
     pub only_best_signal: bool,
     pub is_minimal: bool,
     pub simulation_mode: bool,
@@ -2023,6 +2042,13 @@ impl Default for BotFormState {
             dn_atr_period: String::new(),
             dn_stop_atr_mult: String::new(),
             dn_quantity_scale: String::new(),
+            cp_members: Vec::new(),
+            cp_vol_target_enabled: false,
+            cp_target_vol_pct: String::new(),
+            cp_vol_lookback_bars: String::new(),
+            cp_rebalance_band_pct: String::new(),
+            cp_max_weight_pct: String::new(),
+            cp_preset_config: String::new(),
             only_best_signal: false,
             is_minimal: false,
             simulation_mode: true,
@@ -2523,6 +2549,12 @@ pub fn BotForm(
                 }
             }
         }
+        if form_state.bot_type == "composite" {
+            if let Err(msg) = crate::components::composite_form::build_config(&form_state) {
+                validation_errors.push(msg.clone());
+                field_errors.insert("cp_config", msg);
+            }
+        }
         if form_state.bot_type == "donchian" {
             // entry_period: integer in [2, 1000].
             let entry_val = form_state.dn_entry_period.trim().parse::<i64>().ok();
@@ -2787,7 +2819,8 @@ pub fn BotForm(
     let show_method_section = current_setup == StrategySetup::Custom
         || form_state.bot_type == "grid"
         || form_state.bot_type == "market_making"
-        || form_state.bot_type == "donchian";
+        || form_state.bot_type == "donchian"
+        || form_state.bot_type == "composite";
 
     // Wizard step labels (title, subtitle) and the currently-showing step.
     let current_step = *wizard_step.read();
@@ -3289,6 +3322,9 @@ pub fn BotForm(
                         value: "{form_state.bot_type}",
                         onchange: move |evt| form.with_mut(|f| {
                             f.bot_type = evt.value();
+                            if f.bot_type == "composite" {
+                                crate::components::composite_form::ensure_started(f);
+                            }
                             // Cash-and-carry is paper-only until live execution is validated.
                             if f.bot_type == "cash_carry" {
                                 f.simulation_mode = true;
@@ -3300,6 +3336,7 @@ pub fn BotForm(
                         option { value: "funding_fade", "Funding Fade — contrarian funding-rate fade" }
                         option { value: "market_making", "Market Making — resting two-sided quotes (experimental)" }
                         option { value: "donchian", "Donchian Breakout — Turtle channel breakout (experimental)" }
+                        option { value: "composite", "Composite — combine signals you choose into one position" }
                     }
                 }
 
@@ -3685,6 +3722,13 @@ pub fn BotForm(
                         }
                         small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
                             "Indicator weights below are ignored for market-making bots." }
+                    }
+                }
+
+                if form_state.bot_type == "composite" {
+                    crate::components::composite_form::CompositeEditor {
+                        form: form,
+                        error: field_errors.get("cp_config").cloned(),
                     }
                 }
 
@@ -6310,6 +6354,10 @@ pub struct StrategyTemplateDto {
     pub metrics: Vec<StrategyStatDto>,
     #[serde(default)]
     pub fund_deployable: bool,
+    /// "validated" (passed a publication gate) or "experimental" (listed
+    /// without passing one). Empty on older backends = treat as validated.
+    #[serde(default)]
+    pub status: String,
     /// Resolved validated IndicatorConfig (raw JSON; fields read on apply).
     #[serde(default)]
     pub config: Value,
@@ -6476,6 +6524,19 @@ pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDt
     if let Some(v) = c.get("trend_below_exposure").filter(|v| !v.is_null()) {
         blob.insert("trend_below_exposure".to_string(), v.clone());
     }
+    // Composite presets: the members and vol target have no form fields, so the
+    // whole validated composite_config rides in the blob with its bot_type.
+    if c.get("bot_type").and_then(|v| v.as_str()) == Some("composite") {
+        blob.insert("bot_type".to_string(), Value::String("composite".to_string()));
+        if let Some(v) = c.get("composite_config").filter(|v| !v.is_null()) {
+            blob.insert("composite_config".to_string(), v.clone());
+            crate::components::composite_form::fill_from_config(form, v);
+            form.cp_preset_config = v.to_string();
+        }
+        form.simulation_mode = true;
+    } else {
+        form.cp_preset_config.clear();
+    }
     form.indicator_config = if blob.is_empty() {
         String::new()
     } else {
@@ -6492,6 +6553,8 @@ pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDt
     if let Some(bt) = c.get("bot_type").and_then(|v| v.as_str()) {
         form.bot_type = bt.to_string();
         if bt == "funding_fade" {
+            // Experimental listing: start on paper.
+            form.simulation_mode = true;
             if let Some(ff) = c.get("funding_fade_config").and_then(|v| v.as_object()) {
                 if let Some(syms) = ff.get("symbols").and_then(|v| v.as_array()) {
                     let joined =
@@ -6705,6 +6768,17 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
         form.mm_stop_upper = num_from(&mm, "stop_upper");
         form.mm_price_scale = num_from(&mm, "price_scale");
         form.mm_quantity_scale = num_from(&mm, "quantity_scale");
+    }
+    if let Some(cp) = blob.remove("composite_config").filter(|v| v.is_object()) {
+        crate::components::composite_form::fill_from_config(form, &cp);
+        // A saved bot keeps its preset id only while its config is the
+        // preset's (edits drop the id at submit), so the saved config is the
+        // preset baseline.
+        form.cp_preset_config = if blob.get("strategy_template_id").and_then(|v| v.as_str()).is_some() {
+            cp.to_string()
+        } else {
+            String::new()
+        };
     }
     if let Some(dn) = blob.remove("donchian_config").and_then(|v| match v {
         Value::Object(m) => Some(m),
@@ -7778,6 +7852,29 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         };
         cfg_map.insert("bot_type".to_string(), Value::String("market_making".to_string()));
         cfg_map.insert("market_making_config".to_string(), Value::Object(mm));
+        indicator_config = Some(Value::Object(cfg_map));
+    }
+
+    // Composite bots: the editor's members and settings become
+    // `composite_config`. A preset keeps its catalog id only while unchanged.
+    if form.bot_type.trim() == "composite" {
+        let cp = crate::components::composite_form::build_config(form)?;
+        let unchanged_preset = crate::components::composite_form::matches_preset(form, &cp);
+        let mut cfg_map = match indicator_config.take() {
+            Some(Value::Object(m)) => m,
+            Some(_) => {
+                return Err(
+                    "Indicator config JSON must be an object when bot_type is 'composite'."
+                        .to_string(),
+                )
+            }
+            None => serde_json::Map::new(),
+        };
+        if !unchanged_preset {
+            cfg_map.remove("strategy_template_id");
+        }
+        cfg_map.insert("bot_type".to_string(), Value::String("composite".to_string()));
+        cfg_map.insert("composite_config".to_string(), cp);
         indicator_config = Some(Value::Object(cfg_map));
     }
 

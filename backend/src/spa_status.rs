@@ -88,7 +88,7 @@ const APP_SEGMENTS: &[&str] = &[
 /// test below fails if `app.rs` gains a segment missing from this list.
 const ROUTE_SEGMENTS: &[&str] = &[
     "affiliate", "agent", "analytics", "arbitrage", "arbitrage-terminal", "automation",
-    "backtest", "beginner-guide", "blog", "bot-json-guide", "bots", "broker-api-guide",
+    "answers", "backtest", "beginner-guide", "blog", "bot-json-guide", "bots", "broker-api-guide",
     "business", "compare", "copy-trading", "copyright", "dashboard", "download", "evm",
     "freebies", "funds", "login", "marketplace", "markets", "news", "options", "portfolio",
     "privacy", "profile", "register", "reseller", "reset-password", "scanner", "solana",

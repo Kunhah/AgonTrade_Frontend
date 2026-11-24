@@ -1606,7 +1606,7 @@ pub fn HomePage(lang: Language) -> Element {
                             div { class: "ag-footer__social",
                                 a { href: format!("/{}/business-request", lang_path), aria_label: t(language, "home.footer.social.contact"), title: t(language, "home.footer.social.contact"), Icon { name: "mail", size: 16 } }
                                 a { href: format!("/{}/affiliate", lang_path), aria_label: t(language, "home.footer.social.affiliate"), title: t(language, "home.footer.social.affiliate"), Icon { name: "users", size: 16 } }
-                                a { href: format!("/{}/blog", lang_path), aria_label: t(language, "home.footer.social.blog"), title: t(language, "home.footer.social.blog"), Icon { name: "newspaper", size: 16 } }
+                                a { href: format!("/{}/answers", lang_path), aria_label: t(language, "home.footer.social.blog"), title: t(language, "home.footer.social.blog"), Icon { name: "newspaper", size: 16 } }
                                 a { href: format!("/{}/privacy", lang_path), aria_label: t(language, "home.footer.social.privacy"), title: t(language, "home.footer.social.privacy"), Icon { name: "shield-check", size: 16 } }
                             }
                         }
@@ -1624,7 +1624,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 (format!("/{}/trade", lang_path), t(language, "home.footer.markets")),
                             ]) }
                             { footer_col(t(language, "home.footer.company"), vec![
-                                (format!("/{}/blog", lang_path), t(language, "home.footer.blog")),
+                                (format!("/{}/answers", lang_path), t(language, "nav.answers")),
                                 (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
                             ]) }
                             { footer_col(t(language, "home.footer.resources"), vec![
