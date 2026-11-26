@@ -125,14 +125,15 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
     cargo install wasm-bindgen-cli --version 0.2.114 --locked
 
 # Install the Dioxus CLI (`dx`) only for the split build. It performs the per-route wasm
-# splitting that wasm-pack cannot. Pinned to 0.7.3, the same version as the dioxus runtime crates,
-# with `wasm-splitter`/`wasm-split-macro` pinned to 0.7.3 in Cargo.lock: dx 0.7.9 against dioxus
-# 0.7.3 warned "dx and dioxus versions are incompatible", and its split build crashed in the DOM
-# interpreter (`replaceWith` on null) on some routes (2026-11-18 test). No-op for the default build.
+# splitting that wasm-pack cannot. Pinned to 0.7.10, the same version as every dioxus crate in
+# Cargo.lock (runtime, wasm-splitter, wasm-split-macro). dx 0.7.9 against dioxus 0.7.3 warned "dx and
+# dioxus versions are incompatible" and its split build crashed in the DOM interpreter (`replaceWith`
+# on null) on some routes; dx 0.7.3 uses an older output layout the SSG doesn't read (2026-11-18).
+# No-op for the default build.
 RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=frontend-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     if [ "$WASM_SPLIT" = "1" ]; then \
-        cargo install dioxus-cli --version 0.7.3 --locked; \
+        cargo install dioxus-cli --version 0.7.10 --locked; \
     else \
         echo "WASM_SPLIT=0 -> skipping dx install (wasm-pack build)"; \
     fi
