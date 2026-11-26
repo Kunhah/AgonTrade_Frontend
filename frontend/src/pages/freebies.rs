@@ -685,11 +685,13 @@ pub fn FreebiesPage(lang: Language) -> Element {
                                 Icon { name: "arrow-right" }
                                 { freebies_text(language, "vision.cta") }
                             }
-                            Link {
-                                class: "btn btn-outline-custom",
-                                to: Route::DownloadRoute { lang: language },
-                                { freebies_text(language, "vision.secondary") }
-                            }
+                            // DOWNLOAD-HIDDEN (owner, 2026-11-26; AG-051): /download is not linked
+                            // until the Android app launches. Restore this Link with it.
+                            // Link {
+                            //     class: "btn btn-outline-custom",
+                            //     to: Route::DownloadRoute { lang: language },
+                            //     { freebies_text(language, "vision.secondary") }
+                            // }
                         }
                         p { class: "freebies-vision-note", { freebies_text(language, "vision.note") } }
                     }

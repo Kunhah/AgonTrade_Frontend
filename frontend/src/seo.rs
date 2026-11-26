@@ -158,7 +158,9 @@ pub fn robots_for_path(path: &str) -> &'static str {
     // yet; the Business tier is planned). Their pages stay reachable from the
     // navigation but are kept out of search until launch, and `ssg.rs` leaves
     // them out of the sitemap. Remove a segment here when its product launches.
-    let unlaunched_segments = ["copy-trading", "business"];
+    // "download": the Android app is not launched; the page stays at its URL but is not
+    // linked or indexed (owner, 2026-11-26; audit AG-051).
+    let unlaunched_segments = ["copy-trading", "business", "download"];
     let clean = path.trim_matches('/');
     let public_path = clean
         .split_once('/')
@@ -900,6 +902,9 @@ mod tests {
             "/pt-br/copy-trading/",
             "/es/business/",
             "/en-us/business/request/",
+            "/en-us/download/",
+            "/es/download/",
+            "/download/",
         ] {
             assert_eq!(robots_for_path(path), "noindex, follow", "{path}");
         }

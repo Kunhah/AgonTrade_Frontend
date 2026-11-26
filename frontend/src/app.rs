@@ -102,15 +102,20 @@ use crate::pages::{
     },
 };
 
+// DOWNLOAD-HIDDEN (owner, 2026-11-26; audit AG-051): the Android app is not launched, so the
+// "Download app" link is out of the navigation. The /download page itself still exists, but is
+// `noindex` and out of the sitemap (`unlaunched_segments` in seo.rs). To bring it back, restore
+// the Link below.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn download_nav_link(language: Language) -> Element {
-    rsx! {
-        Link {
-            class: "nav-link",
-            to: Route::DownloadRoute { lang: language },
-            { t(language, "nav.download") }
-        }
-    }
+fn download_nav_link(_language: Language) -> Element {
+    // rsx! {
+    //     Link {
+    //         class: "nav-link",
+    //         to: Route::DownloadRoute { lang: language },
+    //         { t(language, "nav.download") }
+    //     }
+    // }
+    rsx!()
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]

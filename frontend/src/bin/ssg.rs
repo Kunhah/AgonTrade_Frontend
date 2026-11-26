@@ -1710,7 +1710,7 @@ fn write_sitemap(
         "backtest",
         "trading-presets",
         // "copy-trading": not live yet, `noindex` until launch (see `seo.rs`).
-        "download",
+        // "download": hidden until the Android app launches (owner, 2026-11-26; see `seo.rs`).
     ];
 
     let mut body = String::new();
