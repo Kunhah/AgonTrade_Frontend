@@ -1020,8 +1020,32 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
         if let Ok(posts) = fetch_blog_posts_ssg() {
             return posts;
         }
+        let mut posts = default_blog_posts();
+        posts.extend(prerendered_answers());
+        return posts;
     }
+    #[cfg(not(all(feature = "ssg", not(target_arch = "wasm32"))))]
     default_blog_posts()
+}
+
+/// Articles with a prerendered page that stay out of the browser bundle, to
+/// keep its download small. See `blog_answers`.
+#[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
+fn prerendered_answers() -> impl Iterator<Item = BlogPost> {
+    super::blog_answers::ANSWERS
+        .iter()
+        .map(|(slug, title, excerpt, tags, date, content)| BlogPost {
+            title: (*title).to_string(),
+            excerpt: (*excerpt).to_string(),
+            slug: (*slug).to_string(),
+            date: (*date).to_string(),
+            updated_date: super::blog_answers::UPDATED.to_string(),
+            read_time: estimate_read_time(content),
+            tags: tags.iter().map(|tag| (*tag).to_string()).collect(),
+            image_url: None,
+            content: (*content).to_string(),
+            published: true,
+        })
 }
 
 /// The compiled-in catalogue.
