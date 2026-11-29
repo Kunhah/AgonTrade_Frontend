@@ -20,7 +20,7 @@ use agontrade_frontend::{
         affiliate_seo, analytics_seo, backtest_seo, beginner_guide_seo, blog_seo,
         bot_json_guide_seo, broker_api_guide_seo, business_request_seo, business_seo,
         compare_hub_seo, comparison_seo,
-        console_seo, copy_trading_seo, dashboard_seo, portfolio_seo, download_seo, freebies_seo, home_seo,
+        console_seo, copy_trading_seo, copyright_seo, dashboard_seo, portfolio_seo, download_seo, freebies_seo, home_seo,
         chart_reader_tool_seo, journal_tool_seo, portfolio_tool_seo, risk_card_tool_seo, tools_seo,
         login_seo, news_seo, pricing_seo, privacy_seo, profile_seo, register_seo,
         reset_password_seo, robots_for_path, support_seo, terms_seo, trade_asset_seo, trade_hub_seo,
@@ -513,6 +513,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "terms",
             &format!("{}/terms", lang_path),
             terms_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "copyright",
+            &format!("{}/copyright", lang_path),
+            copyright_seo(*lang),
             &out_dir,
         )?;
         render_public_page(
@@ -1704,6 +1711,7 @@ fn write_sitemap(
         "support",
         "privacy",
         "terms",
+        "copyright",
         "broker-api-guide",
         "bot-json-guide",
         // "beginner-guide" is noindex (robots_for_path): AgonTrade is not built for beginners.
