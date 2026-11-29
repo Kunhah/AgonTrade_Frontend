@@ -141,7 +141,7 @@ fn pt_br(id: &str) -> Option<Copy> {
             caveat: "Fica para trás num bull forte e não é \"seguro\" — períodos individuais \
                      ainda sofrem quedas. É uma estratégia de gestão de risco de baixa, não \
                      de superar o mercado.",
-            validation: "Validado — 28/35 alts lucrativos em ≥4/5 janelas walk-forward não vistas (Tier-1)",
+            validation: "O mecanismo da pesquisa passou no walk-forward; este preset ao vivo, com filtro ADX, NÃO foi validado com base nesse estudo.",
             best_when: "O mercado está indo de lado-para-baixo e com MEDO — alta volatilidade, \
                         quedas de pânico e repiques bruscos, sem tendência limpa. Este é o \
                         único regime em que comprar o medo historicamente compensou.",
@@ -597,7 +597,7 @@ fn es(id: &str) -> Option<Copy> {
             caveat: "Se queda atrás en un bull fuerte y no es \"seguro\" — los períodos \
                      individuales aún sufren caídas. Es una estrategia de gestión de riesgo \
                      a la baja, no de superar al mercado.",
-            validation: "Validado — 28/35 alts rentables en ≥4/5 ventanas walk-forward no vistas (Tier-1)",
+            validation: "El mecanismo de la investigación superó el walk-forward; este preset en vivo, con filtro ADX, NO fue validado con base en ese estudio.",
             best_when: "El mercado va de lateral a la baja y con MIEDO — alta volatilidad, \
                         caídas de pánico y rebotes bruscos, sin una tendencia limpia. Este es el \
                         único régimen donde comprar el miedo históricamente pagó.",
