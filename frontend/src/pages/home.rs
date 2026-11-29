@@ -1627,16 +1627,24 @@ pub fn HomePage(lang: Language) -> Element {
                                 (format!("/{}/answers", lang_path), t(language, "nav.answers")),
                                 (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
                             ]) }
-                            { footer_col(t(language, "home.footer.resources"), vec![
+                            { footer_col(t(language, "home.footer.resources"), {
+                                let mut links = vec![
                                 (format!("/{}/bot-json-guide", lang_path), t(language, "home.footer.resources.bot_json")),
                                 (format!("/{}/support", lang_path), t(language, "nav.support")),
                                 (format!("/{}/affiliate", lang_path), t(language, "home.footer.social.affiliate")),
                                 // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
                                 // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
                                 // (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
-                                (format!("/{}/compare", lang_path), t(language, "home.footer.compare")),
-                                ("#safety".to_string(), t(language, "home.footer.security")),
-                            ]) }
+                                ];
+                                // The comparison pages exist in English only (`render_comparison_landing_pages`
+                                // in ssg.rs), so pt-br and es don't link to them until they are translated
+                                // (owner, 2026-11-29; audit AG-053).
+                                if language == Language::EnUs {
+                                    links.push((format!("/{}/compare", lang_path), t(language, "home.footer.compare")));
+                                }
+                                links.push(("#safety".to_string(), t(language, "home.footer.security")));
+                                links
+                            }) }
                             { footer_col(t(language, "home.footer.legal"), vec![
                                 (format!("/{}/privacy", lang_path), t(language, "home.footer.privacy")),
                                 (format!("/{}/terms", lang_path), t(language, "home.footer.terms")),
