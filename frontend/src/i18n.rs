@@ -2345,6 +2345,8 @@ fn translate_en_us(key: &'static str) -> &'static str {
         "bot_form.section.protective.title" => "Stop-loss & protective exits",
         "bot_form.section.protective.desc" => "Optional risk-off exits layered on top of any strategy: stop-loss, take-profit, trailing stops, break-even and time stops.",
         "bot_form.section.protective.hint" => "These exits apply to every bot type — signal, grid, funding-yield, funding-fade and any type added later. They are evaluated on your open positions independently of the entry strategy above. Every percent is measured against your entry price; leave a field blank to turn that trigger off. You can change all of this later by editing the bot.",
+        "bot_form.exit_sell_pct" => "Sell on trend exit (%)",
+        "bot_form.exit_sell_pct.hint" => "Spot bots only. How much of the coins this bot bought to sell when a trend or confluence exit triggers. It never sells coins the bot didn't buy. When the trend returns, a trend bot buys back what it sold, up to the cash available. Blank = all of them. Stop-losses and bots that keep a set exposure below the trend use their own settings.",
         "bot_form.protective.toggle_label" => "Enable protective exits",
         "bot_form.protective.toggle_desc" => "When on, the bot closes (or scales out of) an open position whenever one of the triggers below is hit — regardless of what the strategy signals.",
         "bot_form.protective.self_managed_note" => "This strategy manages its own entries, exits and drawdown (e.g. Funding Fade uses its OFI filter, grids use their own stop-bounds). The protective-exit settings below are intentionally NOT applied to it, so they can't fight or break the strategy. Leave them off for this bot.",

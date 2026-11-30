@@ -1660,6 +1660,11 @@ pub struct BotFormState {
     // UI (5 = 5%) and converted to FRACTIONS (0.05) at submit time.
     #[serde(default)]
     pub pe_enabled: bool,
+    /// Percent of the bot's own coins a trend or confluence exit sells on spot.
+    /// Blank = all. Independent of `pe_enabled`. Sent as a top-level
+    /// `exit_sell_fraction` (50 → 0.5).
+    #[serde(default)]
+    pub exit_sell_pct: String,
     /// UI-only: when false (default) the protective-exit section shows just the
     /// beginner essentials (a preset picker + stop-loss % + take-profit %); when
     /// true it reveals the full parameter set (partial close, scale-out ladder,
@@ -1966,6 +1971,7 @@ impl Default for BotFormState {
             regime_trade_choppy_low_vol: false,
             regime_trade_choppy_high_vol: false,
             pe_enabled: false,
+            exit_sell_pct: String::new(),
             pe_advanced: false,
             pe_stop_loss_pct: String::new(),
             pe_stop_close_fraction: String::new(),
@@ -4768,6 +4774,7 @@ pub fn BotForm(
                 {
                     let pe_enabled = form_state.pe_enabled;
                     let pe_advanced = form_state.pe_advanced;
+                    let mut f_exit = form.clone();
                     let mut form_toggle = form.clone();
                     let mut f_adv = form.clone();
                     let mut f_pc = form.clone();
@@ -4788,6 +4795,19 @@ pub fn BotForm(
                     let mut f_bars = form.clone();
                     let mut f_secs = form.clone();
                     rsx! {
+                        div { class: "form-group", style: "margin-top: 0.75rem;",
+                            label { class: "bot-form-field-label", {t(language, "bot_form.exit_sell_pct")} }
+                            input {
+                                class: "bot-form-field",
+                                r#type: "number", step: "1", min: "1", max: "100",
+                                placeholder: "100",
+                                value: "{form_state.exit_sell_pct}",
+                                oninput: move |evt| f_exit.with_mut(|f| f.exit_sell_pct = evt.value()),
+                            }
+                            small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                {t(language, "bot_form.exit_sell_pct.hint")}
+                            }
+                        }
                         div { class: "bot-form-indicator-group",
                             style: if pe_enabled {
                                 "border: 1px solid rgba(34, 197, 94, 0.4); border-radius: 12px; padding: 1rem; background: rgba(34, 197, 94, 0.05); margin-top: 0.75rem;"
@@ -6867,6 +6887,15 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
         }
     }
 
+    // Same two-source read as protective exits below.
+    form.exit_sell_pct = bot
+        .get("exit_sell_fraction")
+        .and_then(|v| v.as_f64())
+        .or_else(|| bot.get("indicator_config")?.get("exit_sell_fraction")?.as_f64())
+        // Round: 0.29 * 100 isn't exactly 29.
+        .map(|v| fmt_num((v * 10_000.0).round() / 100.0))
+        .unwrap_or_default();
+
     // ── protective exits (bot-root block, mirror of emit) ─────────────────
     // The form emits `protective_exit` at the payload root; the server stores
     // it under `indicator_config.protective_exit`. Read the root first (round-
@@ -8083,6 +8112,15 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     // server splices it into `indicator_config.protective_exit`, exactly like
     // `regime_filter` above. Every percent field is entered as PERCENT in the
     // UI and converted to a FRACTION here (5 → 0.05).
+    let exit_sell_pct = form.exit_sell_pct.trim();
+    if !exit_sell_pct.is_empty() {
+        let pct = exit_sell_pct
+            .parse::<f64>()
+            .ok()
+            .filter(|p| *p > 0.0 && *p <= 100.0)
+            .ok_or_else(|| "Sell on trend exit must be more than 0% and at most 100%".to_string())?;
+        body.insert("exit_sell_fraction".to_string(), serde_json::json!(pct / 100.0));
+    }
     if form.pe_enabled {
         // A percent-string → fraction, only when present.
         let frac = |s: &str| -> Option<f64> {
@@ -10515,6 +10553,32 @@ mod tests {
         let once = normalise(&f);
         let twice = normalise(&once);
         assert_eq!(once, twice, "normalisation must reach a fixed point");
+    }
+
+    #[test]
+    fn exit_amount_is_sent_as_a_fraction_and_read_back() {
+        let mut form = BotFormState::default();
+        form.broker = "binance_spot".into();
+        form.symbol = "BTCUSDT".into();
+        form.quantity = "1".into();
+        // Blank: nothing is sent, so the bot sells all its coins.
+        assert!(bot_payload_from_form(&form).unwrap().get("exit_sell_fraction").is_none());
+
+        form.exit_sell_pct = "29".into();
+        let payload = bot_payload_from_form(&form).unwrap();
+        assert_eq!(payload["exit_sell_fraction"].as_f64(), Some(0.29));
+        let mut back = BotFormState::default();
+        apply_payload_to_form(&mut back, &payload);
+        assert_eq!(back.exit_sell_pct, "29");
+        // Saved bots keep it inside `indicator_config`.
+        let saved = serde_json::json!({ "indicator_config": { "exit_sell_fraction": 0.5 } });
+        apply_payload_to_form(&mut back, &saved);
+        assert_eq!(back.exit_sell_pct, "50");
+
+        for bad in ["0", "-5", "101", "abc"] {
+            form.exit_sell_pct = bad.into();
+            assert!(bot_payload_from_form(&form).is_err(), "{bad}");
+        }
     }
 
     /// A filled protective-exit form emits a top-level `protective_exit` object
