@@ -40,6 +40,8 @@ pub mod portfolio;
 // Web/desktop-only: marketing & content pages.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod blog;
+#[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
+mod blog_answers;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod news;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

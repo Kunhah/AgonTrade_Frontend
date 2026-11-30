@@ -837,6 +837,18 @@ pub fn privacy_seo(lang: Language) -> SeoContent {
     }
 }
 
+/// The copyright notice form. Uses the page's own title and subtitle.
+pub fn copyright_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: format!("{} | AgonTrade", t(lang, "copyright.title")),
+        description: t(lang, "copyright.subtitle").to_string(),
+        path: page_path(lang, "copyright"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("copyright"),
+    }
+}
+
 pub fn terms_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.terms.title").to_string(),

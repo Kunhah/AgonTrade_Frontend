@@ -658,34 +658,39 @@ pub fn BlogPage(lang: Language, kind: PostKind) -> Element {
 pub fn BlogPostPage(lang: Language, kind: PostKind, slug: String) -> Element {
     let language = lang;
     let post = use_signal(|| find_post_by_slug(&posts_of(get_blog_posts(), kind), &slug));
+    // Most articles are not in the browser's bundle, only in the API. Until it
+    // answers, a missing post means "still loading", not "not found".
+    let fetched = use_signal(|| cfg!(not(target_arch = "wasm32")));
     let post_value = post.read().clone();
-    let seo_content = post_value
-        .as_ref()
-        .map(|post| {
-            blog_post_seo(
+    // Reads the signals, so it runs again when the article arrives. While it is
+    // loading, the prerendered title, description and canonical stay as they are.
+    use_effect(move || {
+        let seo_content = match post.read().as_ref() {
+            Some(post) => blog_post_seo(
                 language,
                 kind,
                 &post.slug,
                 &post.title,
                 &post.excerpt,
                 post.image_url.as_deref(),
-            )
-        })
-        .unwrap_or_else(|| blog_seo(language, kind));
-    use_effect(move || {
+            ),
+            None if *fetched.read() => blog_seo(language, kind),
+            None => return,
+        };
         apply_seo(&seo_content);
     });
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![post, slug];
+            to_owned![post, fetched, slug];
             move || {
                 let slug = slug.clone();
                 spawn_local(async move {
                     if let Ok(posts) = fetch_blog_posts().await {
                         post.set(find_post_by_slug(&posts_of(posts, kind), &slug));
                     }
+                    fetched.set(true);
                 });
             }
         });
@@ -814,6 +819,9 @@ pub fn BlogPostPage(lang: Language, kind: PostKind, slug: String) -> Element {
                         }
 
                         NewsletterSignup { language }
+                    },
+                    None if !*fetched.read() => rsx! {
+                        div { class: "eq-blog-missing", aria_busy: "true" }
                     },
                     None => rsx! {
                         // A missing article is a dead end unless it offers the
@@ -1012,8 +1020,32 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
         if let Ok(posts) = fetch_blog_posts_ssg() {
             return posts;
         }
+        let mut posts = default_blog_posts();
+        posts.extend(prerendered_answers());
+        return posts;
     }
+    #[cfg(not(all(feature = "ssg", not(target_arch = "wasm32"))))]
     default_blog_posts()
+}
+
+/// Articles with a prerendered page that stay out of the browser bundle, to
+/// keep its download small. See `blog_answers`.
+#[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
+fn prerendered_answers() -> impl Iterator<Item = BlogPost> {
+    super::blog_answers::ANSWERS
+        .iter()
+        .map(|(slug, title, excerpt, tags, date, content)| BlogPost {
+            title: (*title).to_string(),
+            excerpt: (*excerpt).to_string(),
+            slug: (*slug).to_string(),
+            date: (*date).to_string(),
+            updated_date: super::blog_answers::UPDATED.to_string(),
+            read_time: estimate_read_time(content),
+            tags: tags.iter().map(|tag| (*tag).to_string()).collect(),
+            image_url: None,
+            content: (*content).to_string(),
+            published: true,
+        })
 }
 
 /// The compiled-in catalogue.
