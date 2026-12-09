@@ -118,6 +118,7 @@ where
 
 /// True when an EIP-1193 provider is detected on `window.ethereum`.
 pub async fn is_available() -> Result<bool, String> {
+    super::script_loader::ensure_script("epochalEvm", "/static/evm_wallet_bridge.js?v=2026-05-21").await?;
     let promise_val = call_no_args("isAvailable")?;
     let promise: js_sys::Promise = promise_val
         .dyn_into()
@@ -131,12 +132,14 @@ pub async fn is_available() -> Result<bool, String> {
 /// Pop the wallet's connect dialog. Resolves with the user's address
 /// (checksummed 0x-hex) and the currently-active chain id.
 pub async fn connect() -> Result<ConnectResult, String> {
+    super::script_loader::ensure_script("epochalEvm", "/static/evm_wallet_bridge.js?v=2026-05-21").await?;
     let promise_val = call_no_args("connect")?;
     await_promise(promise_val, "connect").await
 }
 
 /// Read the wallet's current chain id without prompting.
 pub async fn get_chain_id() -> Result<ChainIdResult, String> {
+    super::script_loader::ensure_script("epochalEvm", "/static/evm_wallet_bridge.js?v=2026-05-21").await?;
     let promise_val = call_no_args("getChainId")?;
     await_promise(promise_val, "getChainId").await
 }
@@ -146,6 +149,7 @@ pub async fn get_chain_id() -> Result<ChainIdResult, String> {
 /// known to the wallet (error code 4902 — caller can prompt the user
 /// to add the chain manually).
 pub async fn switch_chain(chain_id_dec: u64) -> Result<ChainIdResult, String> {
+    super::script_loader::ensure_script("epochalEvm", "/static/evm_wallet_bridge.js?v=2026-05-21").await?;
     let promise_val = call_with_value("switchChain", &JsValue::from_f64(chain_id_dec as f64))?;
     await_promise(promise_val, "switchChain").await
 }
@@ -155,6 +159,7 @@ pub async fn switch_chain(chain_id_dec: u64) -> Result<ChainIdResult, String> {
 /// UI. Resolves with the broadcast tx hash; the dashboard turns that
 /// into a per-chain explorer link.
 pub async fn sign_and_send(params: &TxParams) -> Result<TxResult, String> {
+    super::script_loader::ensure_script("epochalEvm", "/static/evm_wallet_bridge.js?v=2026-05-21").await?;
     let js = serde_wasm_bindgen::to_value(params)
         .map_err(|e| format!("serialise txParams: {e}"))?;
     let promise_val = call_with_value("signAndSend", &js)?;
@@ -164,6 +169,7 @@ pub async fn sign_and_send(params: &TxParams) -> Result<TxResult, String> {
 /// Sign an arbitrary UTF-8 message via `personal_sign`. Returned
 /// signature is 0x-hex with the recovery byte appended (65 bytes total).
 pub async fn personal_sign(message: &str) -> Result<SignatureResult, String> {
+    super::script_loader::ensure_script("epochalEvm", "/static/evm_wallet_bridge.js?v=2026-05-21").await?;
     let promise_val = call_with_value("personalSign", &JsValue::from_str(message))?;
     await_promise(promise_val, "personalSign").await
 }
@@ -172,6 +178,7 @@ pub async fn personal_sign(message: &str) -> Result<SignatureResult, String> {
 /// account. `typed_data_json` is the full `{types, domain, primaryType,
 /// message}` object as a JSON string. Returns the 65-byte 0x-hex signature.
 pub async fn sign_typed_data(typed_data_json: &str) -> Result<SignatureResult, String> {
+    super::script_loader::ensure_script("epochalEvm", "/static/evm_wallet_bridge.js?v=2026-05-21").await?;
     let promise_val = call_with_value("signTypedData", &JsValue::from_str(typed_data_json))?;
     await_promise(promise_val, "signTypedData").await
 }

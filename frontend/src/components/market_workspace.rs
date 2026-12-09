@@ -7,6 +7,7 @@
 //! | Sub-tab | Panel |
 //! |---|---|
 //! | Derivatives board | `market_intelligence_panel::MarketIntelligencePanel` — the default |
+//! | Solana Perps | `solana_perps_markets::SolanaPerpsMarkets` — the venue's markets, with "Create bot" |
 //! | Tools | `market_tools::MarketToolsPanel` — the catalogue-driven analytics surface |
 //! | Chart reader | `chart_reader_panel::ChartReaderPanel` |
 //! | Sentiment | `sentiment_panel::SentimentPanel` |
@@ -30,9 +31,11 @@ use crate::components::market_intelligence_panel::MarketIntelligencePanel;
 use crate::components::market_tools::{MarketToolsPanel, PositionSizingPanel};
 use crate::components::news_tone_panel::NewsTonePanel;
 use crate::components::sentiment_panel::SentimentPanel;
+use crate::components::solana_perps_markets::SolanaPerpsMarkets;
 
-const SUB_TABS: [(&str, &str, &str); 7] = [
+const SUB_TABS: [(&str, &str, &str); 8] = [
     ("board", "mw.tab.board", "fa-th"),
+    ("solana", "mw.tab.solana", "fa-bolt"),
     ("sentiment", "mw.tab.sentiment", "fa-tachometer-alt"),
     ("tools", "mw.tab.tools", "fa-chart-area"),
     ("reader", "mw.tab.reader", "fa-camera"),
@@ -42,8 +45,24 @@ const SUB_TABS: [(&str, &str, &str); 7] = [
 ];
 
 #[component]
-pub fn MarketWorkspace(lang: Language) -> Element {
-    let mut active = use_signal(|| "board".to_string());
+pub fn MarketWorkspace(
+    lang: Language,
+    /// Whether the user has an active Solana Perps connection.
+    #[props(default)] solana_connected: bool,
+    /// The Solana Perps view asked to connect a wallet.
+    #[props(default)] on_connect_solana: Option<EventHandler<()>>,
+    /// The Solana Perps view asked for a bot on a market (bot-form symbol).
+    #[props(default)] on_trade_solana: Option<EventHandler<String>>,
+    /// The Solana Perps view asked for the funding scanner.
+    #[props(default)] on_funding_solana: Option<EventHandler<()>>,
+) -> Element {
+    // `?view=solana-perps` opens straight on that sub-tab.
+    let mut active = use_signal(|| {
+        match crate::utils::navigation::decoded_query_param("view").as_deref() {
+            Some("solana-perps") | Some("solana") => "solana".to_string(),
+            _ => "board".to_string(),
+        }
+    });
     let current = active.read().clone();
     // The AI brief tab exists only when the server has a model key configured
     // (the same key the AI trader uses); otherwise it is not shown at all.
@@ -80,6 +99,15 @@ pub fn MarketWorkspace(lang: Language) -> Element {
         }
 
         match current.as_str() {
+            "solana" => rsx! {
+                SolanaPerpsMarkets {
+                    lang,
+                    connected: solana_connected,
+                    on_connect: move |_| if let Some(handler) = on_connect_solana { handler.call(()) },
+                    on_trade: move |symbol: String| if let Some(handler) = on_trade_solana { handler.call(symbol) },
+                    on_funding: move |_| if let Some(handler) = on_funding_solana { handler.call(()) },
+                }
+            },
             "tools" => rsx! { MarketToolsPanel {} },
             "reader" => rsx! { ChartReaderPanel {} },
             "sentiment" => rsx! { SentimentPanel {} },

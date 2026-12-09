@@ -83,6 +83,11 @@ const PAGE_CSS: &str = r#"
         font-size: 0.875rem;
         line-height: 1.45;
     }
+    /* Mounted inside the dashboard workspace: no navbar to clear, the
+       workspace sets the width, and the header shrinks to the mode switch. */
+    .arb-shell.arb-shell--embedded { max-width: none; margin: 0; padding: 0.4rem 0 1rem; }
+    .arb-shell--embedded .arb-hero { padding: 0; margin-bottom: 1rem; border: 0; background: none; }
+    .arb-shell--embedded .arb-hero-top { justify-content: flex-end; }
     /* Page header: title and plain summary, the mode switch, plan limits. */
     .arb-hero {
         position: relative;
@@ -1430,6 +1435,14 @@ fn save_advanced(_on: bool) {}
 
 /// Sidebar sections, in operating order: watch what is running, build bots,
 /// read the markets, then the account plumbing underneath.
+/// Market research and diagnostics that the dashboard lists under Markets
+/// instead of inside the arbitrage terminal.
+const MOVED_TO_MARKETS: [ArbTab; 2] = [ArbTab::Scanners, ArbTab::Latency];
+
+/// Set by a link elsewhere in the dashboard so the scanners open on the
+/// funding screen the next time they mount.
+pub static OPEN_FUNDING_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 const NAV_GROUPS: &[(&str, &[ArbTab])] = &[
     ("arbitrage.nav.monitor", &[ArbTab::Terminal, ArbTab::Overview, ArbTab::Feed, ArbTab::History]),
     ("arbitrage.nav.build", &[ArbTab::Bots, ArbTab::Scanners, ArbTab::Backtest]),
@@ -1498,18 +1511,47 @@ struct ArbCtx {
 }
 
 #[component]
-pub fn ArbitragePage(lang: Language) -> Element {
+pub fn ArbitragePage(
+    lang: Language,
+    /// Mounted inside the dashboard's workspace instead of as its own page:
+    /// the page title, meta tags and address bar stay the dashboard's, and
+    /// the page heading is dropped (the workspace tab already names it).
+    #[props(default)] embedded: bool,
+    /// Show a single view (by its slug) with no terminal navigation around
+    /// it. The dashboard uses this to list the scanners under Markets.
+    #[props(default)] only: Option<&'static str>,
+) -> Element {
+    let home = only.and_then(ArbTab::from_slug);
     let seo = dashboard_seo(lang);
-    use_effect(move || apply_seo(&seo));
+    use_effect(move || {
+        if !embedded {
+            apply_seo(&seo);
+        }
+    });
 
     // A deep link to an advanced view opens advanced mode rather than a
     // view the nav doesn't list.
-    let url_tab = use_hook(tab_from_url);
+    let url_tab = use_hook(move || if home.is_some() { None } else { tab_from_url() });
     let mut advanced = use_signal(|| load_advanced() || url_tab.is_some_and(ArbTab::advanced_only));
-    let mut tab = use_signal(|| url_tab.unwrap_or(if *advanced.peek() { ArbTab::Terminal } else { ArbTab::Overview }));
-    use_effect(move || tab_to_url(tab()));
+    let mut tab = use_signal(|| home.or(url_tab).unwrap_or(if *advanced.peek() { ArbTab::Terminal } else { ArbTab::Overview }));
+    // The dashboard reuses this component when it switches between the
+    // single-view tabs, so follow the view it now asks for.
+    let mut shown_home = use_signal(|| home);
+    if *shown_home.peek() != home {
+        shown_home.set(home);
+        tab.set(home.unwrap_or(if *advanced.peek() { ArbTab::Terminal } else { ArbTab::Overview }));
+    }
+    use_effect(move || {
+        let open = tab();
+        if !embedded {
+            tab_to_url(open);
+        }
+    });
     use_effect(move || {
         let on = advanced();
+        if home.is_some() {
+            return;
+        }
         save_advanced(on);
         if !on && tab.peek().advanced_only() {
             tab.set(ArbTab::Overview);
@@ -1570,15 +1612,47 @@ pub fn ArbitragePage(lang: Language) -> Element {
     let current = tab();
     let is_advanced = advanced();
 
+    if let Some(home) = home {
+        // One view on its own. A scanner row can still hand a draft to the
+        // bot builder, which then opens here with a way back.
+        return rsx! {
+            style { {PAGE_CSS} }
+            div { class: "arb-shell arb-shell--embedded",
+                main { class: "arb-main",
+                    if current != home {
+                        button {
+                            class: "arb-btn ghost",
+                            r#type: "button",
+                            style: "margin-bottom: 0.8rem;",
+                            onclick: move |_| tab.set(home),
+                            i { class: "fas fa-arrow-left", style: "margin-right:.45rem;", "aria-hidden": "true" }
+                            { home.label(lang) }
+                        }
+                        div { class: "arb-page-head",
+                            h2 { { current.title(lang) } }
+                        }
+                    }
+                    if current.bot_scoped() {
+                        workspace::FocusBar { lang }
+                    }
+                    { render_view(current, lang) }
+                }
+            }
+        };
+    }
+    let listed = move |this: &ArbTab| !embedded || !MOVED_TO_MARKETS.contains(this);
+
     rsx! {
         style { {PAGE_CSS} }
-        div { class: "arb-shell",
+        div { class: if embedded { "arb-shell arb-shell--embedded" } else { "arb-shell" },
             header { class: "arb-hero",
                 div { class: "arb-hero-top",
                     div {
-                        h1 { class: "arb-h", { t(lang, "arbitrage.hero.title") } }
-                        p { class: "arb-sub",
-                            { t(lang, if is_advanced { "arbitrage.hero.subtitle" } else { "arbitrage.hero.subtitle_simple" }) }
+                        if !embedded {
+                            h1 { class: "arb-h", { t(lang, "arbitrage.hero.title") } }
+                            p { class: "arb-sub",
+                                { t(lang, if is_advanced { "arbitrage.hero.subtitle" } else { "arbitrage.hero.subtitle_simple" }) }
+                            }
                         }
                     }
                     button {
@@ -1605,7 +1679,7 @@ pub fn ArbitragePage(lang: Language) -> Element {
                         for (group, tabs) in NAV_GROUPS.iter() {
                             div { class: "arb-nav-group",
                                 p { class: "arb-nav-h", { t(lang, group) } }
-                                for this in tabs.iter().copied() {
+                                for this in tabs.iter().copied().filter(listed) {
                                     ArbNavItem { tab, this, label: this.label(lang).to_string(), badge: badge(this) }
                                 }
                             }
@@ -1627,24 +1701,26 @@ pub fn ArbitragePage(lang: Language) -> Element {
                     if current.bot_scoped() {
                         workspace::FocusBar { lang }
                     }
-                    {
-                        match current {
-                            ArbTab::Terminal => rsx!( crate::components::terminal::arb::ArbTerminal { lang, variant: crate::components::terminal::bot::Variant::Full } ),
-                            ArbTab::Overview => rsx!( OverviewTab { lang } ),
-                            ArbTab::Bots => rsx!( BotsTab { lang } ),
-                            ArbTab::Scanners => rsx!( scanners::ScannersTab { lang } ),
-                            ArbTab::Accounts => rsx!( AccountsTab { lang } ),
-                            ArbTab::Feed => rsx!( LiveFeedTab { lang } ),
-                            ArbTab::Prediction => rsx!( PredictionTab { lang } ),
-                            ArbTab::Latency => rsx!( LatencyTab { lang } ),
-                            ArbTab::History => rsx!( HistoryTab { lang } ),
-                            ArbTab::Backtest => rsx!( BacktestTab { lang } ),
-                            ArbTab::Sweep => rsx!( AutoSweepTab { lang } ),
-                        }
-                    }
+                    { render_view(current, lang) }
                 }
             }
         }
+    }
+}
+
+fn render_view(current: ArbTab, lang: Language) -> Element {
+    match current {
+        ArbTab::Terminal => rsx!( crate::components::terminal::arb::ArbTerminal { lang, variant: crate::components::terminal::bot::Variant::Full } ),
+        ArbTab::Overview => rsx!( OverviewTab { lang } ),
+        ArbTab::Bots => rsx!( BotsTab { lang } ),
+        ArbTab::Scanners => rsx!( scanners::ScannersTab { lang } ),
+        ArbTab::Accounts => rsx!( AccountsTab { lang } ),
+        ArbTab::Feed => rsx!( LiveFeedTab { lang } ),
+        ArbTab::Prediction => rsx!( PredictionTab { lang } ),
+        ArbTab::Latency => rsx!( LatencyTab { lang } ),
+        ArbTab::History => rsx!( HistoryTab { lang } ),
+        ArbTab::Backtest => rsx!( BacktestTab { lang } ),
+        ArbTab::Sweep => rsx!( AutoSweepTab { lang } ),
     }
 }
 
@@ -2816,6 +2892,7 @@ fn canonical_exchange_type(raw: &str) -> String {
         "binancefutures" | "binance_futures" => "BinanceFutures",
         "bybit" => "Bybit",
         "bybitfutures" | "bybit_futures" | "bybit_linear" => "BybitFutures",
+        "pacifica" | "solana_perps" | "solanaperps" => "Pacifica",
         "coinbase" | "coinbase_pro" | "coinbase_advanced" => "Coinbase",
         "mexc" => "MEXC",
         "okx" => "OKX",
@@ -2855,6 +2932,7 @@ fn default_taker_fee_bps(exchange_type: &str) -> f64 {
         "CoinEx" | "CoinW" | "Gate" | "HTX" | "Bitfinex" | "Poloniex" | "XT" => 20.0,
         "Bitstamp" | "Gemini" => 40.0,
         "BloFin" => 6.0,
+        "Pacifica" => 4.0,
         "Kraken" | "KrakenFutures" => 26.0,
         "OnChain" => 0.0,
         _ => 10.0,
@@ -2874,6 +2952,7 @@ fn default_maker_fee_bps(exchange_type: &str) -> f64 {
         "CoinW" | "Gate" | "HTX" | "Poloniex" | "XT" | "Gemini" => 20.0,
         "Bitstamp" => 30.0,
         "BloFin" => 2.0,
+        "Pacifica" => 1.5,
         _ => 8.0,
     }
 }

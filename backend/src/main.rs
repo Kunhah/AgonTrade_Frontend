@@ -1577,6 +1577,13 @@ async fn run() {
         // metrics, ML, the market/sentiment catalogue). One allowlisted
         // passthrough instead of a hand-written proxy per endpoint; without
         // these routes the calls fell through to index.html.
+        // Account-wide reads (analytics page, dashboard cockpit, bot terminal)
+        // and the shared strategy x pair grid.
+        .route("/api/account/performance", get(proxy_bot_data))
+        .route("/api/account/activity", get(proxy_bot_data))
+        .route("/api/account/analytics", get(proxy_bot_data))
+        .route("/api/account/bot-terminal", get(proxy_bot_data))
+        .route("/api/strategy-matrix", get(proxy_bot_data))
         .route("/api/bots/ml/features", get(proxy_bot_data))
         .route("/api/bots/{id}/metrics", get(proxy_bot_data))
         .route("/api/bots/{id}/analytics", get(proxy_bot_data))
@@ -1743,6 +1750,14 @@ async fn run() {
         .route(
             "/api/brokers/hyperliquid/agent/confirm",
             post(proxy_hyperliquid_agent_confirm),
+        )
+        .route(
+            "/api/brokers/pacifica/agent/prepare",
+            post(proxy_pacifica_agent_prepare),
+        )
+        .route(
+            "/api/brokers/pacifica/agent/confirm",
+            post(proxy_pacifica_agent_confirm),
         )
         .route(
             "/api/credentials/{id}/rotate",
@@ -1994,6 +2009,7 @@ async fn run() {
         .route("/api/solana/status/{signature}", get(proxy_solana_status))
         .route("/api/evm/chains", get(proxy_evm_chains))
         .route("/api/evm/quote", post(proxy_evm_quote))
+        .route("/api/evm/pool-check", get(proxy_evm_pool_check))
         .route("/api/evm/build-tx", post(proxy_evm_build_tx))
         .route("/api/evm/swap", post(proxy_evm_swap))
         .route("/api/evm/status/{chain}/{tx_hash}", get(proxy_evm_status))
@@ -5106,6 +5122,8 @@ fn bot_data_path_allowed(method: &Method, path: &str) -> bool {
     let get = method == Method::GET;
     let post = method == Method::POST;
     match segments.as_slice() {
+        ["account", "performance" | "activity" | "analytics" | "bot-terminal"] => get,
+        ["strategy-matrix"] => get,
         ["bots", "ml", "features"] => get,
         ["bots", id, tail @ ..] if Uuid::parse_str(id).is_ok() => match tail {
             ["metrics"] | ["analytics"] | ["orders"] | ["grid"] | ["donchian"]
@@ -6476,6 +6494,51 @@ async fn proxy_hyperliquid_agent_confirm(
             Json(value).into_response()
         }
         Err(e) => passthrough_upstream_error("proxy_hyperliquid_agent_confirm", &e),
+    }
+}
+
+/// Solana Perps wallet onboarding: same two steps as Hyperliquid, with the
+/// bot's error passed through so the UI can show it.
+async fn proxy_pacifica_agent_prepare(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.post_json(&token, "/api/brokers/pacifica/agent/prepare", &payload).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_pacifica_agent_prepare", &e),
+    }
+}
+
+async fn proxy_pacifica_agent_confirm(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.post_json(&token, "/api/brokers/pacifica/agent/confirm", &payload).await {
+        Ok(value) => {
+            audit_credential_action(
+                &auth_service,
+                &headers,
+                &token,
+                "credential_created",
+                value.get("credential_id").and_then(|v| v.as_str()).unwrap_or(""),
+                serde_json::json!({ "broker": "pacifica", "via": "wallet_agent" }),
+                true,
+            )
+            .await;
+            Json(value).into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_pacifica_agent_confirm", &e),
     }
 }
 
@@ -8174,6 +8237,24 @@ async fn proxy_evm_chains(
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
+/// Pools, depth and checks for a pair before a swap (read-only; see the
+/// bot's `api::pool_check`). The query string passes through unchanged; the
+/// bot's reason for a refusal (unknown token, no pools) reaches the page.
+async fn proxy_evm_pool_check(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
+    let path = format!("/api/evm/pool-check?{}", query.unwrap_or_default());
+    match api_client.get_public_json(&path).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => {
+            let msg = e.strip_prefix("HTTP 400: ").map(str::to_string);
+            let status = if msg.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::BAD_GATEWAY };
+            (status, Json(serde_json::json!({ "error": msg.unwrap_or_else(|| "pool check unavailable".to_string()) }))).into_response()
+        }
+    }
+}
+
 async fn proxy_evm_quote(
     Extension(api_client): Extension<Arc<ApiClient>>,
     Json(payload): Json<Value>,
@@ -8917,6 +8998,12 @@ mod bot_data_proxy_tests {
         assert!(!bot_data_path_allowed(&Method::POST, &format!("/api/bots/{BOT}/grid")));
         assert!(!bot_data_path_allowed(&Method::GET, "/api/bots/not-a-uuid/grid"));
         assert!(bot_data_path_allowed(&Method::GET, "/api/bots/ml/features"));
+        for tail in ["performance", "activity", "analytics", "bot-terminal"] {
+            assert!(bot_data_path_allowed(&Method::GET, &format!("/api/account/{tail}")), "{tail}");
+            assert!(!bot_data_path_allowed(&Method::POST, &format!("/api/account/{tail}")), "{tail}");
+        }
+        assert!(bot_data_path_allowed(&Method::GET, "/api/strategy-matrix"));
+        assert!(!bot_data_path_allowed(&Method::GET, "/api/account/delete"));
     }
 
     #[test]

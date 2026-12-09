@@ -13,6 +13,7 @@
 //   epochalSolana.isAvailable()          → bool
 //   epochalSolana.connect()              → { pubkey } | throws
 //   epochalSolana.signAndSend(base64)    → { signature } | throws
+//   epochalSolana.signMessage(text)      → { signature_hex } | throws
 //
 // All async; throws plain Error objects on failure.
 
@@ -54,15 +55,19 @@
   // `window.phantom.solana` — we check both.
   function getProvider() {
     const w = window;
-    if (w.phantom && w.phantom.solana && w.phantom.solana.isPhantom) {
-      return w.phantom.solana;
+    // Each wallet's own handle first, then the shared `window.solana` slot
+    // (whichever wallet claimed it). Brave's built-in wallet is included.
+    const candidates = [
+      w.phantom && w.phantom.solana,
+      w.backpack,
+      w.solflare,
+      w.braveSolana,
+      w.solana,
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+      const p = candidates[i];
+      if (p && typeof p.connect === "function") return p;
     }
-    if (w.solana && (w.solana.isPhantom || w.solana.isBackpack || w.solana.isSolflare)) {
-      return w.solana;
-    }
-    // Wallet Standard via window.navigator.wallets (newer wallets). We
-    // don't enumerate that here — keeping the bridge small. Users with
-    // exotic wallets can install Phantom or one of the above.
     return null;
   }
 
@@ -138,10 +143,29 @@
     return { signed_tx_base64: btoa(bin) };
   }
 
+  // Sign a plain text message (no transaction, nothing is sent on-chain).
+  // The wallet shows the text and signs its UTF-8 bytes. Returns the 64-byte
+  // Ed25519 signature as hex.
+  async function signMessage(text) {
+    const provider = getProvider();
+    if (!provider) throw new Error("no Solana wallet found");
+    if (typeof provider.signMessage !== "function") {
+      throw new Error("this wallet cannot sign messages");
+    }
+    const bytes = new TextEncoder().encode(text);
+    const result = await provider.signMessage(bytes, "utf8");
+    const sig = result && result.signature ? result.signature : result;
+    if (!sig || sig.length !== 64) throw new Error("wallet returned no signature");
+    let hex = "";
+    for (let i = 0; i < sig.length; i++) hex += sig[i].toString(16).padStart(2, "0");
+    return { signature_hex: hex };
+  }
+
   window.epochalSolana = {
     isAvailable: isAvailable,
     connect: connect,
     signAndSend: signAndSend,
     signOnly: signOnly,
+    signMessage: signMessage,
   };
 })();

@@ -25,3 +25,5 @@ Cargo.lock
 web-dist/
 # Stale pre-restructure web bundle backup (not deployed; Docker rebuilds web-dist)
 web-dist.OLD/
+scripts/.cache/
+__pycache__/

@@ -5,8 +5,25 @@ import os
 import pathlib
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
+
+# Logo paths the app asks for -> (file in brands/<brand>/images, content type).
+BRAND_LOGOS = {
+    "/images/favicon.svg": ("brand-favicon.ico", "image/x-icon"),
+    "/favicon.ico": ("brand-favicon.ico", "image/x-icon"),
+    "/images/AgonTradeLogoV3(nobg).svg": ("brand-icon.png", "image/png"),
+    "/images/AgonTradeLogoV3(logo).svg": ("brand-touch-icon.png", "image/png"),
+    "/images/AgonTradeLogoV2(nobg).svg": ("brand-icon-512.png", "image/png"),
+    "/images/AgonTradeLogoV2(logonobg).svg": ("brand-icon-512.png", "image/png"),
+    "/images/AgonTradeLogoV2(logo).svg": ("brand-touch-icon.png", "image/png"),
+    "/images/AgonTradeLogoV2.svg": ("brand-touch-icon.png", "image/png"),
+    "/images/brand-favicon.ico": ("brand-favicon.ico", "image/x-icon"),
+    "/images/brand-icon.png": ("brand-icon.png", "image/png"),
+    "/images/brand-icon-512.png": ("brand-icon-512.png", "image/png"),
+    "/images/brand-touch-icon.png": ("brand-touch-icon.png", "image/png"),
+}
 
 class SPAHandler(http.server.SimpleHTTPRequestHandler):
     """
@@ -67,8 +84,92 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
 
         return None
 
+    def _solana_perps_markets(self):
+        """Stand-in for the arbitrage service's market list, for previews
+        against a backend that does not have that route yet. Same shape as
+        `VenueMarketsView`, built from the venue's public price feed (no
+        order book here, so no spread)."""
+        import datetime
+        import json
+
+        try:
+            req = urllib.request.Request(
+                "https://api.pacifica.fi/api/v1/info/prices", headers={"User-Agent": "preview"}
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                rows = json.loads(resp.read()).get("data") or []
+        except Exception as exc:  # noqa: BLE001
+            self.send_error(502, f"market feed unavailable: {exc}")
+            return
+        markets = []
+        for r in rows:
+            try:
+                price = float(r.get("mid") or r.get("mark") or 0)
+                rate = float(r.get("funding") or 0)
+                volume = float(r.get("volume_24h") or 0)
+            except (TypeError, ValueError):
+                continue
+            if price <= 0:
+                continue
+            markets.append({
+                "symbol": r["symbol"],
+                "base": r["symbol"],
+                "price": price,
+                "funding_rate": rate,
+                "interval_hours": 1,
+                "apr_pct": round(rate * 8760 * 100, 1),
+                "volume_24h_usd": round(volume),
+                "spread_bps": None,
+                "next_funding_ms": None,
+            })
+        markets.sort(key=lambda m: -m["volume_24h_usd"])
+        body = json.dumps({
+            "screened_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "markets": markets,
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
+        if self.path.split("?")[0] == "/api/arbitrage/api/v1/solana-perps/markets":
+            return self._solana_perps_markets()
         if self._maybe_proxy_api():
+            return
+
+        bare, _, query = self.path.partition("?")
+
+        # The live site is built with SITE_BRAND=agon, which swaps the logos
+        # (scripts/apply_brand.sh). Serve those logo files here too, unless
+        # SITE_BRAND=agontrade is set. The brand name in the text is compiled
+        # in and stays as the local build has it.
+        brand = os.environ.get("SITE_BRAND", "agon")
+        swap = BRAND_LOGOS.get(urllib.parse.unquote(bare)) if brand != "agontrade" else None
+        if swap:
+            logo = pathlib.Path(__file__).resolve().parent.parent / "brands" / brand / "images" / swap[0]
+            if logo.is_file():
+                body = logo.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", swap[1])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+        # The bare root is a shell without stylesheets. The real backend
+        # redirects it to the visitor's language, so do the same here.
+        if bare in ("/", "/index.html"):
+            accepted = (self.headers.get("Accept-Language") or "").lower()
+            first = accepted.split(",")[0].strip()
+            lang = "pt-br" if first.startswith("pt") else "es" if first.startswith("es") else "en-us"
+            self.send_response(302)
+            self.send_header("Location", f"/{lang}/" + (f"?{query}" if query else ""))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
             return
 
         # Fix language-prefixed asset paths
@@ -119,7 +220,9 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
     def _maybe_proxy_api(self) -> bool:
-        if not self.path.startswith("/api/"):
+        # REST lives under /api/; gRPC-web calls go to /<package>.<Service>/<Method>
+        # (e.g. /agontrade.bot.BotService/ListBots). Both belong to the backend.
+        if not (self.path.startswith("/api/") or self.path.startswith("/agontrade.")):
             return False
         self._proxy_to_backend()
         return True
@@ -138,6 +241,13 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
             lower = key.lower()
             if lower in {"host", "content-length", "connection"}:
                 continue
+            # The backend checks where a request came from. Present this
+            # proxy's requests as coming from the backend's own site, the way
+            # a dev proxy does, or it refuses logins from http://localhost.
+            if lower == "origin":
+                value = backend_base
+            elif lower == "referer":
+                value = backend_base + "/"
             forwarded_headers[key] = value
 
         req = urllib.request.Request(

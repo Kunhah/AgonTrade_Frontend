@@ -9,7 +9,7 @@
 //!   pair's own usual offset. Signals only; it places no orders.
 //! * P2P - fiat <-> USDT ad books across seven venues (see `p2p.rs`).
 //!   Signals only; P2P settles by bank transfer.
-//! * Funding - perp/perp and spot/perp funding routes across eleven perp
+//! * Funding - perp/perp and spot/perp funding routes across fifteen perp
 //!   venues, checked against last week's payments (see `funding.rs`).
 //! * Triangular and DEX <-> CEX - see `dex_routes.rs`.
 //!
@@ -112,7 +112,16 @@ fn venue_status(lang: Language, v: &Value, unavailable_title: &str, partial_titl
 
 #[component]
 pub(super) fn ScannersTab(lang: Language) -> Element {
-    let mut screen = use_signal(|| Screen::Stablecoin);
+    // `?screen=funding` (the Solana Perps market list links here) opens
+    // straight on the funding screen.
+    let mut screen = use_signal(|| {
+        let asked = OPEN_FUNDING_SCREEN.swap(false, std::sync::atomic::Ordering::Relaxed);
+        match crate::utils::navigation::decoded_query_param("screen").as_deref() {
+            Some("funding") => Screen::Funding,
+            _ if asked => Screen::Funding,
+            _ => Screen::Stablecoin,
+        }
+    });
     rsx! {
         div { class: "arb-filters", style: "margin-top: 0;",
             button {

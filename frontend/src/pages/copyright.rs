@@ -6,10 +6,15 @@ use dioxus::prelude::*;
 
 use crate::components::captcha::Captcha;
 use crate::i18n::{t, Language};
+use crate::seo::{apply_seo, copyright_seo};
 
 #[component]
 pub fn CopyrightPage(lang: Language) -> Element {
     let language = lang;
+    let seo_content = copyright_seo(language);
+    use_effect(move || {
+        apply_seo(&seo_content);
+    });
     let mut claimant_name = use_signal(String::new);
     let mut claimant_email = use_signal(String::new);
     let mut claimant_role = use_signal(|| "owner".to_string());

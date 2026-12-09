@@ -6,6 +6,7 @@ use crate::components::risk_disclosure::{
 // renders the exact same component so a limit configured at creation time and
 // one edited later in the dashboard can never drift apart.
 use crate::components::hyperliquid_connect::HyperliquidConnect;
+use crate::components::solana_perps_connect::SolanaPerpsConnect;
 use crate::components::risk_management_panel::{RiskFieldsSections, RiskForm};
 #[cfg(target_arch = "wasm32")]
 use crate::components::risk_management_panel::build_body as build_risk_body;
@@ -2190,6 +2191,9 @@ pub fn BotForm(
     /// "Strategies" tab's "Use this strategy" button). Reactive: when it changes
     /// to a new id, the matching template is applied once the catalog has loaded.
     #[props(default)] preset: Option<ReadOnlySignal<Option<String>>>,
+    /// Optional `(broker slug, symbol)` to open the form on, set by a market
+    /// list's "Create bot" button. Reactive: applied once per distinct value.
+    #[props(default)] prefill: Option<ReadOnlySignal<Option<(String, String)>>>,
 ) -> Element {
     let language_ctx = use_context::<Signal<Language>>();
     let language = *language_ctx.read();
@@ -2279,6 +2283,31 @@ pub fn BotForm(
                 applied_template.set(tpl.id);
                 last_preset.set(want);
             }
+        });
+    }
+    // Reactive `prefill` prop: set the venue and market, and pick the user's
+    // saved connection for that venue when there is one.
+    {
+        let saved = credentials.clone();
+        let mut last_prefill = use_signal(|| None::<(String, String)>);
+        use_effect(move || {
+            let Some(sig) = prefill else { return };
+            let Some(want) = sig.read().clone() else { return };
+            if last_prefill.peek().as_ref() == Some(&want) {
+                return;
+            }
+            let (broker, symbol) = want.clone();
+            let credential_id = saved
+                .iter()
+                .find(|c| c.broker.eq_ignore_ascii_case(&broker))
+                .map(|c| c.credential_id.clone())
+                .unwrap_or_default();
+            form.with_mut(|f| {
+                f.broker = broker;
+                f.symbol = symbol;
+                f.credential_id = credential_id;
+            });
+            last_prefill.set(Some(want));
         });
     }
     // The Raw JSON box starts EMPTY. An empty box means "just use the form" —
@@ -2394,6 +2423,8 @@ pub fn BotForm(
     let symbol = form_state.symbol.trim().to_string();
     let broker_requires_keys = broker_requires_credentials(&broker);
     let is_hyperliquid = broker.eq_ignore_ascii_case("hyperliquid");
+    // Solana Perps (id `pacifica`) is wallet-native too: connect and sign once.
+    let is_solana_perps = broker.eq_ignore_ascii_case("pacifica");
     let has_stored_credential = !form_state.credential_id.trim().is_empty();
     let has_inline_credentials = !form_state.api_key.trim().is_empty()
         && !form_state.secret_key.trim().is_empty();
@@ -5101,6 +5132,18 @@ pub fn BotForm(
                                 form.with_mut(|f| f.credential_id = credential_id);
                             },
                         }
+                    } else if is_solana_perps {
+                        SolanaPerpsConnect {
+                            language,
+                            on_connected: move |credential_id: String| {
+                                connected_creds.with_mut(|c| c.push(StoredCredentialOption {
+                                    credential_id: credential_id.clone(),
+                                    broker: "pacifica".to_string(),
+                                    label: "Solana Perps".to_string(),
+                                }));
+                                form.with_mut(|f| f.credential_id = credential_id);
+                            },
+                        }
                     } else {
                     div { class: "bot-form-register-strip",
                         if let Some(handler) = on_register_credential.clone() {
@@ -5150,14 +5193,14 @@ pub fn BotForm(
                                 onchange: move |evt| form.with_mut(|f| f.credential_id = evt.value()),
                                 option { value: "", {t(language, "bot_form.field.stored_credential.none")} }
                                 for cred in filtered_creds.iter() {
-                                    option { value: "{cred.credential_id}", "{cred.label} ({cred.broker})" }
+                                    option { value: "{cred.credential_id}", "{cred.label} ({crate::pages::bot_wizard::exchange_label(&cred.broker)})" }
                                 }
                             }
                             if let Some(msg) = field_errors.get("credential").cloned() {
                                 small { class: "bot-form-field-error", "{msg}" }
                             }
                         }
-                        if !has_stored_credential && !is_hyperliquid {
+                        if !has_stored_credential && !is_hyperliquid && !is_solana_perps {
                             div { class: "form-group",
                                 label { class: "bot-form-field-label", {t(language, "bot_form.field.api_key")} }
                                 input {

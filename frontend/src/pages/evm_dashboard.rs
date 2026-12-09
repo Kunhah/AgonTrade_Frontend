@@ -21,6 +21,9 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 
+#[path = "evm_pool_check.rs"]
+mod pool_check;
+
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
 #[cfg(target_arch = "wasm32")]
@@ -374,6 +377,7 @@ pub fn EvmDashboardPage(lang: Language) -> Element {
 
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
+        style { dangerous_inner_html: "{pool_check::POOL_CHECK_CSS}" }
         div { class: "evm-shell",
             ChainSwitcher { lang, active: "evm" }
             div {
@@ -401,6 +405,7 @@ pub fn EvmDashboardPage(lang: Language) -> Element {
 pub fn EvmDashboardEmbed(lang: Language) -> Element {
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
+        style { dangerous_inner_html: "{pool_check::POOL_CHECK_CSS}" }
         div { class: "evm-shell",
             div {
                 h2 { class: "evm-h", { t(lang, "evm.embed_title") } }
@@ -1031,6 +1036,13 @@ fn QuotePanel(lang: Language) -> Element {
             }
             div { class: "evm-note",
                 { t(lang, "evm.quote_note") }
+            }
+            pool_check::PoolCheckPanel {
+                lang,
+                chain: chain(),
+                from: from_token(),
+                to: to_token(),
+                amount_raw: amount(),
             }
             {
                 if let Some(err) = last_error.read().as_ref() {

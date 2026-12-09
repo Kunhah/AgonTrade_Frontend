@@ -105,6 +105,7 @@ pub fn exchange_label(broker: &str) -> String {
         "blofin" => "BloFin".into(),
         "coinbase" => "Coinbase".into(),
         "coinex" => "CoinEx".into(),
+        "pacifica" | "solana_perps" => "Solana Perps".into(),
         other => other.to_string(),
     }
 }

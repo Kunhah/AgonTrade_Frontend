@@ -3428,7 +3428,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                 active_workspace.set(key.to_string());
             }
             if let Some(method) = crate::utils::navigation::decoded_query_param("method") {
-                if method == "exchange" || method == "wallet" {
+                if method == "exchange" || method == "wallet" || method == "solana" {
                     connect_method.set(method);
                 }
             }
@@ -3443,6 +3443,9 @@ pub fn DashboardPage(lang: Language) -> Element {
     // "Use this strategy" button; passed to the build-workspace BotForm, which
     // applies it. None until the user picks one.
     let mut pending_strategy = use_signal(|| Option::<String>::None);
+    // `(broker, symbol)` chosen from a market list's "Create bot" button; the
+    // build-workspace BotForm opens on it.
+    let mut pending_market = use_signal(|| Option::<(String, String)>::None);
     let mut chart_interval = use_signal(|| "5m".to_string());
 
     let create_notice = use_signal(|| Option::<String>::None);
@@ -4006,6 +4009,7 @@ pub fn DashboardPage(lang: Language) -> Element {
             ("mexc", "MEXC"),
             ("coinex", "CoinEx"),
             ("coinw", "CoinW"),
+            ("pacifica", "Solana Perps"),
         ]
         .iter()
         .map(|(slug, label)| SupportedBrokerOption {
@@ -5641,10 +5645,16 @@ pub fn DashboardPage(lang: Language) -> Element {
             if !broker_slug.trim().is_empty() {
                 credential_broker.set(broker_slug);
             }
-            connect_method.set("exchange".to_string());
+            // Solana Perps connects with a wallet signature, not pasted keys.
+            let solana = credential_broker.peek().eq_ignore_ascii_case("pacifica");
+            connect_method.set(if solana { "solana" } else { "exchange" }.to_string());
             active_workspace.set("brokers".to_string());
         }
     };
+    let solana_connected = credentials
+        .read()
+        .iter()
+        .any(|c| c.is_active && c.broker.eq_ignore_ascii_case("pacifica"));
 
     let workspace_panel = if workspace_key == "build" {
         rsx! {
@@ -5684,6 +5694,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                     // "Strategies" tab → "Use this strategy" sets this; the form
                     // applies the matching validated template.
                     preset: ReadOnlySignal::from(pending_strategy),
+                    // Markets → Solana Perps → "Create bot" sets this.
+                    prefill: ReadOnlySignal::from(pending_market),
                 }
             }
         }
@@ -5693,7 +5705,38 @@ pub fn DashboardPage(lang: Language) -> Element {
         // more tabs up here: the tab strip is already at the width a phone can
         // hold, and these five belong together.
         rsx! {
-            crate::components::market_workspace::MarketWorkspace { lang: language }
+            crate::components::market_workspace::MarketWorkspace {
+                lang: language,
+                solana_connected,
+                on_connect_solana: move |_| {
+                    connect_method.set("solana".to_string());
+                    active_workspace.set("brokers".to_string());
+                },
+                on_trade_solana: move |symbol: String| {
+                    pending_market.set(Some(("pacifica".to_string(), symbol)));
+                    active_workspace.set("build".to_string());
+                },
+                on_funding_solana: move |_| {
+                    crate::pages::arbitrage::OPEN_FUNDING_SCREEN.store(true, std::sync::atomic::Ordering::Relaxed);
+                    active_workspace.set("scanners".to_string());
+                },
+            }
+        }
+    } else if workspace_key == "scanners" {
+        // Market scanners (funding, spreads, routes) are research, so they
+        // sit under Markets rather than inside the arbitrage terminal.
+        rsx! {
+            crate::pages::arbitrage::ArbitragePage { lang: language, embedded: true, only: "scanners" }
+        }
+    } else if workspace_key == "latency" {
+        rsx! {
+            crate::pages::arbitrage::ArbitragePage { lang: language, embedded: true, only: "latency" }
+        }
+    } else if workspace_key == "arbitrage" {
+        // The arbitrage terminal, in place. It is also still reachable as its
+        // own page at /arbitrage, which old links and bookmarks point to.
+        rsx! {
+            crate::pages::arbitrage::ArbitragePage { lang: language, embedded: true }
         }
     } else if workspace_key == "data" {
         // Every input a bot can act on: sentiment, the unified data layer and
@@ -6176,9 +6219,27 @@ pub fn DashboardPage(lang: Language) -> Element {
                             span { class: "t", { t(language, "connect.choice.exchange") } }
                             span { class: "b", { t(language, "connect.choice.exchange_body") } }
                         }
+                        button {
+                            r#type: "button",
+                            role: "radio",
+                            class: "cx-method",
+                            "aria-checked": if method == "solana" { "true" } else { "false" },
+                            onclick: move |_| connect_method.set("solana".to_string()),
+                            span { class: "ic", i { class: "fas fa-bolt", "aria-hidden": "true" } }
+                            span { class: "t", { t(language, "connect.choice.solana") } }
+                            span { class: "b", { t(language, "connect.choice.solana_body") } }
+                        }
                     }
                     if method == "wallet" {
                         crate::components::connect_to_trade::ConnectToTradePanel { lang: language, embedded: true }
+                    } else if method == "solana" {
+                        crate::components::solana_perps_connect::SolanaPerpsConnect {
+                            language,
+                            on_connected: {
+                                let mut refresh_credentials = refresh_credentials.clone();
+                                move |_id: String| refresh_credentials(())
+                            },
+                        }
                     } else {
                         // ── Add new credential ────────────────────────────────────────
                         // Two shapes depending on broker family:
@@ -7660,15 +7721,19 @@ pub fn DashboardPage(lang: Language) -> Element {
             {breakdown_panel}
             }
         }
-    } else if bot_tab_key == "analytics" {
+    } else if matches!(bot_tab_key.as_str(), "analytics" | "data" | "history") {
+        // One "Results" tab: how the bot did, its trades, then its live data.
+        // These were three tabs (Analytics, History, Data) answering the same
+        // question from three places.
+        let analytics_part = {
         let analytics = compute_trade_analytics(&trade_history.read());
-        let summary = performance.clone().unwrap_or_default();
-        let loss_rate = if summary.total_trades > 0 {
-            100.0 - summary.win_rate
-        } else {
-            0.0
-        };
-        let total = analytics.closed_trades + analytics.open_positions;
+        // Every figure on this tab comes from the trade history, so the cards
+        // can't disagree with each other or with the list below them.
+        let closed = analytics.closed_trades as f64;
+        let win_rate = if closed > 0.0 { analytics.win_count as f64 / closed * 100.0 } else { 0.0 };
+        let loss_rate = if closed > 0.0 { analytics.loss_count as f64 / closed * 100.0 } else { 0.0 };
+        let average_trade = if closed > 0.0 { analytics.total_pnl / closed } else { 0.0 };
+        let total = analytics.total_fills;
         let buy_pct = if total > 0 {
             analytics.buy_count as f64 / total as f64 * 100.0
         } else {
@@ -7719,23 +7784,23 @@ pub fn DashboardPage(lang: Language) -> Element {
                     // === Performance summary ===
                     div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", { t(language, "dashboard.analytics.performance") } }
                     div { class: "dex-research-metrics", style: "margin-bottom: 1rem;",
-                        { analytics_metric("Total trades", summary.total_trades.to_string(), "", "All recorded trades") }
+                        { analytics_metric("Total trades", analytics.total_fills.to_string(), "", "All recorded trades") }
                         { analytics_metric("Wins", analytics.win_count.to_string(), "color: #3fcf9b;", "Closed trades with positive P&L") }
                         { analytics_metric("Losses", analytics.loss_count.to_string(), "color: #ff7070;", "Closed trades with negative P&L") }
-                        { analytics_metric("Open positions", analytics.open_positions.to_string(), "", "Trades without realized P&L yet") }
-                        { analytics_metric("Win rate", format!("{:.2}%", summary.win_rate), "", "Wins / closed trades") }
+                        { analytics_metric("Entries", analytics.open_positions.to_string(), "", "Opening trades, no realized P&L") }
+                        { analytics_metric("Win rate", format!("{:.2}%", win_rate), "", "Wins / closed trades") }
                         { analytics_metric("Loss rate", format!("{:.2}%", loss_rate), "", "Losses / closed trades") }
                     }
 
                     // === Returns ===
                     div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", { t(language, "dashboard.analytics.returns") } }
                     div { class: "dex-research-metrics", style: "margin-bottom: 1rem;",
-                        { analytics_metric("Total P&L", signed_currency(summary.total_profit_loss), if summary.total_profit_loss >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }, "Realized profit net of losses") }
-                        { analytics_metric("Average trade", signed_currency(summary.average_profit_loss), if summary.average_profit_loss >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }, "Mean P&L across all closed trades") }
+                        { analytics_metric("Total P&L", signed_currency(analytics.total_pnl), if analytics.total_pnl >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }, "Realized profit net of losses") }
+                        { analytics_metric("Average trade", signed_currency(average_trade), if average_trade >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }, "Mean P&L across all closed trades") }
                         { analytics_metric("Average win", format!("+${:.2}", analytics.avg_win), "color: #3fcf9b;", "Mean of positive trades") }
                         { analytics_metric("Average loss", format!("-${:.2}", analytics.avg_loss), "color: #ff7070;", "Mean of negative trades (absolute)") }
-                        { analytics_metric("Best trade", signed_currency(summary.best_trade), "color: #3fcf9b;", "Largest realized winner") }
-                        { analytics_metric("Worst trade", signed_currency(summary.worst_trade), "color: #ff7070;", "Largest realized loss") }
+                        { analytics_metric("Best trade", signed_currency(analytics.best_trade), "color: #3fcf9b;", "Largest realized winner") }
+                        { analytics_metric("Worst trade", signed_currency(analytics.worst_trade), "color: #ff7070;", "Largest realized loss") }
                         { analytics_metric("Gross profit", format!("+${:.2}", analytics.gross_profit), "color: #3fcf9b;", "Sum of all winning trades") }
                         { analytics_metric("Gross loss", format!("-${:.2}", analytics.gross_loss), "color: #ff7070;", "Sum of all losing trades (absolute)") }
                     }
@@ -7811,7 +7876,232 @@ pub fn DashboardPage(lang: Language) -> Element {
                 }
             }
         }
-    } else if bot_tab_key == "data" {
+        };
+        let history_part = {
+        // ── Aggregate the loaded window + backend performance metrics ────
+        // `total_amount` is the notional traded per fill; summing it gives
+        // the volume traded over the loaded window. Backend performance
+        // aggregates (win rate, best/worst, lifetime P&L) are preferred when
+        // present, falling back to window-derived figures otherwise.
+        // Exclude FAILED attempts from volume / P&L / trade count — they never filled.
+        let window_volume: f64 = trade_history.read().iter().filter(|t| !t.is_failed()).map(|t| t.total_amount).sum();
+        let window_pnl: f64 = trade_history.read().iter().filter(|t| !t.is_failed()).filter_map(|t| t.profit_loss).sum();
+        let trade_count = trade_history.read().iter().filter(|t| !t.is_failed()).count();
+        let error_count = bot_order_events.read().iter().filter(|e| e.is_error()).count();
+        let event_count = bot_order_events.read().len();
+        let summary = bot_performance.read().as_ref().map(|p| p.performance.clone());
+
+        let total_trades_disp = summary
+            .as_ref()
+            .map(|s| s.total_trades)
+            .filter(|n| *n > 0)
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| trade_count.to_string());
+        let net_pnl = summary.as_ref().map(|s| s.total_profit_loss).unwrap_or(window_pnl);
+        let win_rate = summary.as_ref().map(|s| s.win_rate).unwrap_or(0.0);
+        let best_trade = summary.as_ref().map(|s| s.best_trade);
+        let worst_trade = summary.as_ref().map(|s| s.worst_trade);
+
+        rsx! {
+            // ── Performance summary strip ────────────────────────────────
+            div { class: "dex-hist-summary",
+                div { class: "dex-hist-stat",
+                    div { class: "dex-hist-stat-lbl", "Total trades" }
+                    div { class: "dex-hist-stat-val", "{total_trades_disp}" }
+                }
+                div { class: "dex-hist-stat",
+                    div { class: "dex-hist-stat-lbl", "Win rate" }
+                    div { class: "dex-hist-stat-val", "{win_rate:.1}%" }
+                }
+                div { class: "dex-hist-stat",
+                    div { class: "dex-hist-stat-lbl", "Net P&L" }
+                    div {
+                        class: if net_pnl >= 0.0 { "dex-hist-stat-val pos" } else { "dex-hist-stat-val neg" },
+                        { signed_money(net_pnl) }
+                    }
+                }
+                div { class: "dex-hist-stat",
+                    div { class: "dex-hist-stat-lbl", "Volume traded" }
+                    div { class: "dex-hist-stat-val", "${compact_dashboard_volume(window_volume)}" }
+                }
+                div { class: "dex-hist-stat",
+                    div { class: "dex-hist-stat-lbl", "Best trade" }
+                    div { class: "dex-hist-stat-val pos",
+                        { best_trade.map(signed_money).unwrap_or_else(|| "--".to_string()) }
+                    }
+                }
+                div { class: "dex-hist-stat",
+                    div { class: "dex-hist-stat-lbl", "Worst trade" }
+                    div { class: "dex-hist-stat-val neg",
+                        { worst_trade.map(signed_money).unwrap_or_else(|| "--".to_string()) }
+                    }
+                }
+                div { class: "dex-hist-stat",
+                    div { class: "dex-hist-stat-lbl", "API errors" }
+                    div {
+                        class: if error_count > 0 { "dex-hist-stat-val err" } else { "dex-hist-stat-val" },
+                        "{error_count}"
+                    }
+                }
+            }
+
+            // ── Trade history table (with traded amount) ─────────────────
+            div { class: "dex-hist-section-title",
+                span { { t(language, "dash_trades.history_title") } }
+                span { class: "dex-hist-count", "{trade_count} " { t(language, "dash_trades.fills") } }
+            }
+            div { class: "dex-history-table",
+                div { class: "dex-history-head",
+                    span { { t(language, "dash_trades.col.trade") } }
+                    span { { t(language, "dash_trades.col.side") } }
+                    span { { t(language, "dash_trades.col.qty") } }
+                    span { { t(language, "dash_trades.col.price") } }
+                    span { { t(language, "dash_trades.col.amount") } }
+                    span { { t(language, "dash_trades.col.pnl") } }
+                    span { { t(language, "dash_trades.col.time") } }
+                }
+                if trade_history.read().is_empty() {
+                    div { class: "dex-empty-state",
+                        div { class: "dex-empty-icon", "History" }
+                        span { { t(language, "dashboard.history.no_trade_history") } }
+                    }
+                } else {
+                    for (idx, item) in trade_history.read().iter().take(50).enumerate() {
+                        {
+                            let failed = item.is_failed();
+                            let side_color = if failed { "color: #ff7070;" } else if item.order_type.eq_ignore_ascii_case("buy") { "color: #00b2fc;" } else { "color: #ff7070;" };
+                            // On a FAILED attempt the P&L column carries the broker/risk
+                            // rejection reason so the operator can see *why* it didn't fill.
+                            let error_reason = item.error_message.clone().unwrap_or_else(|| "Rejected".to_string());
+                            rsx! {
+                                div { class: "dex-history-row",
+                                    span { style: "color: rgba(148,163,184,0.6); font-size: 0.72rem;", "#{idx + 1}" }
+                                    span { style: side_color,
+                                        if failed { "{item.order_type} ✗ FAILED" } else { "{item.order_type}" }
+                                    }
+                                    span { "{compact_number(item.quantity)}" }
+                                    span { "${item.price:.4}" }
+                                    span { "${compact_dashboard_volume(item.total_amount)}" }
+                                    if failed {
+                                        span { style: "color: #ff7070;", title: "{error_reason}", "{error_reason}" }
+                                    } else {
+                                        span {
+                                            style: item.profit_loss.map(|value| if value >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }).unwrap_or("color: rgba(148,163,184,0.55);"),
+                                            { item.profit_loss.map(signed_money).unwrap_or_else(|| "Open".to_string()) }
+                                        }
+                                    }
+                                    span { style: "color: rgba(148,163,184,0.55);", "{short_timestamp(&item.timestamp)}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Decision journal / near misses ───────────────────────────
+            // Why a paper bot can show zero fills: the engine logs every
+            // evaluation (HOLD / SUPPRESSED / REGIME_HOLD / WARMUP / NO_SIGNAL)
+            // with the reason it didn't trade. SUPPRESSED rows are the genuine
+            // near misses — a signal fired but was gated (too weak, best-signal,
+            // or symbol cap). Resting rows are throttled to one per heartbeat.
+            div { class: "dex-hist-section-title",
+                span { { t(language, "dash_decisions.title") } }
+                span { class: "dex-hist-count", "{bot_decisions.read().len()} " { t(language, "dash_decisions.count") } }
+            }
+            div { style: "color: var(--text-muted); font-size: 0.8rem; line-height: 1.5; margin: 0 0 0.6rem;",
+                { t(language, "dash_decisions.subtitle") }
+            }
+            div { class: "dex-events-panel",
+                if bot_decisions.read().is_empty() {
+                    div { class: "dex-empty-state",
+                        div { class: "dex-empty-icon", "Log" }
+                        span { { t(language, "dash_decisions.empty") } }
+                    }
+                } else {
+                    for item in bot_decisions.read().iter().take(60) {
+                        {
+                            let badge = decision_badge_style(&item.action);
+                            let context = decision_context(item);
+                            let near_miss = item.action.eq_ignore_ascii_case("SUPPRESSED");
+                            rsx! {
+                                div { class: if near_miss { "dex-event-row is-error" } else { "dex-event-row" },
+                                    span {
+                                        style: format!("display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; {badge}"),
+                                        "{item.action}"
+                                    }
+                                    span { class: "dex-event-ctx", "{context}" }
+                                    span {
+                                        class: if near_miss { "dex-event-reason err" } else { "dex-event-reason" },
+                                        "{item.reason}"
+                                    }
+                                    span { class: "dex-event-time", "{event_timestamp(&item.timestamp)}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Technical events & API errors ────────────────────────────
+            div { class: "dex-hist-section-title",
+                span { "Technical events & API errors" }
+                span {
+                    class: if error_count > 0 { "dex-hist-count err" } else { "dex-hist-count" },
+                    "{error_count} errors / {event_count} events"
+                }
+            }
+            div { class: "dex-events-panel",
+                if bot_order_events.read().is_empty() {
+                    div { class: "dex-empty-state",
+                        div { class: "dex-empty-icon", "OK" }
+                        span { "No order events or API errors recorded for this bot." }
+                    }
+                } else {
+                    for ev in bot_order_events.read().iter().take(50) {
+                        {
+                            let is_err = ev.is_error();
+                            let status_lc = ev.status.to_ascii_lowercase();
+                            let badge_class = if is_err {
+                                "dex-event-badge err"
+                            } else if status_lc.contains("fill") || status_lc.contains("complete") || status_lc.contains("success") {
+                                "dex-event-badge ok"
+                            } else {
+                                "dex-event-badge neutral"
+                            };
+                            let status_disp = if ev.status.is_empty() { "event".to_string() } else { ev.status.clone() };
+                            let ctx = match (ev.symbol(), ev.side()) {
+                                (Some(sym), Some(side)) => format!("{sym} · {side}"),
+                                (Some(sym), None) => sym,
+                                _ => {
+                                    let oid: String = ev.order_id.chars().take(8).collect();
+                                    if oid.is_empty() { "—".to_string() } else { format!("#{oid}") }
+                                }
+                            };
+                            let reason_text = ev
+                                .reason
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| "—".to_string());
+                            rsx! {
+                                div { class: if is_err { "dex-event-row is-error" } else { "dex-event-row" },
+                                    span { class: badge_class, "{status_disp}" }
+                                    span { class: "dex-event-ctx", "{ctx}" }
+                                    span {
+                                        class: if is_err { "dex-event-reason err" } else { "dex-event-reason" },
+                                        "{reason_text}"
+                                    }
+                                    span { class: "dex-event-time", "{event_timestamp(&ev.created_at)}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        };
+        let data_part = {
         // Strategy live state, full metrics and stored walk-forward runs.
         match selected_bot.as_ref().map(|bot| bot.id.clone()) {
             Some(bot_id) => rsx! {
@@ -7822,6 +8112,14 @@ pub fn DashboardPage(lang: Language) -> Element {
                     "Create or select a bot to see its live state, metrics and validation history."
                 }
             },
+        }
+        };
+        rsx! {
+            {analytics_part}
+            div { class: "dex-section-title", style: "margin-top: 1.4rem;", { t(language, "dashboard.tab.history") } }
+            {history_part}
+            div { class: "dex-section-title", style: "margin-top: 1.4rem;", { t(language, "dashboard.results.live_data") } }
+            {data_part}
         }
     } else if bot_tab_key == "indicators" {
         let ml_run_predict = {
@@ -8138,229 +8436,6 @@ pub fn DashboardPage(lang: Language) -> Element {
                             { selected_bot.as_ref().map(|b| bot_open_trades(b).to_string()).unwrap_or_else(|| "--".to_string()) }
                         }
                         div { class: "dex-big-ind-sub", "Current open positions" }
-                    }
-                }
-            }
-        }
-    } else if bot_tab_key == "history" {
-        // ── Aggregate the loaded window + backend performance metrics ────
-        // `total_amount` is the notional traded per fill; summing it gives
-        // the volume traded over the loaded window. Backend performance
-        // aggregates (win rate, best/worst, lifetime P&L) are preferred when
-        // present, falling back to window-derived figures otherwise.
-        // Exclude FAILED attempts from volume / P&L / trade count — they never filled.
-        let window_volume: f64 = trade_history.read().iter().filter(|t| !t.is_failed()).map(|t| t.total_amount).sum();
-        let window_pnl: f64 = trade_history.read().iter().filter(|t| !t.is_failed()).filter_map(|t| t.profit_loss).sum();
-        let trade_count = trade_history.read().iter().filter(|t| !t.is_failed()).count();
-        let error_count = bot_order_events.read().iter().filter(|e| e.is_error()).count();
-        let event_count = bot_order_events.read().len();
-        let summary = bot_performance.read().as_ref().map(|p| p.performance.clone());
-
-        let total_trades_disp = summary
-            .as_ref()
-            .map(|s| s.total_trades)
-            .filter(|n| *n > 0)
-            .map(|n| n.to_string())
-            .unwrap_or_else(|| trade_count.to_string());
-        let net_pnl = summary.as_ref().map(|s| s.total_profit_loss).unwrap_or(window_pnl);
-        let win_rate = summary.as_ref().map(|s| s.win_rate).unwrap_or(0.0);
-        let best_trade = summary.as_ref().map(|s| s.best_trade);
-        let worst_trade = summary.as_ref().map(|s| s.worst_trade);
-
-        rsx! {
-            // ── Performance summary strip ────────────────────────────────
-            div { class: "dex-hist-summary",
-                div { class: "dex-hist-stat",
-                    div { class: "dex-hist-stat-lbl", "Total trades" }
-                    div { class: "dex-hist-stat-val", "{total_trades_disp}" }
-                }
-                div { class: "dex-hist-stat",
-                    div { class: "dex-hist-stat-lbl", "Win rate" }
-                    div { class: "dex-hist-stat-val", "{win_rate:.1}%" }
-                }
-                div { class: "dex-hist-stat",
-                    div { class: "dex-hist-stat-lbl", "Net P&L" }
-                    div {
-                        class: if net_pnl >= 0.0 { "dex-hist-stat-val pos" } else { "dex-hist-stat-val neg" },
-                        { signed_money(net_pnl) }
-                    }
-                }
-                div { class: "dex-hist-stat",
-                    div { class: "dex-hist-stat-lbl", "Volume traded" }
-                    div { class: "dex-hist-stat-val", "${compact_dashboard_volume(window_volume)}" }
-                }
-                div { class: "dex-hist-stat",
-                    div { class: "dex-hist-stat-lbl", "Best trade" }
-                    div { class: "dex-hist-stat-val pos",
-                        { best_trade.map(signed_money).unwrap_or_else(|| "--".to_string()) }
-                    }
-                }
-                div { class: "dex-hist-stat",
-                    div { class: "dex-hist-stat-lbl", "Worst trade" }
-                    div { class: "dex-hist-stat-val neg",
-                        { worst_trade.map(signed_money).unwrap_or_else(|| "--".to_string()) }
-                    }
-                }
-                div { class: "dex-hist-stat",
-                    div { class: "dex-hist-stat-lbl", "API errors" }
-                    div {
-                        class: if error_count > 0 { "dex-hist-stat-val err" } else { "dex-hist-stat-val" },
-                        "{error_count}"
-                    }
-                }
-            }
-
-            // ── Trade history table (with traded amount) ─────────────────
-            div { class: "dex-hist-section-title",
-                span { { t(language, "dash_trades.history_title") } }
-                span { class: "dex-hist-count", "{trade_count} " { t(language, "dash_trades.fills") } }
-            }
-            div { class: "dex-history-table",
-                div { class: "dex-history-head",
-                    span { { t(language, "dash_trades.col.trade") } }
-                    span { { t(language, "dash_trades.col.side") } }
-                    span { { t(language, "dash_trades.col.qty") } }
-                    span { { t(language, "dash_trades.col.price") } }
-                    span { { t(language, "dash_trades.col.amount") } }
-                    span { { t(language, "dash_trades.col.pnl") } }
-                    span { { t(language, "dash_trades.col.time") } }
-                }
-                if trade_history.read().is_empty() {
-                    div { class: "dex-empty-state",
-                        div { class: "dex-empty-icon", "History" }
-                        span { { t(language, "dashboard.history.no_trade_history") } }
-                    }
-                } else {
-                    for (idx, item) in trade_history.read().iter().take(50).enumerate() {
-                        {
-                            let failed = item.is_failed();
-                            let side_color = if failed { "color: #ff7070;" } else if item.order_type.eq_ignore_ascii_case("buy") { "color: #00b2fc;" } else { "color: #ff7070;" };
-                            // On a FAILED attempt the P&L column carries the broker/risk
-                            // rejection reason so the operator can see *why* it didn't fill.
-                            let error_reason = item.error_message.clone().unwrap_or_else(|| "Rejected".to_string());
-                            rsx! {
-                                div { class: "dex-history-row",
-                                    span { style: "color: rgba(148,163,184,0.6); font-size: 0.72rem;", "#{idx + 1}" }
-                                    span { style: side_color,
-                                        if failed { "{item.order_type} ✗ FAILED" } else { "{item.order_type}" }
-                                    }
-                                    span { "{compact_number(item.quantity)}" }
-                                    span { "${item.price:.4}" }
-                                    span { "${compact_dashboard_volume(item.total_amount)}" }
-                                    if failed {
-                                        span { style: "color: #ff7070;", title: "{error_reason}", "{error_reason}" }
-                                    } else {
-                                        span {
-                                            style: item.profit_loss.map(|value| if value >= 0.0 { "color: #3fcf9b;" } else { "color: #ff7070;" }).unwrap_or("color: rgba(148,163,184,0.55);"),
-                                            { item.profit_loss.map(signed_money).unwrap_or_else(|| "Open".to_string()) }
-                                        }
-                                    }
-                                    span { style: "color: rgba(148,163,184,0.55);", "{short_timestamp(&item.timestamp)}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── Decision journal / near misses ───────────────────────────
-            // Why a paper bot can show zero fills: the engine logs every
-            // evaluation (HOLD / SUPPRESSED / REGIME_HOLD / WARMUP / NO_SIGNAL)
-            // with the reason it didn't trade. SUPPRESSED rows are the genuine
-            // near misses — a signal fired but was gated (too weak, best-signal,
-            // or symbol cap). Resting rows are throttled to one per heartbeat.
-            div { class: "dex-hist-section-title",
-                span { { t(language, "dash_decisions.title") } }
-                span { class: "dex-hist-count", "{bot_decisions.read().len()} " { t(language, "dash_decisions.count") } }
-            }
-            div { style: "color: var(--text-muted); font-size: 0.8rem; line-height: 1.5; margin: 0 0 0.6rem;",
-                { t(language, "dash_decisions.subtitle") }
-            }
-            div { class: "dex-events-panel",
-                if bot_decisions.read().is_empty() {
-                    div { class: "dex-empty-state",
-                        div { class: "dex-empty-icon", "Log" }
-                        span { { t(language, "dash_decisions.empty") } }
-                    }
-                } else {
-                    for item in bot_decisions.read().iter().take(60) {
-                        {
-                            let badge = decision_badge_style(&item.action);
-                            let context = decision_context(item);
-                            let near_miss = item.action.eq_ignore_ascii_case("SUPPRESSED");
-                            rsx! {
-                                div { class: if near_miss { "dex-event-row is-error" } else { "dex-event-row" },
-                                    span {
-                                        style: format!("display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; {badge}"),
-                                        "{item.action}"
-                                    }
-                                    span { class: "dex-event-ctx", "{context}" }
-                                    span {
-                                        class: if near_miss { "dex-event-reason err" } else { "dex-event-reason" },
-                                        "{item.reason}"
-                                    }
-                                    span { class: "dex-event-time", "{event_timestamp(&item.timestamp)}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── Technical events & API errors ────────────────────────────
-            div { class: "dex-hist-section-title",
-                span { "Technical events & API errors" }
-                span {
-                    class: if error_count > 0 { "dex-hist-count err" } else { "dex-hist-count" },
-                    "{error_count} errors / {event_count} events"
-                }
-            }
-            div { class: "dex-events-panel",
-                if bot_order_events.read().is_empty() {
-                    div { class: "dex-empty-state",
-                        div { class: "dex-empty-icon", "OK" }
-                        span { "No order events or API errors recorded for this bot." }
-                    }
-                } else {
-                    for ev in bot_order_events.read().iter().take(50) {
-                        {
-                            let is_err = ev.is_error();
-                            let status_lc = ev.status.to_ascii_lowercase();
-                            let badge_class = if is_err {
-                                "dex-event-badge err"
-                            } else if status_lc.contains("fill") || status_lc.contains("complete") || status_lc.contains("success") {
-                                "dex-event-badge ok"
-                            } else {
-                                "dex-event-badge neutral"
-                            };
-                            let status_disp = if ev.status.is_empty() { "event".to_string() } else { ev.status.clone() };
-                            let ctx = match (ev.symbol(), ev.side()) {
-                                (Some(sym), Some(side)) => format!("{sym} · {side}"),
-                                (Some(sym), None) => sym,
-                                _ => {
-                                    let oid: String = ev.order_id.chars().take(8).collect();
-                                    if oid.is_empty() { "—".to_string() } else { format!("#{oid}") }
-                                }
-                            };
-                            let reason_text = ev
-                                .reason
-                                .as_deref()
-                                .map(str::trim)
-                                .filter(|s| !s.is_empty())
-                                .map(|s| s.to_string())
-                                .unwrap_or_else(|| "—".to_string());
-                            rsx! {
-                                div { class: if is_err { "dex-event-row is-error" } else { "dex-event-row" },
-                                    span { class: badge_class, "{status_disp}" }
-                                    span { class: "dex-event-ctx", "{ctx}" }
-                                    span {
-                                        class: if is_err { "dex-event-reason err" } else { "dex-event-reason" },
-                                        "{reason_text}"
-                                    }
-                                    span { class: "dex-event-time", "{event_timestamp(&ev.created_at)}" }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -9738,27 +9813,15 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: if bot_tab_key == "analytics" { "dex-tab-btn active" } else { "dex-tab-btn" },
+                                class: if matches!(bot_tab_key.as_str(), "analytics" | "data" | "history") { "dex-tab-btn active" } else { "dex-tab-btn" },
                                 onclick: move |_| active_bot_tab.set("analytics".to_string()),
-                                { t(language, "dashboard.tab.analytics") }
-                            }
-                            button {
-                                r#type: "button",
-                                class: if bot_tab_key == "data" { "dex-tab-btn active" } else { "dex-tab-btn" },
-                                onclick: move |_| active_bot_tab.set("data".to_string()),
-                                "Data"
+                                { t(language, "dashboard.tab.results") }
                             }
                             button {
                                 r#type: "button",
                                 class: if bot_tab_key == "indicators" { "dex-tab-btn active" } else { "dex-tab-btn" },
                                 onclick: move |_| active_bot_tab.set("indicators".to_string()),
                                 { t(language, "dashboard.tab.indicators") }
-                            }
-                            button {
-                                r#type: "button",
-                                class: if bot_tab_key == "history" { "dex-tab-btn active" } else { "dex-tab-btn" },
-                                onclick: move |_| active_bot_tab.set("history".to_string()),
-                                { t(language, "dashboard.tab.history") }
                             }
                             button {
                                 r#type: "button",
@@ -9796,119 +9859,88 @@ pub fn DashboardPage(lang: Language) -> Element {
 
                 div { class: "dex-workspace", id: "dex-workspace",
                     div { class: "dex-section-title", { t(language, "dashboard.workspace.title") } }
-                    // Each workspace tab gets a Font Awesome glyph in front of
-                    // its label to make the active section easier to scan at a
-                    // glance — pure-text tabs were getting lost in the rest of
-                    // the dashboard chrome.
-                    div { class: "dex-workspace-tabs", role: "tablist",
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "build",
-                            class: if workspace_key == "build" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("build".to_string()),
-                            i { class: "fas fa-hammer", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            { t(language, "dashboard.workspace.builder") }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "markets",
-                            class: if workspace_key == "markets" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("markets".to_string()),
-                            i { class: "fas fa-chart-area", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            "Markets"
-                        }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "portfolio",
-                            class: if workspace_key == "portfolio" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("portfolio".to_string()),
-                            i { class: "fas fa-pie-chart", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            { t(language, "nav.portfolio") }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "data",
-                            class: if workspace_key == "data" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("data".to_string()),
-                            i { class: "fas fa-database", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            "Data"
-                        }
-                        // Strategies workspace tab temporarily hidden (panel code still present).
-                        // button {
-                        //     r#type: "button",
-                        //     role: "tab",
-                        //     "aria-selected": workspace_key == "strategies",
-                        //     class: if workspace_key == "strategies" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                        //     onclick: move |_| active_workspace.set("strategies".to_string()),
-                        //     i { class: "fas fa-layer-group", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                        //     "Strategies"
-                        // }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "brokers",
-                            class: if workspace_key == "brokers" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("brokers".to_string()),
-                            i { class: "fas fa-key", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            { t(language, "dashboard.workspace.brokers") }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "automation",
-                            class: if workspace_key == "automation" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("automation".to_string()),
-                            i { class: "fas fa-robot", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            { t(language, "dashboard.workspace.automation") }
-                        }
-                        // Options workspace tab hidden for now (panel code still present);
-                        // Arbitrage takes its slot and opens the arbitrage terminal page.
-                        Link {
-                            class: "dex-workspace-tab",
-                            to: Route::ArbitrageRoute { lang: language },
-                            i { class: "fas fa-right-left", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            { t(language, "nav.arbitrage") }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "operations",
-                            class: if workspace_key == "operations" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("operations".to_string()),
-                            i { class: "fas fa-shield-halved", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            { t(language, "dashboard.workspace.operations") }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "marketplace",
-                            class: if workspace_key == "marketplace" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("marketplace".to_string()),
-                            i { class: "fas fa-store", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            { t(language, "dashboard.workspace.marketplace") }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "tab",
-                            "aria-selected": workspace_key == "blockchain",
-                            class: if workspace_key == "blockchain" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                            onclick: move |_| active_workspace.set("blockchain".to_string()),
-                            i { class: "fas fa-cube", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                            "Blockchain"
-                        }
+                    // Two levels instead of one strip of ten: four groups named for
+                    // what the user is doing, then that group's tabs. The workspace
+                    // keys (and so every deep link and panel) are unchanged; only
+                    // where a tab is listed moved. Hidden workspaces (Strategies,
+                    // Options) keep their panel code and have no tab.
+                    {
+                        // (workspace key, label, icon).
+                        let mut manage: Vec<(&'static str, String, &'static str)> =
+                            vec![("operations", t(language, "dashboard.workspace.operations").to_string(), "fa-shield-alt")];
                         if *is_admin_user.read() {
-                            button {
-                                r#type: "button",
-                                role: "tab",
-                                "aria-selected": workspace_key == "admin",
-                                class: if workspace_key == "admin" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
-                                onclick: move |_| active_workspace.set("admin".to_string()),
-                                i { class: "fas fa-user-shield", style: "margin-right: 0.45rem; opacity: 0.85;" }
-                                { t(language, "dashboard.workspace.admin") }
+                            manage.push(("admin", t(language, "dashboard.workspace.admin").to_string(), "fa-user-shield"));
+                        }
+                        let groups: Vec<(&'static str, &'static str, &'static str, Vec<(&'static str, String, &'static str)>)> = vec![
+                            ("trade", "dashboard.group.trade", "fa-robot", vec![
+                                ("build", t(language, "dashboard.workspace.builder").to_string(), "fa-cog"),
+                                ("automation", t(language, "dashboard.workspace.automation").to_string(), "fa-robot"),
+                                ("arbitrage", t(language, "nav.arbitrage").to_string(), "fa-sliders-h"),
+                                ("marketplace", t(language, "dashboard.workspace.marketplace").to_string(), "fa-th"),
+                            ]),
+                            ("markets", "dashboard.group.markets", "fa-chart-line", vec![
+                                ("markets", "Markets".to_string(), "fa-chart-line"),
+                                ("scanners", t(language, "arbitrage.tab.scanners").to_string(), "fa-sliders-h"),
+                                ("data", "Data".to_string(), "fa-database"),
+                                ("latency", t(language, "arbitrage.tab.latency").to_string(), "fa-bolt"),
+                            ]),
+                            ("account", "dashboard.group.account", "fa-briefcase", vec![
+                                ("portfolio", t(language, "nav.portfolio").to_string(), "fa-pie-chart"),
+                                ("brokers", t(language, "dashboard.workspace.brokers").to_string(), "fa-key"),
+                                ("blockchain", "Blockchain".to_string(), "fa-cube"),
+                            ]),
+                            ("manage", "dashboard.group.manage", "fa-shield-alt", manage),
+                        ];
+                        let active_group = workspace_group(workspace_key.as_ref());
+                        let group_tabs = groups
+                            .iter()
+                            .find(|(key, ..)| *key == active_group)
+                            .map(|(_, _, _, tabs)| tabs.clone())
+                            .unwrap_or_default();
+                        rsx! {
+                            div { class: "dex-workspace-tabs", role: "tablist", "aria-label": t(language, "dashboard.workspace.title"),
+                                for (key, label, icon, tabs) in groups.iter() {
+                                    button {
+                                        key: "{key}",
+                                        r#type: "button",
+                                        role: "tab",
+                                        "aria-selected": active_group == *key,
+                                        class: if active_group == *key { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                                        style: "font-weight: 700;",
+                                        onclick: {
+                                            let group = *key;
+                                            // Entering a group lands on its first tab; clicking the
+                                            // group you are already in changes nothing.
+                                            let first = tabs.first().map(|(k, ..)| *k).unwrap_or("build");
+                                            move |_| {
+                                                if workspace_group(active_workspace.peek().as_str()) != group {
+                                                    active_workspace.set(first.to_string());
+                                                }
+                                            }
+                                        },
+                                        i { class: "fas {icon}", style: "margin-right: 0.45rem; opacity: 0.85;", "aria-hidden": "true" }
+                                        { t(language, label) }
+                                    }
+                                }
+                            }
+                            div {
+                                class: "dex-workspace-tabs",
+                                role: "tablist",
+                                "aria-label": t(language, groups.iter().find(|(key, ..)| *key == active_group).map(|(_, label, ..)| *label).unwrap_or("dashboard.workspace.title")),
+                                style: "margin-top: 0.5rem; padding-top: 0.55rem; border-top: 1px solid rgba(148,163,184,0.12);",
+                                for (key, label, icon) in group_tabs.into_iter() {
+                                    button {
+                                        key: "{key}",
+                                        r#type: "button",
+                                        role: "tab",
+                                        "aria-selected": workspace_key == key,
+                                        class: if workspace_key == key { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                                        style: "font-size: 0.84rem;",
+                                        onclick: move |_| active_workspace.set(key.to_string()),
+                                        i { class: "fas {icon}", style: "margin-right: 0.45rem; opacity: 0.85;", "aria-hidden": "true" }
+                                        "{label}"
+                                    }
+                                }
                             }
                         }
                     }
@@ -9920,6 +9952,18 @@ pub fn DashboardPage(lang: Language) -> Element {
                 {publish_marketplace_modal}
             }
         }
+    }
+}
+
+/// Which of the dashboard's four tab groups a workspace belongs to. Workspaces
+/// with no tab of their own (Strategies, Options) and unknown keys sit under
+/// "trade", where the bot builder is.
+fn workspace_group(workspace: &str) -> &'static str {
+    match workspace {
+        "markets" | "data" | "scanners" | "latency" => "markets",
+        "portfolio" | "brokers" | "blockchain" => "account",
+        "operations" | "admin" => "manage",
+        _ => "trade",
     }
 }
 
@@ -10771,6 +10815,12 @@ struct TradeAnalytics {
     closed_trades: u32,
     win_count: u32,
     loss_count: u32,
+    /// Filled trades of either side (FAILED attempts excluded).
+    total_fills: u32,
+    /// Realized P&L summed over closed trades.
+    total_pnl: f64,
+    best_trade: f64,
+    worst_trade: f64,
 }
 
 fn compute_trade_analytics(trades: &[TradeHistoryItem]) -> TradeAnalytics {
@@ -10809,9 +10859,18 @@ fn compute_trade_analytics(trades: &[TradeHistoryItem]) -> TradeAnalytics {
             a.sell_count += 1;
         }
 
-        match t.profit_loss {
+        // The backend stores an opening fill with P&L 0 (not NULL), so a BUY
+        // at exactly 0 is an entry, not a closed trade — counting it as closed
+        // diluted expectancy and hid open positions.
+        let realized = t
+            .profit_loss
+            .filter(|pnl| *pnl != 0.0 || !t.order_type.eq_ignore_ascii_case("buy"));
+        match realized {
             Some(pnl) => {
                 a.closed_trades += 1;
+                a.total_pnl += pnl;
+                a.best_trade = a.best_trade.max(pnl);
+                a.worst_trade = a.worst_trade.min(pnl);
                 equity += pnl;
                 if equity > peak {
                     peak = equity;
@@ -10886,6 +10945,7 @@ fn compute_trade_analytics(trades: &[TradeHistoryItem]) -> TradeAnalytics {
         -1 => -(loss_streak as i32),
         _ => 0,
     };
+    a.total_fills = ordered.len() as u32;
     a.avg_notional = if !ordered.is_empty() {
         a.total_notional / ordered.len() as f64
     } else {
@@ -11655,7 +11715,7 @@ async fn fetch_bot_performance(_bot_id: &str) -> Result<BotPerformanceResponse, 
 async fn fetch_trade_history(bot_id: &str) -> Result<Vec<TradeHistoryItem>, String> {
     rest_json(
         "GET",
-        &format!("/api/trading/history/{bot_id}?limit=200"),
+        &format!("/api/trading/history/{bot_id}?limit=1000"),
         None,
     )
     .await

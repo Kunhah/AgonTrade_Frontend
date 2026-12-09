@@ -34,6 +34,12 @@ pub struct SignAndSendResult {
     pub signature: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct SignMessageResult {
+    /// The wallet's 64-byte signature, hex-encoded.
+    pub signature_hex: String,
+}
+
 /// Fetch the `window.epochalSolana` object. Errors if the bridge
 /// script didn't load (script tag missing, network issue, CSP block).
 fn bridge() -> Result<js_sys::Object, String> {
@@ -88,6 +94,7 @@ fn stringify_js_error(e: &JsValue, context: &str) -> String {
 /// Resolves false if no wallet is installed; resolves with an error
 /// only when the bridge itself is missing.
 pub async fn is_available() -> Result<bool, String> {
+    super::script_loader::ensure_script("epochalSolana", "/static/solana_wallet_bridge.js?v=2026-12-08b").await?;
     let promise_val = call_no_args("isAvailable")?;
     let promise: js_sys::Promise = promise_val
         .dyn_into()
@@ -101,6 +108,7 @@ pub async fn is_available() -> Result<bool, String> {
 /// Open the wallet's connect dialog. Resolves with the connected
 /// user's base58 pubkey.
 pub async fn connect() -> Result<ConnectResult, String> {
+    super::script_loader::ensure_script("epochalSolana", "/static/solana_wallet_bridge.js?v=2026-12-08b").await?;
     let promise_val = call_no_args("connect")?;
     let promise: js_sys::Promise = promise_val
         .dyn_into()
@@ -117,6 +125,7 @@ pub async fn connect() -> Result<ConnectResult, String> {
 /// base58 transaction signature; the dashboard turns that into a
 /// Solscan link.
 pub async fn sign_and_send(unsigned_tx_base64: &str) -> Result<SignAndSendResult, String> {
+    super::script_loader::ensure_script("epochalSolana", "/static/solana_wallet_bridge.js?v=2026-12-08b").await?;
     let promise_val = call_one_arg("signAndSend", unsigned_tx_base64)?;
     let promise: js_sys::Promise = promise_val
         .dyn_into()
@@ -126,4 +135,19 @@ pub async fn sign_and_send(unsigned_tx_base64: &str) -> Result<SignAndSendResult
         .map_err(|e| stringify_js_error(&e, "signAndSend"))?;
     serde_wasm_bindgen::from_value::<SignAndSendResult>(result)
         .map_err(|e| format!("signAndSend result parse: {e}"))
+}
+
+/// Ask the wallet to sign `text` (its UTF-8 bytes). Nothing is sent
+/// on-chain; the wallet shows the text and returns a signature.
+pub async fn sign_message(text: &str) -> Result<SignMessageResult, String> {
+    super::script_loader::ensure_script("epochalSolana", "/static/solana_wallet_bridge.js?v=2026-12-08b").await?;
+    let promise_val = call_one_arg("signMessage", text)?;
+    let promise: js_sys::Promise = promise_val
+        .dyn_into()
+        .map_err(|_| "signMessage did not return a Promise".to_string())?;
+    let result = JsFuture::from(promise)
+        .await
+        .map_err(|e| stringify_js_error(&e, "signMessage"))?;
+    serde_wasm_bindgen::from_value::<SignMessageResult>(result)
+        .map_err(|e| format!("signMessage result parse: {e}"))
 }

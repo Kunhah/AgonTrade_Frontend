@@ -34,6 +34,9 @@ use dioxus::prelude::*;
 
 use super::{fixed, is_cash, pct, pct_signed, t, tf, Icon, Pf};
 
+#[path = "portfolio_lp.rs"]
+mod lp;
+
 /// Categorical slots (dark steps), validated on the page surface #0b1118:
 /// all checks pass, worst adjacent CVD ΔE 8.4. Fixed per entity, never by rank.
 pub const SLOTS: [&str; 6] = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9"];
@@ -95,6 +98,8 @@ pub enum Set {
     Models,
     Defi,
     Protocols,
+    /// Uniswap v3 range positions against holding the tokens.
+    Lp,
 }
 
 impl Set {
@@ -103,6 +108,7 @@ impl Set {
             Set::Models => "models",
             Set::Defi => "defi",
             Set::Protocols => "protocols",
+            Set::Lp => "lp",
         }
     }
 }
@@ -722,7 +728,7 @@ pub(super) fn ModelLab(mixes: Vec<Mix>, holdings: Vec<(String, f64)>) -> Element
             let mut cands: Vec<Mix> = match lab_set() {
                 Set::Models => MODELS_SET.iter().filter_map(|k| by_key(k)).chain([btc.clone()]).chain(your_mix.clone()).collect(),
                 Set::Defi => DEFI_SET.iter().filter_map(|k| by_key(k)).chain([cash.clone()]).collect(),
-                Set::Protocols => std::iter::once(eth.clone()).chain(DEFI.iter().map(|f| single(&f.sym.to_lowercase(), f.name.to_string(), f.sym))).collect(),
+                Set::Protocols | Set::Lp => std::iter::once(eth.clone()).chain(DEFI.iter().map(|f| single(&f.sym.to_lowercase(), f.name.to_string(), f.sym))).collect(),
             };
             for (i, m) in cands.iter_mut().enumerate() {
                 m.color = SLOTS[i.min(SLOTS.len() - 1)];
@@ -1010,7 +1016,7 @@ pub(super) fn ModelLab(mixes: Vec<Mix>, holdings: Vec<(String, f64)>) -> Element
             div { class: "pf-panel-b pf-lab",
                 p { class: "pf-model-for", { t(lang, "pf.lab.intro") } }
                 div { class: "pf-seg", role: "group", "aria-label": t(lang, "pf.lab.set"),
-                    for (set, key) in [(Set::Models, "pf.lab.set_models"), (Set::Defi, "pf.lab.set_defi"), (Set::Protocols, "pf.lab.set_protocols")] {
+                    for (set, key) in [(Set::Models, "pf.lab.set_models"), (Set::Defi, "pf.lab.set_defi"), (Set::Protocols, "pf.lab.set_protocols"), (Set::Lp, "pf.lab.set_lp")] {
                         button { key: "{set.key()}", r#type: "button", "aria-pressed": if lab_set() == set { "true" } else { "false" }, onclick: move |_| lab_set.set(set), { t(lang, key) } }
                     }
                 }
@@ -1018,12 +1024,16 @@ pub(super) fn ModelLab(mixes: Vec<Mix>, holdings: Vec<(String, f64)>) -> Element
                     p { class: "pf-lab-note", { t(lang, "pf.lab.protocols_note") } }
                 }
                 if let Prices::Ready { defi_error: Some(e), .. } = &state {
-                    if lab_set() != Set::Models {
+                    if lab_set() != Set::Models && lab_set() != Set::Lp {
                         div { class: "pf-note caution", role: "alert", Icon { name: "alert", size: 14 } span { { tf(lang, "pf.lab.defi_err", &[("e", e.clone())]) } } }
                     }
                 }
-                {body}
-                div { class: "pf-note caution", Icon { name: "alert", size: 14 } span { { t(lang, "pf.lab.caveats") } } }
+                if lab_set() == Set::Lp {
+                    lp::LpLab {}
+                } else {
+                    {body}
+                    div { class: "pf-note caution", Icon { name: "alert", size: 14 } span { { t(lang, "pf.lab.caveats") } } }
+                }
             }
         }
     }
