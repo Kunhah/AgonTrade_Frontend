@@ -43,6 +43,15 @@ async fn fetch(_path: &str) -> Result<Value, String> {
     Err(String::new())
 }
 
+/// One-click example tokens (symbol, mint).
+const EXAMPLES: [(&str, &str); 5] = [
+    ("JUP", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"),
+    ("BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"),
+    ("WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"),
+    ("POPCAT", "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr"),
+    ("RAY", "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R"),
+];
+
 const CSS: &str = r#"
 .gy { display: grid; gap: 1rem; margin-top: 14px; }
 .gy-card { border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 1rem 1.1rem; background: rgba(255,255,255,.02); }
@@ -65,6 +74,14 @@ const CSS: &str = r#"
 .gy-btn { background: transparent; color: #edf7f4; border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: .45rem .9rem; font-weight: 600; }
 .gy-btn:hover:not(:disabled) { border-color: #00b2fc; color: #00b2fc; }
 .gy-btn:disabled { opacity: .5; }
+.gy-chip { background: rgba(0,178,252,.1); color: #7dd3fc; border: 1px solid rgba(0,178,252,.35); border-radius: 999px; padding: .2rem .75rem; font-size: .8rem; font-weight: 600; }
+.gy-chip:hover:not(:disabled) { background: rgba(0,178,252,.2); }
+.gy-headline { font-size: 1rem; font-weight: 600; margin: .5rem 0 .2rem; }
+.gy-good { color: #34d399; }
+.gy-bad { color: #fca5a5; }
+.gy-stat span { display: block; }
+.gy-more { margin-top: .7rem; }
+.gy-more summary { cursor: pointer; color: #7dd3fc; font-size: .85rem; font-weight: 600; }
 .gy-err { color: #f87171; font-size: .85rem; margin-top: .6rem; }
 .gy-note { font-size: .78rem; color: rgba(237,247,244,.55); margin-top: .6rem; }
 "#;
@@ -106,24 +123,59 @@ fn token_block(lang: Language, tok: &Value) -> Element {
     let rules: Vec<Value> = tok.get("rules").and_then(Value::as_array).cloned().unwrap_or_default();
     let pool = s(tok, "pool_name");
     let days = f(tok, "history_days");
+    let passes = rules.iter().filter(|r| r["pass"].as_bool().unwrap_or(false)).count();
+    let hold = rules.first().map(|r| (f(r, "return_hold"), f(r, "max_dd_hold")));
+    let best = rules
+        .iter()
+        .min_by(|a, b| f(a, "max_dd_rule").partial_cmp(&f(b, "max_dd_rule")).unwrap_or(std::cmp::Ordering::Equal))
+        .cloned();
+    let verdict = if rules.is_empty() {
+        s(tok, "summary")
+    } else if passes == 0 {
+        t(lang, "gy.v.none").to_string()
+    } else {
+        t(lang, "gy.v.some").replace("{n}", &passes.to_string()).replace("{total}", &rules.len().to_string())
+    };
     rsx! {
         div { class: "gy-token",
             div { class: "gy-token-head",
-                strong { {s(tok, "symbol")} }
-                span { class: "gy-verdict", {s(tok, "verdict")} }
+                strong { style: "font-size:1.1rem;", {s(tok, "symbol")} }
                 if !pool.is_empty() {
                     span { class: "gy-sub", style: "margin:0;",
                         "{pool}"
-                        if days.is_finite() { " · {days:.0} " {t(lang, "gy.days")} }
+                        if days.is_finite() { " · {days:.0} " {t(lang, "gy.days")} " " {t(lang, "gy.of_history")} }
                     }
                 }
             }
-            p { class: "gy-sub", style: "margin:.3rem 0 0;", {s(tok, "summary")} }
+            p { class: if passes > 0 { "gy-headline gy-good" } else { "gy-headline gy-bad" }, "{verdict}" }
+            if let (Some((hr, hd)), Some(b)) = (hold, best.as_ref()) {
+                div { class: "gy-stats",
+                    div { class: "gy-stat",
+                        span { {t(lang, "gy.t.hold")} }
+                        b { {pct(hr)} }
+                        span { {t(lang, "gy.t.worst")} " " {drop_pct(hd)} }
+                    }
+                    div { class: "gy-stat",
+                        span { {t(lang, "gy.t.best")} " " {short_label(&s(b, "label"))} }
+                        b { {pct(f(b, "return_rule"))} }
+                        span { {t(lang, "gy.t.worst")} " " {drop_pct(f(b, "max_dd_rule"))} }
+                    }
+                }
+            }
             if !rules.is_empty() {
-                {rule_table(lang, &rules)}
+                details { class: "gy-more",
+                    summary { {t(lang, "gy.see_all")} }
+                    {rule_table(lang, &rules)}
+                    p { class: "gy-note", {s(tok, "summary")} }
+                }
             }
         }
     }
+}
+
+/// "Breakout (buy 20-day high, …)" -> "Breakout".
+fn short_label(label: &str) -> String {
+    label.split(" (").next().unwrap_or(label).to_string()
 }
 
 fn report_block(lang: Language, rep: &Value) -> Element {
@@ -149,7 +201,21 @@ fn report_block(lang: Language, rep: &Value) -> Element {
             }
         }
     }
+    let launch = all.as_ref().map(|a| a["hold_from_launch"].clone()).unwrap_or(Value::Null);
+    let gate_pass = gate.iter().filter(|g| g["all_pools"]["pass"].as_bool().unwrap_or(false)).count();
     rsx! {
+        div { class: "gy-stats",
+            div { class: "gy-stat", span { {t(lang, "gy.r.launch")} } b { {pct(f(&launch, "portfolio_return"))} } }
+            div { class: "gy-stat", span { {t(lang, "gy.r.lost90")} } b { {format!("{:.0}%", f(&launch, "share_lost_90pct") * 100.0)} } }
+            div { class: "gy-stat", span { {t(lang, "gy.r.died_early")} } b { "{n(\"died_before_rules_could_trade\")} / {n(\"pools_with_data\")}" } }
+            div { class: "gy-stat", span { {t(lang, "gy.r.gate")} } b { "{gate_pass} / {gate.len()}" } }
+        }
+        p { class: "gy-sub", style: "margin:.6rem 0 0;", {t(lang, "gy.r.explain")} }
+        if n("cohort_pools") < 100 {
+            p { class: "gy-note", {t(lang, "gy.small_set")} }
+        }
+        details { class: "gy-more",
+        summary { {t(lang, "gy.see_numbers")} }
         div { class: "gy-stats",
             div { class: "gy-stat", b { "{n(\"pools_with_data\")}" } span { {t(lang, "gy.stat.pools")} } }
             div { class: "gy-stat", b { "{n(\"dead_at_end\")}" } span { {t(lang, "gy.stat.dead")} } }
@@ -168,9 +234,6 @@ fn report_block(lang: Language, rep: &Value) -> Element {
                     }
                 } }
             }
-        }
-        if n("cohort_pools") < 100 {
-            p { class: "gy-note", {t(lang, "gy.small_set")} }
         }
         h4 { style: "margin:1rem 0 0; font-size:.95rem;", {t(lang, "gy.bias_title")} }
         table { class: "gy-table",
@@ -218,6 +281,7 @@ fn report_block(lang: Language, rep: &Value) -> Element {
                     }
                 }
             }
+        }
         }
         p { class: "gy-note", {t(lang, "gy.source")} " " {s(rep, "data_source")} }
     }
@@ -294,6 +358,18 @@ pub fn GraveyardPanel(lang: Language) -> Element {
                     }
                     button { r#type: "button", class: "gy-btn", disabled: busy(), onclick: move |_| run("token"),
                         {t(lang, "gy.check_token")}
+                    }
+                }
+                div { class: "gy-row", style: "margin-top:.6rem;",
+                    span { class: "gy-sub", style: "margin:0;", {t(lang, "gy.try")} }
+                    for (sym, mint) in EXAMPLES.iter() {
+                        button {
+                            r#type: "button",
+                            class: "gy-chip",
+                            disabled: busy(),
+                            onclick: move |_| { address.set(mint.to_string()); run("token"); },
+                            "{sym}"
+                        }
                     }
                 }
                 if busy() {

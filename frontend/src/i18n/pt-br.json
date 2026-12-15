@@ -6570,5 +6570,19 @@
   "gy.source": "Dados:",
   "gy.day": "Dia",
   "gy.small_set": "Conjunto pequeno escolhido à mão para desenvolvimento, não uma coorte sem viés: leia como demonstração do método, não como evidência sobre as estratégias.",
-  "gy.empty_wallet": "Nenhum token encontrado nesta carteira. Confira o endereço ou teste um token com Testar token."
+  "gy.empty_wallet": "Nenhum token encontrado nesta carteira. Confira o endereço ou teste um token com Testar token.",
+  "gy.of_history": "de histórico",
+  "gy.v.none": "Nenhuma estratégia passou: nenhuma cortou perdas melhor que um timing aleatório neste token.",
+  "gy.v.some": "{n} de {total} estratégias passaram: cortaram perdas melhor que um timing aleatório neste token.",
+  "gy.t.hold": "Só segurar",
+  "gy.t.worst": "pior queda",
+  "gy.t.best": "Melhor para limitar perdas:",
+  "gy.see_all": "Ver todas as estratégias",
+  "gy.see_numbers": "Ver os números",
+  "gy.try": "Teste um:",
+  "gy.r.launch": "Comprar todo pool no lançamento",
+  "gy.r.lost90": "Pools que perderam 90% ou mais",
+  "gy.r.died_early": "Morreram no primeiro mês",
+  "gy.r.gate": "Estratégias que passam no gate",
+  "gy.r.explain": "A maioria destes pools morreu em semanas, antes de qualquer estratégia ter histórico para operar, então um backtest que começa depois nunca vê essa perda. Isso é viés de sobrevivência."
 }
