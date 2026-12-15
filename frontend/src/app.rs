@@ -54,6 +54,7 @@ use crate::{
         // pricing::PricingPage,
         support::SupportPage,
         copyright::CopyrightPage,
+        graveyard_test::GraveyardTestPage,
         // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
         // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
         // crypto_checkout::CryptoCheckoutPage,
@@ -924,6 +925,9 @@ pub enum Route {
     #[route("/:lang/copyright")]
     CopyrightRoute { lang: Language },
 
+    #[route("/:lang/graveyard-test")]
+    GraveyardTestRoute { lang: Language },
+
     // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
     // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
     // #[route("/:lang/payment/crypto/:invoice_id")]
@@ -1244,6 +1248,11 @@ fn SupportRoute(lang: Language) -> Element {
 #[component]
 fn CopyrightRoute(lang: Language) -> Element {
     rsx!( CopyrightPage { lang } )
+}
+
+#[component]
+fn GraveyardTestRoute(lang: Language) -> Element {
+    rsx!( GraveyardTestPage { lang } )
 }
 
 // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
@@ -3087,6 +3096,7 @@ fn current_language(route: &Route) -> Language {
         // | Route::PricingRoute { lang }
         | Route::SupportRoute { lang }
         | Route::CopyrightRoute { lang }
+        | Route::GraveyardTestRoute { lang }
         // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
         // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
         // | Route::CryptoCheckoutRoute { lang, .. }
@@ -3330,6 +3340,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         // Route::PricingAuto {} | Route::PricingRoute { .. } => Route::PricingRoute { lang: language },
         Route::SupportAuto {} | Route::SupportRoute { .. } => Route::SupportRoute { lang: language },
         Route::CopyrightRoute { .. } => Route::CopyrightRoute { lang: language },
+        Route::GraveyardTestRoute { .. } => Route::GraveyardTestRoute { lang: language },
         // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
         // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
         // Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },

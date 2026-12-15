@@ -45,6 +45,7 @@ pub mod exchange_connect_button;
 pub mod hyperliquid_connect;
 pub mod solana_perps_connect;
 pub mod solana_perps_markets;
+pub mod graveyard_panel;
 pub mod admin_broadcast_panel;
 pub mod announcements_panel;
 // News surfaces link to Route::NewsRoute, which is web/desktop-only (the mobile app ships no

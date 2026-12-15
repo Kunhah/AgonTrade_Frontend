@@ -26,6 +26,7 @@ pub mod terms;
 // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.
 // pub mod pricing;
 pub mod copyright;
+pub mod graveyard_test;
 pub mod support;
 // PRICING-DISABLED: commented out because a coworker asked to remove pricing from the
 // frontend while we think of other ways to charge users. Not deleted on purpose — keep for now.

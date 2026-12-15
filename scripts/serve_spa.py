@@ -135,6 +135,23 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        # Graveyard Test routes go to a local `graveyard serve` when one is set.
+        gy = os.environ.get("GRAVEYARD_URL")
+        if gy and self.path.startswith("/api/graveyard/"):
+            try:
+                with urllib.request.urlopen(gy.rstrip("/") + self.path, timeout=300) as resp:
+                    body, status, ctype = resp.read(), resp.status, resp.headers.get("Content-Type", "application/json")
+            except urllib.error.HTTPError as exc:
+                body, status, ctype = exc.read(), exc.code, "application/json"
+            except Exception as exc:  # noqa: BLE001
+                self.send_error(502, f"graveyard service unreachable: {exc}")
+                return
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.split("?")[0] == "/api/arbitrage/api/v1/solana-perps/markets":
             return self._solana_perps_markets()
         if self._maybe_proxy_api():
@@ -187,6 +204,13 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         # Check if requested path maps to a real file
         translated = pathlib.Path(self.translate_path(self.path))
         if translated.is_file():
+            return super().do_GET()
+
+        # Pages that were not prerendered: serve the language's home shell
+        # (it carries the stylesheets); the app routes to the page itself.
+        first = self.path.lstrip("/").split("/", 1)[0].split("?", 1)[0]
+        if first in self.lang_prefixes and (pathlib.Path(self.directory) / first / "index.html").is_file():
+            self.path = f"/{first}/index.html"
             return super().do_GET()
 
         # Fallback: always serve index.html

@@ -870,7 +870,7 @@ fn page_path(lang: Language, slug: &str) -> String {
     }
 }
 
-fn alternate_locales(slug: &str) -> Vec<SeoAlternateLocale> {
+pub(crate) fn alternate_locales(slug: &str) -> Vec<SeoAlternateLocale> {
     let clean_slug = slug.trim_matches('/');
     let mut alternates: Vec<SeoAlternateLocale> = available_languages()
         .iter()

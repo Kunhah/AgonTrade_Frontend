@@ -33,9 +33,10 @@ use crate::components::news_tone_panel::NewsTonePanel;
 use crate::components::sentiment_panel::SentimentPanel;
 use crate::components::solana_perps_markets::SolanaPerpsMarkets;
 
-const SUB_TABS: [(&str, &str, &str); 8] = [
+const SUB_TABS: [(&str, &str, &str); 9] = [
     ("board", "mw.tab.board", "fa-th"),
     ("solana", "mw.tab.solana", "fa-bolt"),
+    ("graveyard", "mw.tab.graveyard", "fa-shield-alt"),
     ("sentiment", "mw.tab.sentiment", "fa-tachometer-alt"),
     ("tools", "mw.tab.tools", "fa-chart-area"),
     ("reader", "mw.tab.reader", "fa-camera"),
@@ -108,6 +109,7 @@ pub fn MarketWorkspace(
                     on_funding: move |_| if let Some(handler) = on_funding_solana { handler.call(()) },
                 }
             },
+            "graveyard" => rsx! { crate::components::graveyard_panel::GraveyardPanel { lang } },
             "tools" => rsx! { MarketToolsPanel {} },
             "reader" => rsx! { ChartReaderPanel {} },
             "sentiment" => rsx! { SentimentPanel {} },

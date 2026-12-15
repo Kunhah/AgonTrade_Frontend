@@ -2010,6 +2010,9 @@ async fn run() {
         .route("/api/evm/chains", get(proxy_evm_chains))
         .route("/api/evm/quote", post(proxy_evm_quote))
         .route("/api/evm/pool-check", get(proxy_evm_pool_check))
+        .route("/api/graveyard/report", get(proxy_graveyard))
+        .route("/api/graveyard/token/{id}", get(proxy_graveyard))
+        .route("/api/graveyard/wallet/{id}", get(proxy_graveyard))
         .route("/api/evm/build-tx", post(proxy_evm_build_tx))
         .route("/api/evm/swap", post(proxy_evm_swap))
         .route("/api/evm/status/{chain}/{tx_hash}", get(proxy_evm_status))
@@ -8251,6 +8254,26 @@ async fn proxy_evm_pool_check(
             let msg = e.strip_prefix("HTTP 400: ").map(str::to_string);
             let status = if msg.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::BAD_GATEWAY };
             (status, Json(serde_json::json!({ "error": msg.unwrap_or_else(|| "pool check unavailable".to_string()) }))).into_response()
+        }
+    }
+}
+
+/// Graveyard Test (read-only, public; see the bot's `api::graveyard`). The
+/// path passes through unchanged; the bot's error message reaches the page.
+async fn proxy_graveyard(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    uri: axum::http::Uri,
+) -> Response {
+    match api_client.get_public_json(uri.path()).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => {
+            let (status, msg) = match e.split_once(": ") {
+                Some((code, rest)) if code == "HTTP 400" => (StatusCode::BAD_REQUEST, rest.to_string()),
+                Some((code, _)) if code == "HTTP 404" => (StatusCode::NOT_FOUND, "No Graveyard Test report yet".to_string()),
+                Some((code, _)) if code == "HTTP 429" => (StatusCode::TOO_MANY_REQUESTS, "Busy, try again in a minute".to_string()),
+                _ => (StatusCode::BAD_GATEWAY, "Graveyard Test unavailable".to_string()),
+            };
+            (status, Json(serde_json::json!({ "error": msg }))).into_response()
         }
     }
 }
