@@ -226,7 +226,15 @@ fn report_block(lang: Language, rep: &Value) -> Element {
             div { class: "gy-stat", span { {t(lang, "gy.r.died_early")} } b { "{n(\"died_before_rules_could_trade\")} / {n(\"pools_with_data\")}" } }
             div { class: "gy-stat", span { {t(lang, "gy.r.gate")} } b { "{gate_pass} / {gate.len()}" } }
         }
-        p { class: "gy-sub", style: "margin:.6rem 0 0;", {t(lang, "gy.r.explain")} }
+        {
+            let (total, dead, early) = (n("pools_with_data"), n("dead_at_end"), n("died_before_rules_could_trade"));
+            let key = if dead == 0 { "gy.r.explain_none" } else if early == 0 { "gy.r.explain_late" } else { "gy.r.explain" };
+            let text = t(lang, key)
+                .replace("{dead}", &dead.to_string())
+                .replace("{early}", &early.to_string())
+                .replace("{n}", &total.to_string());
+            rsx! { p { class: "gy-sub", style: "margin:.6rem 0 0;", "{text}" } }
+        }
         if n("cohort_pools") < 100 {
             p { class: "gy-note", {t(lang, "gy.small_set")} }
         }

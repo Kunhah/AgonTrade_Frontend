@@ -6553,7 +6553,7 @@
   "gy.pass": "Passa",
   "gy.fail": "Falha",
   "gy.report_title": "Nosso estudo: todos os pools, inclusive os mortos",
-  "gy.report_sub": "A última rodada: repetimos as mesmas estratégias em {n} pools Solana, inclusive os mortos, com dados até {date}. Rode de novo abaixo, nos mesmos pools ou nos seus. Mostra por que um backtest precisa dos pools mortos.",
+  "gy.report_sub": "A última rodada: repetimos as mesmas estratégias em pools Solana ({n}), inclusive os mortos, com dados até {date}. Rode de novo abaixo, nos mesmos pools ou nos seus. Mostra por que um backtest precisa dos pools mortos.",
   "gy.no_report": "Nenhum estudo rodado ainda.",
   "gy.stat.pools": "pools testados",
   "gy.stat.dead": "mortos no fim",
@@ -6584,9 +6584,11 @@
   "gy.r.lost90": "Pools que perderam 90% ou mais",
   "gy.r.died_early": "Morreram no primeiro mês",
   "gy.r.gate": "Estratégias que passam no gate",
-  "gy.r.explain": "A maioria destes pools morreu em semanas, antes de qualquer estratégia ter histórico para operar, então um backtest que começa depois nunca vê essa perda. Isso é viés de sobrevivência.",
-  "gy.run.placeholder": "Endereços de pools para estudar, um por linha (vazio = os 11 pools padrão)",
+  "gy.r.explain": "{dead} de {n} pools morreram, {early} deles antes de qualquer estratégia ter histórico para operar. Um backtest só com sobreviventes nunca vê essa perda: isso é viés de sobrevivência.",
+  "gy.run.placeholder": "Endereços de pools (não de tokens) para estudar, um por linha (vazio = os 11 pools padrão)",
   "gy.run.button": "Rodar o estudo",
   "gy.run.running": "Rodando o estudo…",
-  "gy.run.hint": "Baixa o histórico completo de cada pool na Coingecko, inclusive os dias mortos, e repete as estratégias. Segundos por pool já baixado, até um minuto para um novo."
+  "gy.run.hint": "Baixa o histórico completo de cada pool na Coingecko, inclusive os dias mortos, e repete as estratégias. Segundos por pool já baixado, até um minuto para um novo.",
+  "gy.r.explain_late": "{dead} de {n} pools morreram depois de as estratégias começarem a operar, então as perdas deles aparecem na coluna Todos os pools e não em Só sobreviventes.",
+  "gy.r.explain_none": "Nenhum destes pools morreu, então não há cemitério para comparar: só sobreviventes e todos os pools dão os mesmos números. Adicione pools que morreram para ver a diferença."
 }
