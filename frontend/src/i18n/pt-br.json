@@ -6585,10 +6585,15 @@
   "gy.r.died_early": "Morreram no primeiro mês",
   "gy.r.gate": "Estratégias que passam no gate",
   "gy.r.explain": "{dead} de {n} pools morreram, {early} deles antes de qualquer estratégia ter histórico para operar. Um backtest só com sobreviventes nunca vê essa perda: isso é viés de sobrevivência.",
-  "gy.run.placeholder": "Endereços de pools (não de tokens) para estudar, um por linha (vazio = os 11 pools padrão)",
+  "gy.run.placeholder": "Pelo menos 2 endereços de pool Solana, um por linha (não endereços de token)",
   "gy.run.button": "Rodar o estudo",
   "gy.run.running": "Rodando o estudo…",
   "gy.run.hint": "Baixa o histórico completo de cada pool na Coingecko, inclusive os dias mortos, e repete as estratégias. Segundos por pool já baixado, até um minuto para um novo.",
   "gy.r.explain_late": "{dead} de {n} pools morreram depois de as estratégias começarem a operar, então as perdas deles aparecem na coluna Todos os pools e não em Só sobreviventes.",
-  "gy.r.explain_none": "Nenhum destes pools morreu, então não há cemitério para comparar: só sobreviventes e todos os pools dão os mesmos números. Adicione pools que morreram para ver a diferença."
+  "gy.r.explain_none": "Nenhum destes pools morreu, então não há cemitério para comparar: só sobreviventes e todos os pools dão os mesmos números. Adicione pools que morreram para ver a diferença.",
+  "gy.run.steps": "1. Cole pelo menos 2 endereços de pool Solana abaixo, um por linha. O endereço de pool é o do par de negociação numa DEX como Raydium, Orca ou Meteora: a última parte do link do pool no GeckoTerminal (geckoterminal.com/solana/pools/<endereço>), não o endereço do token. Misture pools vivos e mortos. Ou clique no botão de exemplo. 2. Clique em Rodar o estudo. 3. Os resultados abaixo são atualizados. Deixe vazio para rodar de novo nossos 11 pools.",
+  "gy.run.examples": "Preencher 4 pools de exemplo (2 vivos, 2 mortos)",
+  "gy.run.need_more": "Adicione pelo menos 2 pools. Um pool só não mostra a diferença entre sobreviventes e pools mortos.",
+  "gy.run.default_title": "Quais 11 pools estão no estudo padrão?",
+  "gy.run.default_note": "Uma pequena mistura escolhida à mão de pools de tokens na Solana, alguns ainda negociando e outros mortos, usada para mostrar o método. Cada um leva à sua página no GeckoTerminal. Um estudo de verdade pegaria todos os pools lançados num período, escolhidos pela ferramenta, não por nós."
 }

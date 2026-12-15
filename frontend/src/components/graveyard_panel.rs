@@ -58,6 +58,22 @@ async fn fetch(_path: &str) -> Result<Value, String> {
 }
 
 /// One-click example tokens (symbol, mint).
+const EXAMPLE_POOLS: &str = "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2\n5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9\n32sUzfWontWhnMUvSbmrGU67qdra6jNN3iv1CUzfdFGD\nC9H81fePsagCjHMuaMFMaW5M4ZmDZhYwU2QChdN2psQi";
+
+const DEFAULT_POOLS: [&str; 11] = [
+    "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2",
+    "5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9",
+    "2Sra9Xw28W25LecbFhHzV4nP2BoWx7G1mqyMJPnJHFF5",
+    "32sUzfWontWhnMUvSbmrGU67qdra6jNN3iv1CUzfdFGD",
+    "C9H81fePsagCjHMuaMFMaW5M4ZmDZhYwU2QChdN2psQi",
+    "EEowYvJLaAwF6uxDSVV1U4W4uQqNTR8NWZz95HhexBkg",
+    "CZvokTffyW1nj3mRLuu32zd5EyH4rgLDXPcoNMe84twX",
+    "32sVdS9h4xxTmT7fNWeuSTD1Bbmk1qwQn5xUtyyJyfeT",
+    "2eLU9zLZamAa8UBgBEiJWB5HdVdX4DbaQrBohTy6RVc3",
+    "76beg4SzWP8D9MnEmXwKch252yE1JCqpzLYx8sKeDSQS",
+    "6KS17yzNS5jCpbReadbEGE4pPcud6nV7ybK2WvNn8Af2",
+];
+
 const EXAMPLES: [(&str, &str); 5] = [
     ("JUP", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"),
     ("BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"),
@@ -324,9 +340,14 @@ pub fn GraveyardPanel(lang: Language) -> Element {
         if *studying.peek() {
             return;
         }
+        let pools = pool_text.peek().clone();
+        let count = pools.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).count();
+        if count == 1 {
+            study_error.set(Some(t(lang, "gy.run.need_more").to_string()));
+            return;
+        }
         studying.set(true);
         study_error.set(None);
-        let pools = pool_text.peek().clone();
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
             let body = serde_json::json!({ "pools": pools });
@@ -452,6 +473,24 @@ pub fn GraveyardPanel(lang: Language) -> Element {
                     rsx! { p { class: "gy-sub", {t(lang, "gy.report_sub").replace("{date}", &date).replace("{n}", &pools)} } }
                 }
                 div { class: "gy-run",
+                    p { class: "gy-note", style: "margin:0;", {t(lang, "gy.run.steps")} }
+                    div { class: "gy-row",
+                        button { r#type: "button", class: "gy-chip", disabled: studying(),
+                            onclick: move |_| pool_text.set(EXAMPLE_POOLS.to_string()),
+                            {t(lang, "gy.run.examples")}
+                        }
+                    }
+                    details { class: "gy-note", style: "margin:0;",
+                        summary { {t(lang, "gy.run.default_title")} }
+                        p { style: "margin:.3rem 0;", {t(lang, "gy.run.default_note")} }
+                        ol { style: "margin:0; padding-left:1.4rem; font-family: ui-monospace, monospace; font-size:.78rem;",
+                            for addr in DEFAULT_POOLS.iter() {
+                                li { key: "{addr}",
+                                    a { href: "https://www.geckoterminal.com/solana/pools/{addr}", target: "_blank", rel: "noopener", "{addr}" }
+                                }
+                            }
+                        }
+                    }
                     textarea {
                         rows: "3",
                         placeholder: t(lang, "gy.run.placeholder"),
