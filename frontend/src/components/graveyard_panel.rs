@@ -270,6 +270,7 @@ pub fn GraveyardPanel(lang: Language) -> Element {
         Some(Ok(v)) => s(v, "note"),
         _ => String::new(),
     };
+    let empty_wallet = matches!(&*result.read(), Some(Ok(v)) if v.get("tokens").and_then(Value::as_array).is_some_and(|l| l.is_empty()));
 
     rsx! {
         style { {CSS} }
@@ -300,6 +301,9 @@ pub fn GraveyardPanel(lang: Language) -> Element {
                 }
                 if let Some(e) = error {
                     p { class: "gy-err", role: "alert", "{e}" }
+                }
+                if empty_wallet {
+                    p { class: "gy-err", role: "status", {t(lang, "gy.empty_wallet")} }
                 }
                 for tok in tokens.iter() {
                     {token_block(lang, tok)}

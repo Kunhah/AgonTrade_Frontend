@@ -7128,6 +7128,7 @@ fn translate_en_us(key: &'static str) -> &'static str {
         "gy.error" => "The check could not run. Try again in a minute.",
         "gy.days" => "days",
         "gy.day" => "Day",
+        "gy.empty_wallet" => "No tokens found in this wallet. Check the address, or try a token address with Check token.",
         "gy.small_set" => "Small hand-picked development set, not an unbiased cohort: read it as a demonstration of the method, not as evidence about strategies.",
         "gy.col.rule" => "Strategy",
         "gy.col.return" => "Return",

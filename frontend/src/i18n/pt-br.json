@@ -6569,5 +6569,6 @@
   "gy.gate_title": "O gate: corta quedas melhor que timing aleatório?",
   "gy.source": "Dados:",
   "gy.day": "Dia",
-  "gy.small_set": "Conjunto pequeno escolhido à mão para desenvolvimento, não uma coorte sem viés: leia como demonstração do método, não como evidência sobre as estratégias."
+  "gy.small_set": "Conjunto pequeno escolhido à mão para desenvolvimento, não uma coorte sem viés: leia como demonstração do método, não como evidência sobre as estratégias.",
+  "gy.empty_wallet": "Nenhum token encontrado nesta carteira. Confira o endereço ou teste um token com Testar token."
 }
