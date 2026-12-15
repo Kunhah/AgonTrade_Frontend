@@ -20,6 +20,20 @@ fn s(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
+/// UTC date of a unix timestamp, as YYYY-MM-DD (civil-from-days).
+fn ymd(ts: i64) -> String {
+    let z = ts.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 fn pct(x: f64) -> String {
     if x.is_finite() { format!("{:+.1}%", x * 100.0) } else { "—".into() }
 }
@@ -82,6 +96,8 @@ const CSS: &str = r#"
 .gy-stat span { display: block; }
 .gy-more { margin-top: .7rem; }
 .gy-more summary { cursor: pointer; color: #7dd3fc; font-size: .85rem; font-weight: 600; }
+.gy-run { display: grid; gap: .5rem; margin: .4rem 0 .8rem; }
+.gy-run textarea { width: 100%; background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.12); border-radius: 8px; color: inherit; padding: .5rem .7rem; font-family: ui-monospace, monospace; font-size: .8rem; }
 .gy-err { color: #f87171; font-size: .85rem; margin-top: .6rem; }
 .gy-note { font-size: .78rem; color: rgba(237,247,244,.55); margin-top: .6rem; }
 "#;
@@ -292,7 +308,34 @@ pub fn GraveyardPanel(lang: Language) -> Element {
     let mut address = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut result = use_signal(|| None::<Result<Value, String>>);
-    let report = use_resource(|| async move { fetch("/api/graveyard/report").await });
+    let mut report = use_resource(|| async move { fetch("/api/graveyard/report").await });
+    let mut pool_text = use_signal(String::new);
+    let mut studying = use_signal(|| false);
+    let mut study_error = use_signal(|| None::<String>);
+    let run_study = move |_| {
+        if *studying.peek() {
+            return;
+        }
+        studying.set(true);
+        study_error.set(None);
+        let pools = pool_text.peek().clone();
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(async move {
+            let body = serde_json::json!({ "pools": pools });
+            match crate::utils::http::rest_json::<Value>("POST", "/api/graveyard/study", Some(body.to_string())).await {
+                Ok(_) => report.restart(),
+                Err(e) => study_error.set(Some(
+                    serde_json::from_str::<Value>(&e)
+                        .ok()
+                        .and_then(|v| v.get("error").and_then(Value::as_str).map(String::from))
+                        .unwrap_or(e),
+                )),
+            }
+            studying.set(false);
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (pools, &mut report);
+    };
 
     let mut run = move |kind: &'static str| {
         let addr = address.peek().trim().to_string();
@@ -390,7 +433,34 @@ pub fn GraveyardPanel(lang: Language) -> Element {
             }
             div { class: "gy-card",
                 h3 { {t(lang, "gy.report_title")} }
-                p { class: "gy-sub", {t(lang, "gy.report_sub")} }
+                {
+                    let (date, pools) = match &*report.read() {
+                        Some(Ok(rep)) => (
+                            rep.pointer("/config/end_ts").and_then(Value::as_i64).map(ymd).unwrap_or_default(),
+                            rep.get("pools_with_data").and_then(Value::as_u64).unwrap_or(0).to_string(),
+                        ),
+                        _ => (String::new(), String::new()),
+                    };
+                    rsx! { p { class: "gy-sub", {t(lang, "gy.report_sub").replace("{date}", &date).replace("{n}", &pools)} } }
+                }
+                div { class: "gy-run",
+                    textarea {
+                        rows: "3",
+                        placeholder: t(lang, "gy.run.placeholder"),
+                        "aria-label": t(lang, "gy.run.placeholder"),
+                        value: "{pool_text}",
+                        oninput: move |e| pool_text.set(e.value()),
+                    }
+                    div { class: "gy-row",
+                        button { r#type: "button", class: "btn btn-primary", disabled: studying(), onclick: run_study,
+                            {t(lang, if studying() { "gy.run.running" } else { "gy.run.button" })}
+                        }
+                        span { class: "gy-note", style: "margin:0;", {t(lang, "gy.run.hint")} }
+                    }
+                    if let Some(e) = study_error() {
+                        p { class: "gy-err", role: "alert", "{e}" }
+                    }
+                }
                 match &*report.read() {
                     Some(Ok(rep)) => report_block(lang, rep),
                     Some(Err(_)) => rsx! { p { class: "gy-note", {t(lang, "gy.no_report")} } },

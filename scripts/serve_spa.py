@@ -218,6 +218,26 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        gy = os.environ.get("GRAVEYARD_URL")
+        if gy and self.path.startswith("/api/graveyard/"):
+            length = int(self.headers.get("Content-Length") or 0)
+            data = self.rfile.read(length) if length else b"{}"
+            req = urllib.request.Request(gy.rstrip("/") + self.path, data=data,
+                                         headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=1800) as resp:
+                    body, status = resp.read(), resp.status
+            except urllib.error.HTTPError as exc:
+                body, status = exc.read(), exc.code
+            except Exception as exc:  # noqa: BLE001
+                self.send_error(502, f"graveyard service unreachable: {exc}")
+                return
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self._maybe_proxy_api():
             return
         self.send_error(501, "Unsupported method ('POST')")
